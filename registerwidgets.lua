@@ -1342,8 +1342,18 @@ function MoveAny:IsCastBar(name)
 	return name == "PlayerCastingBarFrame" or name == "CastingBarFrame" or name == "TargetFrameSpellBar" or name == "FocusFrameSpellBar"
 end
 
+function MoveAny:HasCastBarSecret(...)
+	for i = 1, select("#", ...) do
+		local value = select(i, ...)
+		if MoveAny:IsSecret(value) then return true end
+	end
+
+	return false
+end
+
 function MoveAny:GetCastBarBaseWidth(region)
 	local w = region:GetWidth()
+	if MoveAny:IsSecret(w) then return nil end
 	if region.maCastSet == nil or math.abs(w - region.maCastSet) > 0.5 or region.maCastBase == nil then region.maCastBase = w end
 	return region.maCastBase
 end
@@ -1351,8 +1361,9 @@ end
 function MoveAny:SyncCastBarSlices(region)
 	local slices = region.maCastSlices
 	if slices == nil then return end
-	local shown = region.maCastSliced and region:IsShown() and region:GetTexture() ~= nil
-	local alpha = region:GetAlpha()
+	local isShown, texture, alpha = region:IsShown(), region:GetTexture(), region:GetAlpha()
+	if MoveAny:HasCastBarSecret(isShown, texture, alpha) then return end
+	local shown = region.maCastSliced and isShown and texture ~= nil
 	for _, slice in ipairs(slices) do
 		slice:SetAlpha(alpha)
 		slice:SetShown(shown)
@@ -1364,6 +1375,7 @@ function MoveAny:RefreshCastBarSlices(region)
 	if slices == nil or not region.maCastSliced then return end
 	local tex = region:GetTexture()
 	local ulx, uly, _, lly, urx = region:GetTexCoord()
+	if MoveAny:HasCastBarSecret(tex, ulx, uly, lly, urx) then return end
 	local l, t, r, b = ulx or 0, uly or 0, urx or 1, lly or 1
 	local cut = (r - l) * 0.2
 	local coords = {{l, l + cut}, {l + cut, r - cut}, {r - cut, r}}
@@ -1371,6 +1383,7 @@ function MoveAny:RefreshCastBarSlices(region)
 	local cr, cg, cb, ca = region:GetVertexColor()
 	local blend = region.GetBlendMode and region:GetBlendMode()
 	local desaturated = region.IsDesaturated and region:IsDesaturated()
+	if MoveAny:HasCastBarSecret(layer, subLevel, cr, cg, cb, ca, blend, desaturated) then return end
 	for i, slice in ipairs(slices) do
 		slice:SetTexture(tex)
 		slice:SetTexCoord(coords[i][1], coords[i][2], t, b)
@@ -1392,8 +1405,9 @@ end
 function MoveAny:SliceCastBarAtlas(region)
 	if not region.SetTextureSliceMargins or not region.GetAtlas or not C_Texture or not C_Texture.GetAtlasInfo then return false end
 	local atlas = region:GetAtlas()
+	if MoveAny:IsSecret(atlas) then return false end
 	local info = atlas and C_Texture.GetAtlasInfo(atlas)
-	if not info then return false end
+	if not info or MoveAny:IsSecret(info.width) then return false end
 	local cap = math.floor(info.width * 0.2)
 	region:SetTextureSliceMargins(cap, 0, cap, 0)
 	region:SetTextureSliceMode(Enum.UITextureSliceMode.Stretched)
@@ -1468,13 +1482,18 @@ function MoveAny:UpdateCastBarWidth(name)
 	if width == nil then return end
 	local base = MoveAny:GetCastBarBaseWidth(frame)
 	if base == nil or base <= 0 then return end
+	local frameWidth, frameHeight = frame:GetWidth(), frame:GetHeight()
+	if MoveAny:HasCastBarSecret(frameWidth, frameHeight) then return end
 	local ratio = width / base
 	for _, key in ipairs({"Border", "BorderShield", "Flash", "Text", "Background", "TextBorder", "DropShadow", "ChargeFlash"}) do
 		local region = frame[key] or _G[name .. key]
-		local shieldIcon = key == "BorderShield" and region and region.GetAtlas and region:GetAtlas() == "ui-castingbar-shield"
-		if region and region.GetNumPoints and not shieldIcon then
-			local singleAnchor = region:GetNumPoints() == 1
-			local regionBase = singleAnchor and MoveAny:GetCastBarBaseWidth(region) or region:GetWidth() - frame:GetWidth() + base
+		local atlas = key == "BorderShield" and region and region.GetAtlas and region:GetAtlas()
+		local numPoints = region and region.GetNumPoints and region:GetNumPoints()
+		local regionWidth = region and region.GetWidth and region:GetWidth()
+		local shieldIcon = not MoveAny:IsSecret(atlas) and atlas == "ui-castingbar-shield"
+		if region and numPoints and not shieldIcon and not MoveAny:HasCastBarSecret(atlas, numPoints, regionWidth) then
+			local singleAnchor = numPoints == 1
+			local regionBase = singleAnchor and MoveAny:GetCastBarBaseWidth(region) or regionWidth - frameWidth + base
 			if regionBase and regionBase > 0 then
 				if key ~= "Text" and MoveAny:CanSliceCastBarRegion(region) then
 					region.maCastSet = math.max(1, regionBase + width - base)
@@ -1490,8 +1509,10 @@ function MoveAny:UpdateCastBarWidth(name)
 
 	for _, key in ipairs({"InterruptGlow", "ChargeGlow", "EnergyGlow", "EnergyMask", "Flakes01", "Flakes02", "Flakes03", "Shine", "CraftingMask", "BorderMask"}) do
 		local region = frame[key]
-		if region and region:GetNumPoints() == 1 then
-			region.maCastSet = MoveAny:GetCastBarBaseWidth(region) * ratio
+		local numPoints = region and region:GetNumPoints()
+		local regionBase = numPoints and not MoveAny:IsSecret(numPoints) and numPoints == 1 and MoveAny:GetCastBarBaseWidth(region)
+		if regionBase then
+			region.maCastSet = regionBase * ratio
 			region:SetWidth(region.maCastSet)
 		end
 	end
@@ -1499,7 +1520,7 @@ function MoveAny:UpdateCastBarWidth(name)
 	local fill = frame.GetStatusBarTexture and frame:GetStatusBarTexture()
 	if fill then MoveAny:SliceCastBarAtlas(fill) end
 	frame.maCastSet = width
-	frame:SetSize(width, frame:GetHeight())
+	frame:SetSize(width, frameHeight)
 end
 
 local function AddCastBarOptions(win, name, frame)
