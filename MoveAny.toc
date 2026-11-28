@@ -39,6 +39,7 @@
 ## X-Wago-ID: e56n3pK9
 ## IconTexture: 135994
 
+compat335.lua
 libs\D4Lib\D4Lib.xml
 libs\profiler.lua
 
