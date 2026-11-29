@@ -1,5 +1,5 @@
 local addonName, D4 = ...
-local VERSION = 3
+local VERSION = 4
 local DB_KEY = "D4WAYPOINT"
 local ARRIVAL_DISTANCE = 10
 local UPDATE_INTERVAL = 0.02
@@ -341,8 +341,16 @@ function impl.OnArrowUpdate(frame, elapsed)
     frame.Distance:SetText(format(impl.GetDistanceFormat(), yards))
 end
 
+impl.atlasCache = {}
 function impl.IsClientAtlas(name)
-    return C_Texture ~= nil and C_Texture.GetAtlasInfo ~= nil and C_Texture.GetAtlasInfo(name) ~= nil
+    if name == nil then return false end
+    local cached = impl.atlasCache[name]
+    if cached == nil then
+        cached = C_Texture ~= nil and C_Texture.GetAtlasInfo ~= nil and C_Texture.GetAtlasInfo(name) ~= nil
+        impl.atlasCache[name] = cached
+    end
+
+    return cached
 end
 
 function impl.SetAtlas(texture, name, useAtlasSize)

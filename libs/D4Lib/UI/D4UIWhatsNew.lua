@@ -52,6 +52,7 @@ function D4:CreateUIWhatsNew(tab)
                 else
                     local setting = row.setting
                     row.label:SetText(UI:Text(setting.settingLabel))
+                    row.text:SetWidth(win.contentWidth - 16)
                     row.text:SetText(UI:Text(setting.whatsNew))
                     row.element.height = row.label:GetStringHeight() + 6
                     if setting.whatsNew then row.element.height = row.element.height + row.text:GetStringHeight() + 4 end
@@ -138,7 +139,19 @@ function D4:CreateUIWhatsNew(tab)
         if #entries == 0 then return end
 
         if not win then
-            win = D4:CreateUIWindow({name = tab.name, title = tab.title, width = 520, height = 500, resizable = false})
+            win = D4:CreateUIWindow({
+                name = tab.name,
+                title = tab.title,
+                width = db.width or 520,
+                height = db.height or 500,
+                minWidth = 460,
+                minHeight = 260,
+                onResize = function(width, height)
+                    db.width = width
+                    db.height = height
+                    notice:RefreshLanguage()
+                end
+            })
             if tab.addLanguageButton then refreshLanguageButton = tab.addLanguageButton(win) end
             local header = win:AddHeader()
             heading = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -147,12 +160,31 @@ function D4:CreateUIWhatsNew(tab)
             local footer = win:AddFooter()
             hideButton = D4:CreateButton(win:GetName() .. "Hide", footer)
             hideButton:SetSize(300, UI.ROW)
-            hideButton:SetPoint("CENTER", footer, "CENTER")
+            hideButton:SetPoint("LEFT", footer, "LEFT", 4, 0)
             hideButton:SetScript("OnClick", function()
-                db.enabled = false
-                if settingsCheckbox then settingsCheckbox:SetChecked(false) end
-                win:Hide()
+                StaticPopupDialogs.D4_HIDEWHATSNEW = StaticPopupDialogs.D4_HIDEWHATSNEW or {
+                    button1 = YES or "Yes",
+                    button2 = NO or "No",
+                    OnAccept = function(_, data) data() end,
+                    timeout = 0,
+                    whileDead = true,
+                    hideOnEscape = true,
+                    preferredIndex = 3
+                }
+
+                StaticPopupDialogs.D4_HIDEWHATSNEW.text = UI:Text("LID_HIDEWHATSNEWCONFIRM")
+                StaticPopup_Show("D4_HIDEWHATSNEW", nil, nil, function()
+                    db.enabled = false
+                    if settingsCheckbox then settingsCheckbox:SetChecked(false) end
+                    win:Hide()
+                end)
             end)
+
+            local okButton = D4:CreateButton(win:GetName() .. "OK", footer)
+            okButton:SetSize(100, UI.ROW)
+            okButton:SetPoint("RIGHT", footer, "RIGHT", -4, 0)
+            okButton:SetText(OKAY or "OK")
+            okButton:SetScript("OnClick", function() win:Hide() end)
         end
 
         for _, row in pairs(rows) do

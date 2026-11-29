@@ -4,6 +4,10 @@ function D4:SetDbTab(newTab)
     TAB = newTab
 end
 
+function D4:GetDbTab()
+    return TAB
+end
+
 function D4:GV(db, key, value)
     if db == nil then
         D4:MSG("[D4:GV] db is nil", "db", tostring(db), "key", tostring(key), "value", tostring(value))

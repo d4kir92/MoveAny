@@ -20,9 +20,17 @@ function D4:TryTrans(key, lang, ...)
     return key
 end
 
+local clientLocale = GetLocale()
 function D4:Trans(key, lang, ...)
+    if lang == nil then lang = clientLocale end
+    local trans = D4.trans
+    if trans ~= nil and key ~= nil and select("#", ...) == 0 then
+        local values = trans[lang]
+        local value = values ~= nil and values[key] or nil
+        if value ~= nil then return value end
+    end
+
     D4.trans = D4.trans or {}
-    if lang == nil then lang = GetLocale() end
     if key and strfind(key, "LID_", 1, true) == nil then
         D4:INFO("[D4] PREFIX missing:", key)
         return key

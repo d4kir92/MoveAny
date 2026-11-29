@@ -114,6 +114,8 @@ function D4:CreateGuildMap(options)
         ranks = {},
         rosterLevels = {},
         rosterZones = {},
+        rosterSeen = {},
+        selfNames = {},
         kinship = {},
         elapsed = 0,
         sincePrune = 0,
@@ -145,11 +147,7 @@ function D4:CreateGuildMap(options)
     end
 
     function Guild.IsSecret(...)
-        for i = 1, select("#", ...) do
-            if D4:IsSecret(select(i, ...)) then return true end
-        end
-
-        return false
+        return D4:AnySecret(...)
     end
 
     function Guild.GetConfig(key, default)
@@ -455,25 +453,46 @@ function D4:CreateGuildMap(options)
         if GetNumGuildMembers == nil or GetGuildRosterInfo == nil then return end
         local count = GetNumGuildMembers()
         if Guild.IsSecret(count) or type(count) ~= "number" then return end
-        wipe(Guild.rosterZones)
         Guild.dirty = true
         wipe(Guild.online)
         wipe(Guild.ranks)
         wipe(Guild.rosterLevels)
         local leader
+        local selfNames = Guild.selfNames
+        local stable = D4:GetPlayerCharacterKey() ~= nil
         for index = 1, count do
             local name, rank, rankIndex, level, _, zone, _, _, online, _, class, _, _, mobile = GetGuildRosterInfo(index)
-            if not Guild.IsSecret(name, rank, rankIndex, online) and type(name) == "string" then
+            local clean = not Guild.IsSecret(name, rank, rankIndex, online, level, zone, class, mobile)
+            if (clean or not Guild.IsSecret(name, rank, rankIndex, online)) and type(name) == "string" then
                 name = Guild.GetName(name)
                 Guild.online[name] = online and true or false
                 Guild.ranks[name] = type(rank) == "string" and rank or nil
-                if not Guild.IsSecret(level) and type(level) == "number" and level > 0 then Guild.rosterLevels[name] = level end
+                if (clean or not Guild.IsSecret(level)) and type(level) == "number" and level > 0 then Guild.rosterLevels[name] = level end
                 if rankIndex == 0 then leader = name end
-                if online and not Guild.IsSecret(zone, class, mobile) and not mobile and type(zone) == "string" and zone ~= "" and not Guild.IsSelf(name, name) then
-                    Guild.rosterZones[name] = {name = name, zone = zone, class = class, guild = true}
+                if online and (clean or not Guild.IsSecret(zone, class, mobile)) and not mobile and type(zone) == "string" and zone ~= "" then
+                    local isSelf = selfNames[name]
+                    if isSelf == nil then
+                        isSelf = Guild.IsSelf(name, name)
+                        if stable then selfNames[name] = isSelf end
+                    end
+
+                    if not isSelf then
+                        local entry = Guild.rosterZones[name] or {guild = true}
+                        entry.name = name
+                        entry.zone = zone
+                        entry.class = class
+                        Guild.rosterZones[name] = entry
+                        Guild.rosterSeen[name] = true
+                    end
                 end
             end
         end
+
+        for name in pairs(Guild.rosterZones) do
+            if not Guild.rosterSeen[name] then Guild.rosterZones[name] = nil end
+        end
+
+        wipe(Guild.rosterSeen)
 
         if Guild.leader ~= leader then
             Guild.leader = leader
@@ -486,6 +505,15 @@ function D4:CreateGuildMap(options)
                 Guild.dirty = true
             end
         end
+    end
+
+    function Guild.QueueRoster()
+        if Guild.rosterQueued then return end
+        Guild.rosterQueued = true
+        C_Timer.After(1, function()
+            Guild.rosterQueued = nil
+            Guild.UpdateRoster()
+        end)
     end
 
     function Guild.RequestRoster()
@@ -1267,12 +1295,13 @@ function D4:CreateGuildMap(options)
         end
 
         if event == "GUILD_ROSTER_UPDATE" then
-            Guild.UpdateRoster()
+            Guild.QueueRoster()
 
             return
         end
 
         if event == "PLAYER_GUILD_UPDATE" then
+            wipe(Guild.selfNames)
             wipe(Guild.rosterZones)
             wipe(Guild.rosterLevels)
             wipe(Guild.ranks)
@@ -1296,9 +1325,9 @@ function D4:CreateGuildMap(options)
     Guild.frame:RegisterEvent("GROUP_ROSTER_UPDATE")
     Guild.frame:RegisterEvent("GUILD_ROSTER_UPDATE")
     Guild.frame:RegisterEvent("CHAT_MSG_ADDON")
-    Guild.frame:SetScript("OnEvent", Guild.OnEvent)
+    Guild.frame:SetScript("OnEvent", D4.ProfileEvent ~= nil and D4.ProfileEvent("guildmap OnEvent", Guild.OnEvent) or Guild.OnEvent)
     Guild.updater = CreateFrame("Frame", nil, WorldMapFrame)
-    Guild.updater:SetScript("OnUpdate", Guild.OnUpdate)
+    Guild.updater:SetScript("OnUpdate", D4.Profile ~= nil and D4.Profile("guildmap OnUpdate", Guild.OnUpdate) or Guild.OnUpdate)
     WorldMapFrame:HookScript("OnShow", function()
         if not Guild.IsActive() then return end
         Guild.dirty = true

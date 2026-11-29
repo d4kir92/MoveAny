@@ -11,10 +11,11 @@ for i, strata in ipairs(STRATA) do
 end
 
 local function GetStrataIndex(region, index, skip)
-    if region == skip then return index end
+    if region == skip or index >= #STRATA then return index end
     index = max(index, STRATA_INDEX[region:GetFrameStrata()] or 1)
+    if region.GetNumChildren ~= nil and region:GetNumChildren() == 0 then return index end
     for _, child in ipairs({region:GetChildren()}) do
-        index = GetStrataIndex(child, index, skip)
+        if child:IsShown() then index = GetStrataIndex(child, index, skip) end
     end
 
     return index
@@ -33,6 +34,9 @@ function D4:CreateSizeGrip(parent, size)
 end
 
 function D4:RaiseSizeGrip(sizeGrip, root)
+    local now = GetTime()
+    if sizeGrip.d4RaiseRoot == root and sizeGrip.d4RaiseTime ~= nil and now - sizeGrip.d4RaiseTime < 1 then return end
+    sizeGrip.d4RaiseRoot, sizeGrip.d4RaiseTime = root, now
     local index = GetStrataIndex(root, 1, sizeGrip)
     sizeGrip:SetFrameStrata(STRATA[min(index + 1, #STRATA)])
     sizeGrip:SetFrameLevel(MAX_FRAME_LEVEL)

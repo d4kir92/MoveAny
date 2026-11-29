@@ -43,6 +43,7 @@ local function IsKoreanLetters(str)
 end
 
 function D4:AddRealmData(func)
+    if D4:IsForever() then return end
     table.insert(realmData, func)
 end
 
