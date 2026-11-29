@@ -639,7 +639,7 @@ function MoveAny:InitMALock()
 		["onClose"] = CloseMALock,
 	})
 
-	MoveAny.Profiler.Mark("MALock 1 window")
+	MoveAny.LoadMark("MALock 1 window")
 	MALock:SetFrameLevel(999)
 	if MALock.CloseButton then MALock.CloseButton:SetFrameLevel(MALock:GetFrameLevel() + 510) end
 	MoveAny:After(0, function() if MALock:GetHeight() > GetScreenHeight() then MALock:SetHeight(GetScreenHeight()) end end, "InitMALock")
@@ -975,7 +975,7 @@ function MoveAny:InitMALock()
 		MALock:ResumeLayout()
 	end
 
-	MoveAny.Profiler.Mark("MALock 2 header/language")
+	MoveAny.LoadMark("MALock 2 header/language")
 	MALock.Pipette = MoveAny:CreateButton("MALock_Pipette", MALock.header)
 	MALock.Pipette:SetSize(32, 32)
 	MALock.Pipette:SetText("")
@@ -1086,9 +1086,9 @@ function MoveAny:InitMALock()
 	MALock.DISCORD:SetPoint("LEFT", MALock.reload, "RIGHT", 10, 0)
 	MALock.DISCORD:SetPoint("RIGHT", MALock.footer, "RIGHT", -4, 0)
 	MALock.DISCORD:SetAutoFocus(false)
-	MoveAny.Profiler.Mark("MALock 3 toolbar/footer")
+	MoveAny.LoadMark("MALock 3 toolbar/footer")
 	BuildElementList()
-	MoveAny.Profiler.Mark("MALock 4 element list")
+	MoveAny.LoadMark("MALock 4 element list")
 	local finder = CreateFrame("Frame", "MoveAny_finder", UIParent)
 	local hovers = {}
 	for i = 1, 6 do
@@ -2208,7 +2208,7 @@ function MoveAny:InitMinimapDrag(frame, key, offset, rotate, func)
 		hooksecurefunc(Minimap, "SetPoint", UpdateMinimapDragFrames)
 		hooksecurefunc(Minimap, "SetScale", UpdateMinimapDragFrames)
 		if Minimap.SetMaskTexture then hooksecurefunc(Minimap, "SetMaskTexture", UpdateMinimapDragFrames) end
-		Minimap:HookScript("OnSizeChanged", MoveAny.Profiler.WrapOnce("script Minimap OnSizeChanged", UpdateMinimapDragFrames))
+		Minimap:HookScript("OnSizeChanged", MoveAny.Profile("script Minimap OnSizeChanged", UpdateMinimapDragFrames))
 		if MinimapCluster then
 			hooksecurefunc(MinimapCluster, "SetScale", UpdateMinimapDragFrames)
 			MinimapCluster:HookScript("OnSizeChanged", UpdateMinimapDragFrames)
@@ -2416,7 +2416,7 @@ function MoveAny:UpdateStatusTrackingBarWidth(name)
 					hooksecurefunc(statusBar, "SetMinMaxValues", update)
 					hooksecurefunc(statusBar, "SetStatusBarTexture", update)
 					hooksecurefunc(statusBar, "SetStatusBarColor", update)
-					statusBar:HookScript("OnSizeChanged", MoveAny.Profiler.Wrap("script StatusBar OnSizeChanged", update))
+					statusBar:HookScript("OnSizeChanged", MoveAny.Profile("script StatusBar OnSizeChanged", update))
 				end)
 			end
 
@@ -2882,7 +2882,7 @@ function MoveAny:LoadAddon()
 		end
 	end, true)
 
-	MoveAny.Profiler.Mark("Slash/DB/Profiles/PetBattle")
+	MoveAny.LoadMark("Slash/DB/Profiles/PetBattle")
 	MoveAny:AddElementLoader(function()
 		if MoveAny.InitStanceBar then MoveAny:InitStanceBar() end
 	end)
@@ -2900,7 +2900,7 @@ function MoveAny:LoadAddon()
 		ContainerFrameContainer:EnableMouse(false) -- Contains all bags
 	end
 
-	MoveAny.Profiler.Mark("Stance/Pet/Arena/Bags")
+	MoveAny.LoadMark("Stance/Pet/Arena/Bags")
 	if MoveAny.RegisterWidget then
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("EssentialCooldownViewer", false) then
@@ -3188,7 +3188,7 @@ function MoveAny:LoadAddon()
 			end
 		end)
 
-		MoveAny.Profiler.Mark("widgets 1 Cooldowns-CastBar")
+		MoveAny.LoadMark("widgets 1 Cooldowns-CastBar")
 		MoveAny:AddElementLoader(function()
 			if ShardBarFrame and MoveAny:IsEnabled("SHARDBARFRAME", false) and class == "WARLOCK" then
 				MoveAny:RegisterWidget({
@@ -3508,7 +3508,7 @@ function MoveAny:LoadAddon()
 			end
 		end)
 
-		MoveAny.Profiler.Mark("widgets 2 ClassBars-PlayerFrame")
+		MoveAny.LoadMark("widgets 2 ClassBars-PlayerFrame")
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("TARGETFRAME", false) then
 				if ComboFrame then
@@ -3778,7 +3778,7 @@ function MoveAny:LoadAddon()
 			end
 		end)
 
-		MoveAny.Profiler.Mark("widgets 3 TargetFrame-StanceBar")
+		MoveAny.LoadMark("widgets 3 TargetFrame-StanceBar")
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("TALKINGHEAD", false) and TalkingHeadFrame then
 				MoveAny:RegisterWidget({
@@ -4065,7 +4065,7 @@ function MoveAny:LoadAddon()
 			end)
 		end
 
-		MoveAny.Profiler.Mark("widgets 4 TalkingHead-EndCaps")
+		MoveAny.LoadMark("widgets 4 TalkingHead-EndCaps")
 		for i = 1, 12 do
 			MoveAny:AddElementLoader(function()
 				if MoveAny:IsEnabled("CHATEDITBOX", false) and _G["ChatFrame" .. i .. "Tab"] and _G["ChatFrame" .. i .. "Tab"]:IsShown() then
@@ -4332,7 +4332,7 @@ function MoveAny:LoadAddon()
 					b.cooldown:SetAllPoints(b)
 					b:RegisterEvent("BAG_UPDATE_COOLDOWN")
 					b:RegisterEvent("PLAYER_ENTERING_WORLD")
-					b:SetScript("OnEvent", MoveAny.Profiler.WrapEvent("event QuestButton", function(sel, event)
+					b:SetScript("OnEvent", MoveAny.ProfileEvent("event QuestButton", function(sel, event)
 						local itemName = sel:GetAttribute("item")
 						if itemName == nil then return end
 						local itemID = MoveAny:GetItemInfoInstant(itemName)
@@ -4501,10 +4501,10 @@ function MoveAny:LoadAddon()
 				evt:RegisterEvent("QUEST_ACCEPTED")
 				evt:RegisterEvent("QUEST_COMPLETE")
 				evt:RegisterEvent("QUEST_LOG_UPDATE")
-				evt:SetScript("OnEvent", MoveAny.Profiler.WrapEvent("event QuestBar", function(sel, event, ...)
+				evt:SetScript("OnEvent", MoveAny.ProfileEvent("event QuestBar", function(sel, event, ...)
 					if updateItems then return end
 					updateItems = true
-					C_Timer.After(0.3, MoveAny.Profiler.Wrap("timer QuestBar Update", function()
+					C_Timer.After(0.3, MoveAny.Profile("timer QuestBar Update", function()
 						pcall(function() Update() end)
 						updateItems = false
 					end))
@@ -4537,7 +4537,7 @@ function MoveAny:LoadAddon()
 			end
 		end)
 
-		MoveAny.Profiler.Mark("widgets 5 ActionBars-QuestTimer")
+		MoveAny.LoadMark("widgets 5 ActionBars-QuestTimer")
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("COMPACTRAIDFRAMECONTAINER", false) then
 				MoveAny:RegisterWidget({
@@ -4885,7 +4885,7 @@ function MoveAny:LoadAddon()
 			end
 		end)
 
-		MoveAny.Profiler.Mark("widgets 6 Raid-PowerBarAlt")
+		MoveAny.LoadMark("widgets 6 Raid-PowerBarAlt")
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("DEBUFFS", false) then
 				if (MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC" or MoveAny:GetWoWBuild() == "MISTS") and DebuffFrame then
@@ -5208,7 +5208,7 @@ function MoveAny:LoadAddon()
 			end
 		end)
 
-		MoveAny.Profiler.Mark("widgets 7 Debuffs-ArenaEnemy")
+		MoveAny.LoadMark("widgets 7 Debuffs-ArenaEnemy")
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("MINIMAPFLAG", false) then
 				local flags = {"MiniMapInstanceDifficulty", "MiniMapChallengeMode", "GuildInstanceDifficulty"}
@@ -5448,13 +5448,13 @@ function MoveAny:LoadAddon()
 						end
 					end
 
-					GameTooltip:HookScript("OnShow", MoveAny.Profiler.Wrap("script GameTooltip OnShow", function() MoveAny:ThinkTooltip() end))
+					GameTooltip:HookScript("OnShow", MoveAny.Profile("script GameTooltip OnShow", function() MoveAny:ThinkTooltip() end))
 					MoveAny:ThinkTooltip()
 				end
 			end
 		end)
 
-		MoveAny.Profiler.Mark("widgets 8 MinimapFlag-Tooltip")
+		MoveAny.LoadMark("widgets 8 MinimapFlag-Tooltip")
 		-- BOTTOM
 		C_Timer.After(0, function()
 			if ZoneAbilityFrame and MoveAny:IsEnabled("ZONEABILITYFRAME", false) then
@@ -5668,7 +5668,7 @@ function MoveAny:LoadAddon()
 				end
 			end
 		end
-		MoveAny.Profiler.Mark("widgets 9 Bottom-LFG")
+		MoveAny.LoadMark("widgets 9 Bottom-LFG")
 	end
 
 	MoveAny:AddElementLoader(function()
@@ -5737,7 +5737,7 @@ function MoveAny:LoadAddon()
 		end
 	end)
 
-	MoveAny.Profiler.Mark("BonusRoll/StatusTrackingBars")
+	MoveAny.LoadMark("BonusRoll/StatusTrackingBars")
 	if MainMenuExpBar and ReputationWatchBar then
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("REPUTATIONWATCHBAR", false) then
@@ -5888,7 +5888,7 @@ function MoveAny:LoadAddon()
 		end
 	end)
 
-	MoveAny.Profiler.Mark("ExpRep/Totem")
+	MoveAny.LoadMark("ExpRep/Totem")
 	MoveAny:AddElementLoader(function()
 		if MoveAny:IsEnabled("ALERTFRAME", false) then
 			local afsw, afsh = 276, 68
@@ -6040,9 +6040,9 @@ function MoveAny:LoadAddon()
 		UIPARENT_MANAGED_FRAME_POSITIONS["ArenaEnemyFrames"] = nil
 	end
 
-	MoveAny.Profiler.Mark("AlertFrames-ArenaEnemy")
+	MoveAny.LoadMark("AlertFrames-ArenaEnemy")
 	MoveAny:InitMALock()
-	MoveAny.Profiler.Mark("MALock 5 finder/rest")
+	MoveAny.LoadMark("MALock 5 finder/rest")
 	MoveAny:AddElementLoader(function()
 		if MoveAny.InitMinimap then MoveAny:InitMinimap() end
 	end)
@@ -6068,9 +6068,9 @@ function MoveAny:LoadAddon()
 	end)
 	if MoveAny.InitMultiCastActionBar then MoveAny:InitMultiCastActionBar() end
 	if MoveAny.InitPartyFrame then MoveAny:InitPartyFrame() end
-	MoveAny.Profiler.Mark("Minimap/Buffs/Micro/Bags/Party")
+	MoveAny.LoadMark("Minimap/Buffs/Micro/Bags/Party")
 	if MoveAny.MoveFrames then MoveAny:MoveFrames() end
-	MoveAny.Profiler.Mark("MoveFrames")
+	MoveAny.LoadMark("MoveFrames")
 	if MoveAny.InitMAVehicleSeatIndicator then MoveAny:InitMAVehicleSeatIndicator() end
 	if WorldMapFrame then
 		if WorldMapFrame.Minimize then
@@ -6102,10 +6102,10 @@ function MoveAny:LoadAddon()
 		end
 	end
 
-	MoveAny.Profiler.Mark("VehicleSeat/WorldMap")
+	MoveAny.LoadMark("VehicleSeat/WorldMap")
 	if MoveAny:IsEnabled("MALOCK", false) and not InCombatLockdown() then MoveAny:ShowMALock() end
 	if MoveAny:IsEnabled("MAPROFILES", false) then MoveAny:ShowProfiles() end
 	MoveAny:After(1, function() if MoveAny.InitAlphas then MoveAny:InitAlphas() end end, "Init CheckAlphas")
 	if MoveAny.UpdateMALock then MoveAny:UpdateMALock() end
-	MoveAny.Profiler.Mark("Lock/Profiles/UpdateMALock")
+	MoveAny.LoadMark("Lock/Profiles/UpdateMALock")
 end

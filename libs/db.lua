@@ -17,6 +17,7 @@ function MoveAny:CheckDB(from)
 	--[[GLOBAL]]
 	MATAB = MATAB or {}
 	MATAB["PROFILES"] = MATAB["PROFILES"] or {}
+	MATAB["PROFILER"] = nil
 	--[[PER CHARACTER]]
 	MATABPC = MATABPC or {}
 	MATABPC["CURRENTPROFILE"] = MATABPC["CURRENTPROFILE"] or "DEFAULT"
@@ -801,11 +802,10 @@ function MoveAny:AddonLoaded(event, ...)
 			MoveAny:UnregisterEvent(mf, event)
 		end
 	elseif event == "PLAYER_LOGIN" then
-		MoveAny.Profiler.Mark()
 		if MoveAny.PlayerLogin then MoveAny:PlayerLogin() end
-		MoveAny.Profiler.Mark("PlayerLogin")
+		MoveAny.LoadMark("PlayerLogin")
 		if MoveAny.LoadAddon then MoveAny:LoadAddon() end
-		MoveAny.Profiler.Mark("LoadAddon rest")
+		MoveAny.LoadMark("LoadAddon rest")
 		MoveAny:UnregisterEvent(mf, event)
 	end
 end

@@ -40,6 +40,13 @@ for i, v in pairs(MAFRAMES) do
 	end
 end
 
+if MoveAny.IsWotLK335 then
+	for _, v in ipairs({"PVPFrame", "BattlefieldFrame"}) do
+		MAFS[v] = nil
+		MAFSWrongBuild[v] = nil
+	end
+end
+
 local function MAFSCheckWrongBuild()
 	local added = false
 	for name in pairs(MAFSWrongBuild) do
@@ -683,7 +690,12 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 
 					if C_Widget.IsWidget(frame) and frame.GetPoint and frame:GetPoint() then
 						local p1, p2, p3, p4, p5 = frame:GetPoint()
-						if name ~= "LootFrame" or MoveAny:IsEnabled("MOVELOOTFRAME", false) then MoveAny:SetPoint(frame, p1, p2, p3, p4, p5) end
+						if name ~= "LootFrame" or MoveAny:IsEnabled("MOVELOOTFRAME", false) then
+							local w, h = frame:GetSize()
+							local multiPoint = MoveAny.IsWotLK335 and frame:GetNumPoints() > 1
+							MoveAny:SetPoint(frame, p1, p2, p3, p4, p5)
+							if multiPoint and w and h and w > 0 and h > 0 then frame:SetSize(w, h) end
+						end
 					end
 				elseif frame ~= nil and C_Widget.IsWidget(frame) and waitingFrames[name] == nil and frame.Show then
 					waitingFrames[name] = true
@@ -795,4 +807,5 @@ function MoveAny:MoveFrames()
 	end, "ADDON_LOADED 123")
 
 	if BattlefieldFrame then BattlefieldFrame:EnableMouse(false) end
+	if MoveAny.IsWotLK335 and PVPFrame and PVPParentFrame then PVPFrame:EnableMouse(false) end
 end

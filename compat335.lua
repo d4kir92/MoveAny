@@ -292,7 +292,7 @@ end
 
 compat.overrides = {}
 function compat.overrides.GetAddonIcon(original)
-	return function(sel, ...) return compat.ResolveTexture(original(sel, ...)) end
+	return function(sel, ...) return compat.ResolveTexture(original(sel, ...) or 135994) end
 end
 
 function compat.overrides.SetIconTexture(original)
@@ -510,23 +510,6 @@ function compat.overrides.InitActionBar1()
 	end
 end
 
-function compat.WatchProfiler(profiler)
-	if getmetatable(profiler) ~= nil then return end
-	setmetatable(
-		profiler,
-		{
-			__newindex = function(tab, key, value)
-				if key == "SetEnabled" and type(value) == "function" then
-					local setEnabled = value
-					value = function() return setEnabled(false) end
-				end
-
-				rawset(tab, key, value)
-			end
-		}
-	)
-end
-
 setmetatable(
 	MoveAny,
 	{
@@ -535,8 +518,6 @@ setmetatable(
 				pcall(setfenv, value, compat.envFor[key] or compat.env)
 				local override = compat.overrides[key]
 				if override then value = override(value) end
-			elseif key == "Profiler" and type(value) == "table" then
-				compat.WatchProfiler(value)
 			end
 
 			rawset(tab, key, value)
