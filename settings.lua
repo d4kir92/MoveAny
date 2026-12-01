@@ -777,6 +777,9 @@ function MoveAny:InitMALock()
 			AddCheckBox("UIWIDGETPOWERBAR", false)
 		end
 
+		if MoveAny:IsValidFrame(SwingTimerMainHandFrame) then AddCheckBox("SWINGTIMERMAINHAND", false) end
+		if MoveAny:IsValidFrame(SwingTimerOffHandFrame) then AddCheckBox("SWINGTIMEROFFHAND", false) end
+		if MoveAny:IsValidFrame(SwingTimerRangedFrame) then AddCheckBox("SWINGTIMERRANGED", false) end
 		--AddCheckBox( 4, "BUFFTIMER1", true )
 		if MoveAny:IsValidFrame(ArcheologyDigsiteProgressBar) then AddCheckBox("ARCHEOLOGYDIGSITEPROGRESSBAR", false) end
 		if MoveAny:IsValidFrame(QuickJoinToastButton) then AddCheckBox("CHATQUICKJOIN", false) end
@@ -4803,6 +4806,17 @@ function MoveAny:LoadAddon()
 				})
 			end
 		end)
+
+		for _, swingTimer in ipairs({{"SwingTimerMainHandFrame", "SWINGTIMERMAINHAND"}, {"SwingTimerOffHandFrame", "SWINGTIMEROFFHAND"}, {"SwingTimerRangedFrame", "SWINGTIMERRANGED"}}) do
+			MoveAny:AddElementLoader(function()
+				if _G[swingTimer[1]] and MoveAny:IsEnabled(swingTimer[2], false) then
+					MoveAny:RegisterWidget({
+						["name"] = swingTimer[1],
+						["lstr"] = "LID_" .. swingTimer[2],
+					})
+				end
+			end)
+		end
 
 		MoveAny:AddElementLoader(function()
 			if PlayerPowerBarAlt and MoveAny:IsEnabled("POWERBAR", false) then
