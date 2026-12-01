@@ -106,6 +106,22 @@ function D4:CreateUIWhatsNew(tab)
         return {control = control, sliderSource = source, element = control.uiElement}
     end
 
+    local function AddDropdownRow(setting)
+        local source, options = setting.frame, setting.setting
+        local control = win:AddDropdown({
+            label = options.label,
+            added = options.added,
+            width = options.width,
+            choices = options.choices,
+            value = source.value,
+            func = function(value)
+                source:SetValue(value)
+                if options.func then options.func(value) end
+            end
+        })
+        return {control = control, dropdownSource = source, element = control.uiElement}
+    end
+
     local function AddRow(setting)
         if setting.whatsNewControl then
             local control = setting.whatsNewControl(win)
@@ -114,6 +130,7 @@ function D4:CreateUIWhatsNew(tab)
 
         if setting.checkbox and setting.setting then return AddCheckboxRow(setting) end
         if setting.frame and setting.frame.slider and setting.setting then return AddSliderRow(setting) end
+        if setting.frame and setting.frame.SetValue and setting.setting and setting.setting.choices then return AddDropdownRow(setting) end
 
         local holder = CreateFrame("Frame", nil, win.content)
         local label = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -220,6 +237,7 @@ function D4:CreateUIWhatsNew(tab)
             row.setting = entry.setting
             if row.source then row.control:SetChecked(row.source:GetChecked()) end
             if row.sliderSource then row.control.slider:SetValue(row.sliderSource.value) end
+            if row.dropdownSource then row.control:SetValue(row.dropdownSource.value) end
             Place(entry.id, row, #categories, parent)
         end
         table.sort(win.elements, function(left, right) return (left.noticeOrder or math.huge) < (right.noticeOrder or math.huge) end)

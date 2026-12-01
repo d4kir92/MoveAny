@@ -31,12 +31,16 @@ function D4:GetActiveGuildMap()
 end
 
 function D4:GetGuildMapOwner()
+    local cached = _G.D4GuildMapBestOwner
+    if cached ~= nil then return cached end
     local owners = _G[GUILDMAP_OWNERS]
     if owners == nil then return nil end
     local best, bestPriority
     for name, priority in pairs(owners) do
         if best == nil or priority > bestPriority or (priority == bestPriority and name < best) then best, bestPriority = name, priority end
     end
+
+    _G.D4GuildMapBestOwner = best
 
     return best
 end
@@ -47,6 +51,7 @@ function D4:CreateGuildMap(options)
     local owner = options.owner or "D4"
     _G[GUILDMAP_OWNERS] = _G[GUILDMAP_OWNERS] or {}
     _G[GUILDMAP_OWNERS][owner] = options.priority or 0
+    _G.D4GuildMapBestOwner = nil
     _G[GUILDMAP_HOOKS] = _G[GUILDMAP_HOOKS] or {}
     _G[GUILDMAP_MAPS] = _G[GUILDMAP_MAPS] or {}
     _G.D4GuildMapAttached = _G.D4GuildMapAttached or {}
@@ -116,6 +121,8 @@ function D4:CreateGuildMap(options)
         rosterZones = {},
         rosterSeen = {},
         selfNames = {},
+        selfSenderCache = {},
+        selfSenderCacheSize = 0,
         kinship = {},
         elapsed = 0,
         sincePrune = 0,
@@ -237,11 +244,13 @@ function D4:CreateGuildMap(options)
         if Guild.ownRosterName ~= nil then return Guild.ownRosterName end
         if not D4:IsForever() or UnitGUID == nil or GetNumGuildMembers == nil or GetGuildRosterInfo == nil then return nil end
         local guid = UnitGUID("player")
-        if guid == nil or Guild.IsSecret(guid) then return nil end
+        if guid == nil or D4:AnySecret(guid) then return nil end
         for index = 1, GetNumGuildMembers() or 0 do
             local memberName, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, memberGUID = GetGuildRosterInfo(index)
             if memberGUID == guid and type(memberName) == "string" then
                 Guild.ownRosterName = strlower(strsplit("-", memberName))
+                wipe(Guild.selfSenderCache)
+                Guild.selfSenderCacheSize = 0
 
                 return Guild.ownRosterName
             end
@@ -250,23 +259,76 @@ function D4:CreateGuildMap(options)
 
     function Guild.IsSelfSender(sender)
         local key, ownName = D4:GetPlayerCharacterKey()
-        if key and (sender == key or sender == ownName) then return true end
-        if not key or D4:IsForever() then
-            local name, realm = UnitFullName("player")
-            if not D4:CanAccessValues(name, realm) or name == nil then return key == nil end
-            if sender == name or (realm ~= nil and realm ~= "" and sender == name .. "-" .. realm) then return true end
+        local own = Guild.ownRosterName
+        if own == nil and type(sender) == "string" then own = Guild.GetOwnRosterName() end
+        if type(sender) == "string" and (key ~= nil or own ~= nil or Guild.ownUnitName ~= nil) then
+            local sig = (key or "") .. "|" .. (own or "")
+            if Guild.selfSenderSig ~= sig then
+                wipe(Guild.selfSenderCache)
+                Guild.selfSenderCacheSize = 0
+                Guild.selfSenderSig = sig
+            end
+            local cached = Guild.selfSenderCache[sender]
+            if cached ~= nil then return cached end
         end
-        local own = type(sender) == "string" and Guild.GetOwnRosterName()
 
-        return own ~= nil and own == strlower(strsplit("-", sender))
+        local matched = false
+        if key and (sender == key or sender == ownName) then
+            matched = true
+        elseif not key or D4:IsForever() then
+            local name, realm = Guild.ownUnitName, Guild.ownUnitRealm
+            if name == nil then
+                name, realm = UnitFullName("player")
+                if not D4:CanAccessValues(name, realm) or name == nil then return key == nil end
+                if name ~= UNKNOWNOBJECT and name ~= "" then
+                    Guild.ownUnitName, Guild.ownUnitRealm = name, realm
+                    Guild.ownUnitFull = (realm ~= nil and realm ~= "") and (name .. "-" .. realm) or nil
+                end
+            end
+            if sender == name or (Guild.ownUnitFull ~= nil and sender == Guild.ownUnitFull) then
+                matched = true
+            end
+        end
+        if not matched and own ~= nil and type(sender) == "string" then
+            matched = own == strlower(strsplit("-", sender))
+        end
+
+        if type(sender) == "string" and (key ~= nil or own ~= nil or Guild.ownUnitName ~= nil) then
+            if Guild.selfSenderCacheSize >= 1000 then
+                wipe(Guild.selfSenderCache)
+                Guild.selfSenderCacheSize = 0
+            end
+            Guild.selfSenderCache[sender] = matched
+            Guild.selfSenderCacheSize = Guild.selfSenderCacheSize + 1
+        end
+
+        return matched
     end
 
     function Guild.IsSelf(sender, name)
-        if Guild.IsSelfSender(sender) or name == UnitName("player") then return true end
-        local first, second = UnitName("player", true)
-        if type(first) == "string" and type(second) == "string" and second ~= "" then
-            local full = first .. " " .. second
-            if name == full or sender == full or name == first .. "-" .. second then return true end
+        if Guild.IsSelfSender(sender) then return true end
+        local unitName = Guild.ownUnitName
+        if unitName == nil then
+            local u = UnitName("player")
+            if D4:CanAccessValue(u) and type(u) == "string" and u ~= "" and u ~= UNKNOWNOBJECT then
+                unitName = u
+                Guild.ownUnitName = u
+            end
+        end
+        if unitName and name == unitName then return true end
+        if Guild.ownUnitSpaced == nil and UnitName ~= nil then
+            local first, second = UnitName("player", true)
+            if D4:CanAccessValues(first, second) and type(first) == "string" and first ~= "" and first ~= UNKNOWNOBJECT then
+                if type(second) == "string" and second ~= "" then
+                    Guild.ownUnitSpaced = first .. " " .. second
+                    Guild.ownUnitDashed = first .. "-" .. second
+                else
+                    Guild.ownUnitSpaced = false
+                end
+            end
+        end
+        if Guild.ownUnitSpaced then
+            if name == Guild.ownUnitSpaced or sender == Guild.ownUnitSpaced or name == Guild.ownUnitDashed then return true end
         end
 
         return false
@@ -274,11 +336,11 @@ function D4:CreateGuildMap(options)
 
     function Guild.GetOwnPosition()
         local mapID = C_Map.GetBestMapForUnit("player")
-        if Guild.IsSecret(mapID) or type(mapID) ~= "number" then return nil end
+        if D4:AnySecret(mapID) or type(mapID) ~= "number" then return nil end
         local pos = C_Map.GetPlayerMapPosition(mapID, "player")
         if pos == nil then return nil end
         local x, y = pos:GetXY()
-        if Guild.IsSecret(x, y) or type(x) ~= "number" or type(y) ~= "number" or (x == 0 and y == 0) then return nil end
+        if D4:AnySecret(x, y) or type(x) ~= "number" or type(y) ~= "number" or (x == 0 and y == 0) then return nil end
 
         return mapID, x, y
     end
@@ -452,7 +514,9 @@ function D4:CreateGuildMap(options)
     function Guild.UpdateRoster()
         if GetNumGuildMembers == nil or GetGuildRosterInfo == nil then return end
         local count = GetNumGuildMembers()
-        if Guild.IsSecret(count) or type(count) ~= "number" then return end
+        if D4:AnySecret(count) or type(count) ~= "number" then return end
+        Guild.rosterDirty = nil
+        Guild.rosterLoaded = true
         Guild.dirty = true
         wipe(Guild.online)
         wipe(Guild.ranks)
@@ -462,14 +526,14 @@ function D4:CreateGuildMap(options)
         local stable = D4:GetPlayerCharacterKey() ~= nil
         for index = 1, count do
             local name, rank, rankIndex, level, _, zone, _, _, online, _, class, _, _, mobile = GetGuildRosterInfo(index)
-            local clean = not Guild.IsSecret(name, rank, rankIndex, online, level, zone, class, mobile)
-            if (clean or not Guild.IsSecret(name, rank, rankIndex, online)) and type(name) == "string" then
+            local clean = not D4:AnySecret(name, rank, rankIndex, online, level, zone, class, mobile)
+            if (clean or not D4:AnySecret(name, rank, rankIndex, online)) and type(name) == "string" then
                 name = Guild.GetName(name)
                 Guild.online[name] = online and true or false
                 Guild.ranks[name] = type(rank) == "string" and rank or nil
-                if (clean or not Guild.IsSecret(level)) and type(level) == "number" and level > 0 then Guild.rosterLevels[name] = level end
+                if (clean or not D4:AnySecret(level)) and type(level) == "number" and level > 0 then Guild.rosterLevels[name] = level end
                 if rankIndex == 0 then leader = name end
-                if online and (clean or not Guild.IsSecret(zone, class, mobile)) and not mobile and type(zone) == "string" and zone ~= "" then
+                if online and (clean or not D4:AnySecret(zone, class, mobile)) and not mobile and type(zone) == "string" and zone ~= "" then
                     local isSelf = selfNames[name]
                     if isSelf == nil then
                         isSelf = Guild.IsSelf(name, name)
@@ -1319,9 +1383,9 @@ function D4:CreateGuildMap(options)
 
         if event == "CHAT_MSG_ADDON" then
             local prefix, message, chatType, sender = ...
-            if Guild.IsSecret(prefix) then return end
+            if D4:AnySecret(prefix) then return end
             local parser = Guild.parsers[prefix]
-            if parser == nil or Guild.IsSecret(message, chatType, sender) or chatType ~= "GUILD" then return end
+            if parser == nil or D4:AnySecret(message, chatType, sender) or chatType ~= "GUILD" then return end
             if type(message) ~= "string" or type(sender) ~= "string" or message == "" or #message > 255 or Guild.IsSelfSender(sender) then return end
             pcall(parser, message, sender)
 
@@ -1335,20 +1399,30 @@ function D4:CreateGuildMap(options)
         end
 
         if event == "GUILD_ROSTER_UPDATE" then
-            Guild.QueueRoster()
+            if WorldMapFrame:IsShown() then
+                Guild.QueueRoster()
+            else
+                Guild.rosterDirty = true
+            end
 
             return
         end
 
         if event == "PLAYER_GUILD_UPDATE" then
             wipe(Guild.selfNames)
+            wipe(Guild.selfSenderCache)
+            Guild.selfSenderCacheSize = 0
+            Guild.selfSenderSig = nil
+            Guild.ownRosterName = nil
             wipe(Guild.rosterZones)
             wipe(Guild.rosterLevels)
             wipe(Guild.ranks)
             wipe(Guild.members)
             Guild.lastRoster = nil
+            Guild.rosterDirty = true
+            Guild.rosterLoaded = nil
             Guild.dirty = true
-            if IsInGuild() then Guild.RequestRoster() end
+            if IsInGuild() and WorldMapFrame:IsShown() then Guild.RequestRoster() end
         end
         Guild.RefreshTicker()
     end
@@ -1373,7 +1447,10 @@ function D4:CreateGuildMap(options)
         Guild.dirty = true
         Guild.elapsed = Guild.checkInterval
         Guild.sincePrune = Guild.pruneInterval
-        if IsInGuild() then Guild.RequestRoster() end
+        if IsInGuild() then
+            if Guild.rosterDirty or not Guild.rosterLoaded then Guild.UpdateRoster() end
+            Guild.RequestRoster()
+        end
     end)
 
     WorldMapFrame:HookScript("OnHide", Guild.HidePins)
