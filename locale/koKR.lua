@@ -148,6 +148,7 @@ MoveAny:AddTrans("koKR", "LID_EDITMODETAKEOVERTEXT", "블리자드 편집 모드
 MoveAny:AddTrans("koKR", "LID_EDITMODETAKEOVERHINT", "취소하면 MoveAny에 유지됩니다. 그런 다음 편집 모드에서 다시 체크 해제하세요.")
 MoveAny:AddTrans("koKR", "LID_HIDEHIDDENFRAMES", "숨겨진 요소 숨기기")
 MoveAny:AddTrans("koKR", "LID_HIDEKEYBAG", "열쇠 가방")
+MoveAny:AddTrans("koKR", "LID_HIDEREAGENTBAG", "재료 가방")
 MoveAny:AddTrans("koKR", "LID_HIDESMALLBAGS", "작은 가방")
 MoveAny:AddTrans("koKR", "LID_HORIZONTAL", "가로")
 MoveAny:AddTrans("koKR", "LID_IACoordsFrame", "좌표 프레임")

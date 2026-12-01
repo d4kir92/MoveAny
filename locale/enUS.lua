@@ -148,6 +148,7 @@ MoveAny:AddTrans("enUS", "LID_EDITMODETAKEOVERTEXT", "You enabled these elements
 MoveAny:AddTrans("enUS", "LID_EDITMODETAKEOVERHINT", "Cancel keeps them in MoveAny. Then uncheck them in the Edit Mode again.")
 MoveAny:AddTrans("enUS", "LID_HIDEHIDDENFRAMES", "Hide hidden Elements")
 MoveAny:AddTrans("enUS", "LID_HIDEKEYBAG", "KeyRing Bag")
+MoveAny:AddTrans("enUS", "LID_HIDEREAGENTBAG", "Reagent Bag")
 MoveAny:AddTrans("enUS", "LID_HIDESMALLBAGS", "Small Bags")
 MoveAny:AddTrans("enUS", "LID_HORIZONTAL", "Horizontal")
 MoveAny:AddTrans("enUS", "LID_IACoordsFrame", "Coords Frame")

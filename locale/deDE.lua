@@ -148,6 +148,7 @@ MoveAny:AddTrans("deDE", "LID_EDITMODETAKEOVERTEXT", "Du hast diese Elemente im 
 MoveAny:AddTrans("deDE", "LID_EDITMODETAKEOVERHINT", "Abbrechen behält sie in MoveAny. Dann im Bearbeitungsmodus wieder abwählen.")
 MoveAny:AddTrans("deDE", "LID_HIDEHIDDENFRAMES", "Verstecke versteckte Elemente")
 MoveAny:AddTrans("deDE", "LID_HIDEKEYBAG", "Schlüsselbund Tasche")
+MoveAny:AddTrans("deDE", "LID_HIDEREAGENTBAG", "Reagenzientasche")
 MoveAny:AddTrans("deDE", "LID_HIDESMALLBAGS", "Kleine Taschen")
 MoveAny:AddTrans("deDE", "LID_HORIZONTAL", "Horizontal")
 MoveAny:AddTrans("deDE", "LID_IACoordsFrame", "Koordinatenfenster")

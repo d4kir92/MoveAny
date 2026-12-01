@@ -1552,6 +1552,18 @@ local function AddBagOptions(win, name)
 			end,
 		})
 	end
+
+	if CharacterReagentBag0Slot then
+		win:AddCheckbox({
+			["label"] = HIDE .. " (" .. MoveAny:Trans("LID_HIDEREAGENTBAG") .. ")",
+			["search"] = "HIDEREAGENTBAG",
+			["value"] = MoveAny:GetEleOption(name, "HideReagentBag", false, "HideReagentBag1"),
+			["func"] = function(value)
+				MoveAny:SetEleOption(name, "HideReagentBag", value)
+				MoveAny:UpdateBags()
+			end,
+		})
+	end
 end
 
 local function AddAlphaOptions(win, name)

@@ -148,6 +148,7 @@ MoveAny:AddTrans("ruRU", "LID_EDITMODETAKEOVERTEXT", "Вы включили эт
 MoveAny:AddTrans("ruRU", "LID_EDITMODETAKEOVERHINT", "Отмена оставляет их в MoveAny. Тогда снова снимите отметки в режиме редактирования.")
 MoveAny:AddTrans("ruRU", "LID_HIDEHIDDENFRAMES", "Скрыть скрытые элементы")
 MoveAny:AddTrans("ruRU", "LID_HIDEKEYBAG", "Сумка для ключей")
+MoveAny:AddTrans("ruRU", "LID_HIDEREAGENTBAG", "Сумка для реагентов")
 MoveAny:AddTrans("ruRU", "LID_HIDESMALLBAGS", "Маленькие сумки")
 MoveAny:AddTrans("ruRU", "LID_HORIZONTAL", "Горизонтально")
 MoveAny:AddTrans("ruRU", "LID_IACoordsFrame", "Координаты")

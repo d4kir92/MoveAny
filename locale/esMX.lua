@@ -148,6 +148,7 @@ MoveAny:AddTrans("esMX", "LID_EDITMODETAKEOVERTEXT", "Activaste estos elementos 
 MoveAny:AddTrans("esMX", "LID_EDITMODETAKEOVERHINT", "Cancelar los mantiene en MoveAny. Entonces desmárcalos de nuevo en el modo de edición.")
 MoveAny:AddTrans("esMX", "LID_HIDEHIDDENFRAMES", "Ocultar elementos ocultos")
 MoveAny:AddTrans("esMX", "LID_HIDEKEYBAG", "Bolsa de llaves")
+MoveAny:AddTrans("esMX", "LID_HIDEREAGENTBAG", "Bolsa de componentes")
 MoveAny:AddTrans("esMX", "LID_HIDESMALLBAGS", "Bolsas pequeñas")
 MoveAny:AddTrans("esMX", "LID_HORIZONTAL", "Horizontal")
 MoveAny:AddTrans("esMX", "LID_IACoordsFrame", "Marco de coordenadas")

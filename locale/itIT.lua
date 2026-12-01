@@ -148,6 +148,7 @@ MoveAny:AddTrans("itIT", "LID_EDITMODETAKEOVERTEXT", "Hai attivato questi elemen
 MoveAny:AddTrans("itIT", "LID_EDITMODETAKEOVERHINT", "Annulla li mantiene in MoveAny. Poi deselezionali di nuovo nella modalità modifica.")
 MoveAny:AddTrans("itIT", "LID_HIDEHIDDENFRAMES", "Nascondi elementi nascosti")
 MoveAny:AddTrans("itIT", "LID_HIDEKEYBAG", "Borsa mazzo di chiavi")
+MoveAny:AddTrans("itIT", "LID_HIDEREAGENTBAG", "Borsa per reagenti")
 MoveAny:AddTrans("itIT", "LID_HIDESMALLBAGS", "Borse piccole")
 MoveAny:AddTrans("itIT", "LID_HORIZONTAL", "Orizzontale")
 MoveAny:AddTrans("itIT", "LID_IACoordsFrame", "Finestra coordinate")

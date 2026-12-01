@@ -148,6 +148,7 @@ MoveAny:AddTrans("frFR", "LID_EDITMODETAKEOVERTEXT", "Vous avez activé ces él�
 MoveAny:AddTrans("frFR", "LID_EDITMODETAKEOVERHINT", "Annuler les garde dans MoveAny. Décochez-les alors à nouveau dans le mode Édition.")
 MoveAny:AddTrans("frFR", "LID_HIDEHIDDENFRAMES", "Cacher les éléments cachés")
 MoveAny:AddTrans("frFR", "LID_HIDEKEYBAG", "Sac de clés")
+MoveAny:AddTrans("frFR", "LID_HIDEREAGENTBAG", "Sac de composants")
 MoveAny:AddTrans("frFR", "LID_HIDESMALLBAGS", "Petits sacs")
 MoveAny:AddTrans("frFR", "LID_HORIZONTAL", "Horizontal")
 MoveAny:AddTrans("frFR", "LID_IACoordsFrame", "Fenêtre de coordonnées")

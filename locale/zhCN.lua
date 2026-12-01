@@ -148,6 +148,7 @@ MoveAny:AddTrans("zhCN", "LID_EDITMODETAKEOVERTEXT", "你在暴雪编辑模式�
 MoveAny:AddTrans("zhCN", "LID_EDITMODETAKEOVERHINT", "取消则保留在MoveAny中。然后请在编辑模式中再次取消勾选。")
 MoveAny:AddTrans("zhCN", "LID_HIDEHIDDENFRAMES", "隐藏不可见元素")
 MoveAny:AddTrans("zhCN", "LID_HIDEKEYBAG", "隐藏钥匙链")
+MoveAny:AddTrans("zhCN", "LID_HIDEREAGENTBAG", "隐藏材料包")
 MoveAny:AddTrans("zhCN", "LID_HIDESMALLBAGS", "隐藏小背包")
 MoveAny:AddTrans("zhCN", "LID_HORIZONTAL", "水平")
 MoveAny:AddTrans("zhCN", "LID_IACoordsFrame", "坐标框架")
