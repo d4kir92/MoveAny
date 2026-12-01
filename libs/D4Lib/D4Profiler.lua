@@ -1338,7 +1338,11 @@ function Profiler.BuildReport()
 	Profiler.LoadTraceLines(lines)
 	tinsert(lines, "")
 	tinsert(lines, Profiler.GetTitle() .. " settings:")
+	local settingsStart = #lines
 	Profiler.SettingsLines(lines)
+	if #lines == settingsStart then tinsert(lines, "  (no simple settings stored)") end
+	tinsert(lines, "")
+	tinsert(lines, format("--- END OF %s PROFILER REPORT (%d lines) ---", Profiler.GetTitle(), #lines + 1))
 	Profiler.internal = false
 
 	return table.concat(lines, "\n"), lines
