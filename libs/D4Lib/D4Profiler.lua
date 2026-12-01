@@ -9,6 +9,11 @@ local Profiler = {
 	spikes = {},
 	spikeMax = 40,
 	spikeLast = nil,
+	skipNextSpike = false,
+	spikeSelfSkipped = 0,
+	caches = {},
+	stateSampleCap = 256,
+	pctScratch = {},
 	depth = 0,
 	frameTotal = 0,
 	frames = 0,
@@ -691,14 +696,60 @@ function Profiler.GetBlizzardDelta(name)
 	return value - base
 end
 
-function Profiler.GetBlizzardMetric(name)
+function Profiler.MarkSelfCostFrame()
+	Profiler.skipNextSpike = true
+end
+
+function Profiler.CountCache(name, hit)
+	if not Profiler.active or name == nil then return end
+	local entry = Profiler.caches[name]
+	if entry == nil then
+		entry = {hits = 0, misses = 0}
+		Profiler.caches[name] = entry
+	end
+
+	if hit then
+		entry.hits = entry.hits + 1
+	else
+		entry.misses = entry.misses + 1
+	end
+end
+
+function Profiler.Percentile(samples, pct)
+	if samples == nil or #samples == 0 then return 0 end
+	local scratch = wipe(Profiler.pctScratch)
+	for i = 1, #samples do
+		scratch[i] = samples[i]
+	end
+
+	table.sort(scratch)
+	local idx = math.max(1, math.min(#scratch, math.ceil(#scratch * pct)))
+
+	return scratch[idx] or 0
+end
+
+function Profiler.GetBlizzardMetricFor(targetAddon, name)
 	if C_AddOnProfiler == nil or C_AddOnProfiler.GetAddOnMetric == nil or Enum == nil or Enum.AddOnProfilerMetric == nil then return nil end
 	local metric = Enum.AddOnProfilerMetric[name]
 	if metric == nil then return nil end
-	local ok, value = pcall(C_AddOnProfiler.GetAddOnMetric, addonName, metric)
+	local ok, value = pcall(C_AddOnProfiler.GetAddOnMetric, targetAddon, metric)
 	if ok and type(value) == "number" then return value end
 
 	return nil
+end
+
+function Profiler.GetOverallBlizzardMetric(name)
+	if C_AddOnProfiler == nil or C_AddOnProfiler.GetOverallMetric == nil or Enum == nil or Enum.AddOnProfilerMetric == nil then return nil end
+	local metric = Enum.AddOnProfilerMetric[name]
+	if metric == nil then return nil end
+	local ok, value = pcall(C_AddOnProfiler.GetOverallMetric, metric)
+	if ok and type(value) == "number" then return value end
+
+	return nil
+end
+
+function Profiler.GetBlizzardMetric(name)
+	return Profiler.GetBlizzardMetricFor(addonName, name)
 end
 
 function Profiler.GetStateKey()
@@ -781,8 +832,20 @@ function Profiler.CheckSpikes(key, dt, lua, top, prevHistory, gc)
 		return
 	end
 
-	if over1 == last.over1 then return end
+	if over1 == last.over1 then
+		Profiler.skipNextSpike = false
+
+		return
+	end
+
 	local _, over5, over50, peak = Profiler.ReadSpikeCounters()
+	if Profiler.skipNextSpike then
+		Profiler.skipNextSpike = false
+		Profiler.spikeSelfSkipped = (Profiler.spikeSelfSkipped or 0) + 1
+		last.over1, last.over5, last.over50, last.peak = over1, over5, over50, peak
+
+		return
+	end
 	local level = ">1ms"
 	if over50 > last.over50 then
 		level = ">50ms"
@@ -831,7 +894,7 @@ function Profiler.OnUpdate(_, delta)
 	local key = Profiler.GetStateKey()
 	local state = Profiler.states[key]
 	if state == nil then
-		state = {key = key, frames = 0, time = 0, lua = 0, worst = 0, luaWorst = 0, alloc = 0, gc = 0}
+		state = {key = key, frames = 0, time = 0, lua = 0, worst = 0, luaWorst = 0, alloc = 0, gc = 0, dtSamples = {}, luaSamples = {}, sampleIdx = 0}
 		Profiler.states[key] = state
 	end
 
@@ -847,6 +910,10 @@ function Profiler.OnUpdate(_, delta)
 	state.lua = state.lua + lua
 	if dt > state.worst then state.worst = dt end
 	if lua > state.luaWorst then state.luaWorst = lua end
+	local sidx = state.sampleIdx % Profiler.stateSampleCap + 1
+	state.sampleIdx = sidx
+	state.dtSamples[sidx] = dt * 1000
+	state.luaSamples[sidx] = lua
 
 	local prevHistory = Profiler.GetHistory(0)
 	local top = Profiler.PushHistory(lua)
@@ -896,7 +963,10 @@ function Profiler.Reset()
 	wipe(Profiler.states)
 	wipe(Profiler.worstFrames)
 	wipe(Profiler.spikes)
+	wipe(Profiler.caches)
 	Profiler.spikeLast = nil
+	Profiler.skipNextSpike = false
+	Profiler.spikeSelfSkipped = 0
 	Profiler.spikeTotal = 0
 	Profiler.spikeUnmeasured = 0
 	Profiler.lastKey = nil
@@ -1187,10 +1257,85 @@ function Profiler.OverheadLine(lines, duration, selfSum)
 	tinsert(lines, format("Profiler overhead (estimate): %.2f us per wrapped call x %d calls = %.2f ms (%.2f ms/s) | Addon Lua without profiler ~%.2f ms (%.2f ms/s, %.3f ms/frame)", Profiler.callOverhead * 1000, calls, overhead, duration > 0 and overhead / duration or 0, real, duration > 0 and real / duration or 0, Profiler.frames > 0 and real / Profiler.frames or 0))
 end
 
-function Profiler.SpikeLines(lines)
-	if Profiler.spikeTotal == nil or Profiler.spikeTotal == 0 then return end
+function Profiler.CacheLines(lines)
+	if next(Profiler.caches) == nil then return end
+	local list = {}
+	for name, entry in pairs(Profiler.caches) do
+		tinsert(list, {name = name, hits = entry.hits, misses = entry.misses})
+	end
+
+	table.sort(list, function(a, b) return a.name < b.name end)
 	tinsert(lines, "")
-	tinsert(lines, format("Blizzard spike frames during this run (%d total, %d with < 0.5 ms measured addon Lua = unwrapped code/libs/XML/C side; last %d):", Profiler.spikeTotal, Profiler.spikeUnmeasured or 0, #Profiler.spikes))
+	tinsert(lines, "Cache stats (hits / misses / hit%):")
+	for _, entry in ipairs(list) do
+		local total = entry.hits + entry.misses
+		local pct = total > 0 and (entry.hits * 100 / total) or 0
+		tinsert(lines, format("  %-36s %6d / %6d (%5.1f%%)", entry.name, entry.hits, entry.misses, pct))
+	end
+end
+
+function Profiler.TopAddonsLines(lines)
+	if C_AddOnProfiler == nil or C_AddOnProfiler.GetAddOnMetric == nil or Enum == nil or Enum.AddOnProfilerMetric == nil then return end
+	local count = C_AddOns and C_AddOns.GetNumAddOns and C_AddOns.GetNumAddOns() or GetNumAddOns and GetNumAddOns() or 0
+	local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+	local getInfo = C_AddOns and C_AddOns.GetAddOnInfo or GetAddOnInfo
+	if count == 0 or isLoaded == nil or getInfo == nil then return end
+	local list = {}
+	local ownRow = nil
+	for index = 1, count do
+		local name = getInfo(index)
+		if name ~= nil and isLoaded(index) then
+			local recent = Profiler.GetBlizzardMetricFor(name, "RecentAverageTime") or 0
+			local session = Profiler.GetBlizzardMetricFor(name, "SessionAverageTime") or 0
+			local peak = Profiler.GetBlizzardMetricFor(name, "PeakTime") or 0
+			local over1 = Profiler.GetBlizzardMetricFor(name, "CountTimeOver1Ms") or 0
+			local over5 = Profiler.GetBlizzardMetricFor(name, "CountTimeOver5Ms") or 0
+			local over50 = Profiler.GetBlizzardMetricFor(name, "CountTimeOver50Ms") or 0
+			if recent > 0 or session > 0 or peak > 0 or name == addonName then
+				local row = {name = name, recent = recent, session = session, peak = peak, over1 = over1, over5 = over5, over50 = over50}
+				tinsert(list, row)
+				if name == addonName then ownRow = row end
+			end
+		end
+	end
+
+	if #list == 0 then return end
+	table.sort(list, function(a, b)
+		if a.recent ~= b.recent then return a.recent > b.recent end
+		if a.session ~= b.session then return a.session > b.session end
+
+		return a.peak > b.peak
+	end)
+
+	local oSession = Profiler.GetOverallBlizzardMetric("SessionAverageTime")
+	local oRecent = Profiler.GetOverallBlizzardMetric("RecentAverageTime")
+	local oPeak = Profiler.GetOverallBlizzardMetric("PeakTime")
+	tinsert(lines, "")
+	if oSession ~= nil or oRecent ~= nil then
+		tinsert(lines, format("Top addons via C_AddOnProfiler (overall: session %.3f ms, recent %.3f ms, peak %.2f ms):", oSession or 0, oRecent or 0, oPeak or 0))
+	else
+		tinsert(lines, "Top addons via C_AddOnProfiler:")
+	end
+
+	tinsert(lines, "  Addon                         Recent ms  Session ms   Peak ms   >1ms   >5ms  >50ms")
+	local ownShown = false
+	for i = 1, math.min(10, #list) do
+		local r = list[i]
+		if r.name == addonName then ownShown = true end
+		tinsert(lines, format("  %-28s %10.3f %11.3f %9.2f %6d %6d %6d", r.name:sub(1, 28), r.recent, r.session, r.peak, r.over1, r.over5, r.over50))
+	end
+
+	if ownRow ~= nil and not ownShown then
+		tinsert(lines, format("  %-28s %10.3f %11.3f %9.2f %6d %6d %6d", ownRow.name:sub(1, 28), ownRow.recent, ownRow.session, ownRow.peak, ownRow.over1, ownRow.over5, ownRow.over50))
+	end
+end
+
+function Profiler.SpikeLines(lines)
+	if (Profiler.spikeTotal == nil or Profiler.spikeTotal == 0) and (Profiler.spikeSelfSkipped or 0) == 0 then return end
+	tinsert(lines, "")
+	local skippedNote = (Profiler.spikeSelfSkipped or 0) > 0 and format(", %d profiler-sampled frames skipped", Profiler.spikeSelfSkipped) or ""
+	tinsert(lines, format("Blizzard spike frames during this run (%d total, %d with < 0.5 ms measured addon Lua = unwrapped code/libs/XML/C side%s; last %d):", Profiler.spikeTotal or 0, Profiler.spikeUnmeasured or 0, skippedNote, #Profiler.spikes))
+	if #Profiler.spikes == 0 then return end
 	tinsert(lines, "  time | level | frame ms | addon lua this/prev frame | Lua heap change (gc = collection ran) | top this frame || top prev frame")
 	for _, spike in ipairs(Profiler.spikes) do
 		local peak = spike.newPeak and format(" NEW PEAK %.2f", spike.newPeak) or ""
@@ -1231,7 +1376,7 @@ function Profiler.BuildReport()
 	if curAddonMem ~= nil then
 		local delta = Profiler.startAddonMem ~= nil and (curAddonMem - Profiler.startAddonMem) or 0
 		local rate = duration > 0 and (delta / duration) or 0
-		memLine = memLine .. format(" | AC mem: %.0f KB (delta %+.0f KB, %+.1f KB/s)", curAddonMem, delta, rate)
+		memLine = memLine .. format(" | %s mem: %.0f KB (delta %+.0f KB, %+.1f KB/s)", Profiler.GetTitle(), curAddonMem, delta, rate)
 	end
 
 	if curAddonCpu ~= nil and Profiler.startAddonCpu ~= nil then
@@ -1256,7 +1401,7 @@ function Profiler.BuildReport()
 	end
 
 	tinsert(lines, "")
-	tinsert(lines, "States (frames / fps / frame ms / addon lua avg ms / addon lua peak ms / addon CPU% / KB/frame / gc" .. (Profiler.options.stateHeader and (" / " .. Profiler.options.stateHeader) or "") .. "):")
+	tinsert(lines, "States (frames / fps / frame ms / frame p95 / lua avg / lua p95 / lua peak / CPU% / KB/frame / gc" .. (Profiler.options.stateHeader and (" / " .. Profiler.options.stateHeader) or "") .. "):")
 	local stateList = {}
 	for _, state in pairs(Profiler.states) do
 		tinsert(stateList, state)
@@ -1266,11 +1411,13 @@ function Profiler.BuildReport()
 	for _, state in ipairs(stateList) do
 		local avgMs = state.frames > 0 and (state.time / state.frames * 1000) or 0
 		local fps = avgMs > 0 and (1000 / avgMs) or 0
+		local frameP95 = Profiler.Percentile(state.dtSamples, 0.95)
 		local luaAvg = state.frames > 0 and (state.lua / state.frames) or 0
+		local luaP95 = Profiler.Percentile(state.luaSamples, 0.95)
 		local stateCpu = state.time > 0 and (state.lua / (state.time * 10)) or 0
 		local kbFrame = state.frames > 0 and (state.alloc / state.frames) or 0
 		local extra = type(Profiler.options.stateColumns) == "function" and Profiler.options.stateColumns(state) or ""
-		tinsert(lines, format("  %-30s %6d %5.0f %6.2f %7.3f %7.2f %5.2f%% %7.1f %4d %s", state.key, state.frames, fps, avgMs, luaAvg, state.luaWorst, stateCpu, kbFrame, state.gc, extra))
+		tinsert(lines, format("  %-30s %6d %5.0f %6.2f %6.2f %7.3f %6.2f %7.2f %5.2f%% %7.1f %4d %s", state.key, state.frames, fps, avgMs, frameP95, luaAvg, luaP95, state.luaWorst, stateCpu, kbFrame, state.gc, extra))
 	end
 
 	local entries = {}
@@ -1326,6 +1473,8 @@ function Profiler.BuildReport()
 	Profiler.LibLines(lines, list, duration, selfSum)
 	Profiler.FocusLines(lines)
 	if type(Profiler.options.reportLines) == "function" then Profiler.options.reportLines(lines, Profiler, duration) end
+	Profiler.CacheLines(lines)
+	Profiler.TopAddonsLines(lines)
 	Profiler.SpikeLines(lines)
 	if #Profiler.worstFrames > 0 then
 		tinsert(lines, "")

@@ -887,8 +887,18 @@ function D4:CreateGuildMap(options)
         return points
     end
 
+    Guild.pieClasses = {}
+    Guild.pieCounts = {}
+    Guild.pieSectors = {}
+    Guild.pieColors = {}
+    Guild.pieSig = {}
+    Guild.zoneOrder = {}
+    Guild.mergePoints = {}
+    Guild.mergeGroups = {}
+
     function Guild.DrawZonePie(pin, members, size, inset, fontSize)
-        local classes, counts = {}, {}
+        local classes = wipe(Guild.pieClasses)
+        local counts = wipe(Guild.pieCounts)
         for _, member in ipairs(members) do
             local class = member.class or ""
             if counts[class] == nil then
@@ -909,33 +919,38 @@ function D4:CreateGuildMap(options)
         end
 
         local pie = pin.pie
-        pie:SetFrameLevel(pin:GetFrameLevel() + 1)
+        local targetLevel = pin:GetFrameLevel() + 1
+        if pie:GetFrameLevel() ~= targetLevel then pie:SetFrameLevel(targetLevel) end
         pie:Show()
         Guild.SetLabel(pie.count, #members > 1 and #members or nil, fontSize, Guild.textColor)
-        local signature = {}
-        local sectors, colors, total = {}, {}, 0
+        local signature = wipe(Guild.pieSig)
+        local sectors = wipe(Guild.pieSectors)
+        local colors = wipe(Guild.pieColors)
+        local total = 0
         for _, class in ipairs(classes) do
             total = total + counts[class]
             sectors[#sectors + 1] = total / #members
             local color = Guild.GetClassColor(class)
             colors[#colors + 1] = color
-            signature[#signature + 1] = table.concat({class, counts[class], color.r, color.g, color.b}, ":")
+            signature[#signature + 1] = format("%s:%d:%.3f:%.3f:%.3f", class, counts[class], color.r, color.g, color.b)
         end
-        local key = table.concat(signature, ":")
-        if pie.key == key and pie.size == size and pie.inset == inset then return end
+        local key = table.concat(signature, "|")
+        if pie.key == key and pie.size ~= nil and math.abs(pie.size - size) < 0.01 and pie.inset ~= nil and math.abs(pie.inset - inset) < 0.01 then return end
         pie.key, pie.size, pie.inset = key, size, inset
 
         local resolution = 24
         local pixel = size / resolution
         local radius = resolution / 2 - inset / pixel
+        local radiusSq = radius * radius
         local used = 0
         for row = 0, resolution - 1 do
             local y = row + 0.5 - resolution / 2
+            local ySq = y * y
             local start, previous
             for column = 0, resolution do
                 local x = column + 0.5 - resolution / 2
                 local sector
-                if x * x + y * y < radius ^ 2 then
+                if x * x + ySq < radiusSq then
                     local angle = (math.atan2(x, -y) / (2 * math.pi)) % 1
                     sector = 1
                     while angle >= sectors[sector] do sector = sector + 1 end
@@ -961,19 +976,25 @@ function D4:CreateGuildMap(options)
         for index = used + 1, #pie.runs do pie.runs[index]:Hide() end
     end
 
-    function Guild.SetGroupPin(pin, members, zone, size, scale)
+    function Guild.PrepareGroupPin(pin, members, zone)
         table.sort(members, function(a, b) return a.name < b.name end)
         pin.member, pin.zone, pin.zoneMembers = nil, zone, members
+        pin.pieDirty = true
         pin.border:SetVertexColor(0, 0, 0, 0.9)
         pin.dot:Hide()
         pin.level:Hide()
         pin.name:Hide()
         pin.crown:Hide()
+    end
+
+    function Guild.SetGroupPin(pin, members, zone, size, scale)
+        Guild.PrepareGroupPin(pin, members, zone)
+        pin.pieDirty = nil
         Guild.DrawZonePie(pin, members, size, Guild.border / scale, Guild.levelFontSize / scale)
     end
 
     function Guild.MergeOverlappingPins(canvas, count, size, scale)
-        local points = {}
+        local points = wipe(Guild.mergePoints)
         for index = 1, count do
             local pin = Guild.pins[index]
             if not (pin.member and pin.member.debug) then
@@ -1009,7 +1030,7 @@ function D4:CreateGuildMap(options)
             end
         end
 
-        local groups = {}
+        local groups = wipe(Guild.mergeGroups)
         for _, point in ipairs(points) do
             local root = GetRoot(point)
             local group = groups[root]
@@ -1035,9 +1056,13 @@ function D4:CreateGuildMap(options)
                         members[#members + 1] = other.member
                     end
                     x, y = x + point.x, y + point.y
-                    if other ~= pin then other:Hide() end
+                    if other ~= pin then
+                        other.pieDirty = nil
+                        other:Hide()
+                    end
                 end
-                Guild.SetGroupPin(pin, members, nil, size, scale)
+                Guild.PrepareGroupPin(pin, members, nil)
+                Guild.SetPinScale(pin, scale)
                 pin:ClearAllPoints()
                 pin:SetPoint("CENTER", canvas, "TOPLEFT", x / #group, y / #group)
             end
@@ -1063,10 +1088,17 @@ function D4:CreateGuildMap(options)
         end
         if next(groups) == nil then return count end
 
+        local zoneOrder = wipe(Guild.zoneOrder)
+        for zone in pairs(groups) do
+            zoneOrder[#zoneOrder + 1] = zone
+        end
+        table.sort(zoneOrder)
+
         local points = Guild.GetZonePoints(mapID, Guild.GetZoneSpace(mapID))
-        for zone, members in pairs(groups) do
+        for _, zone in ipairs(zoneOrder) do
             local point = points[zone]
             if point then
+                local members = groups[zone]
                 count = count + 1
                 local pin = Guild.pins[count]
                 if pin == nil then
@@ -1075,7 +1107,7 @@ function D4:CreateGuildMap(options)
                 end
                 if pin:GetFrameLevel() ~= level then pin:SetFrameLevel(level) end
                 pin:SetSize(size, size)
-                Guild.SetGroupPin(pin, members, zone, size, scale)
+                Guild.PrepareGroupPin(pin, members, zone)
                 Guild.SetPinScale(pin, scale)
                 pin:ClearAllPoints()
                 pin:SetPoint("CENTER", canvas, "TOPLEFT", width * point.x, -height * point.y)
@@ -1176,7 +1208,7 @@ function D4:CreateGuildMap(options)
                     Guild.pins[count] = pin
                 end
 
-                pin.member, pin.zone, pin.zoneMembers = member, nil, nil
+                pin.member, pin.zone, pin.zoneMembers, pin.pieDirty = member, nil, nil, nil
                 if member.friend then
                     pin.border:SetVertexColor(Guild.friendColor.r, Guild.friendColor.g, Guild.friendColor.b, 1)
                 else
@@ -1223,8 +1255,16 @@ function D4:CreateGuildMap(options)
 
         if guildShown then count = Guild.UpdateZonePins(canvas, mapID, count, scale, width, height, level, size, friends) end
         Guild.MergeOverlappingPins(canvas, count, size, scale)
+        for index = 1, count do
+            local pin = Guild.pins[index]
+            if pin.pieDirty and pin:IsShown() then
+                pin.pieDirty = nil
+                Guild.DrawZonePie(pin, pin.zoneMembers, size, inset, levelSize)
+            end
+        end
         Guild.SetDebugArrowHidden(debugVisible)
         for index = count + 1, #Guild.pins do
+            Guild.pins[index].pieDirty = nil
             Guild.pins[index]:Hide()
         end
     end

@@ -1287,27 +1287,41 @@ function D4:GetHeroSpecId()
     return heroSpecID
 end
 
+local frameNameParts = {}
 function D4:GetFrameByName(name)
     local frame = _G[name]
     if type(frame) == "table" then return frame end
-    if name:find("%.") then
-        local parts = {strsplit(".", name)}
-        frame = _G[parts[1]]
-        for i = 2, #parts do
-            if type(frame) ~= "table" then return nil end
-            frame = frame[parts[i]]
+    local parts = frameNameParts[name]
+    if parts == nil then
+        parts = false
+        if name:find(".", 1, true) then
+            parts = {strsplit(".", name)}
+        else
+            local baseName, index = name:match("([^%[]+)%[(%d+)%]")
+            index = tonumber(index)
+            if baseName and index then
+                parts = {
+                    ["base"] = baseName,
+                    ["index"] = index
+                }
+            end
         end
-        return type(frame) == "table" and frame or nil
+
+        frameNameParts[name] = parts
     end
 
-    local baseName, index = name:match("([^%[]+)%[(%d+)%]")
-    if baseName and index and index ~= nil then
-        if type(index) == "string" then index = tonumber(index) end
-        if type(index) ~= "number" then return nil end
-        local f = _G[baseName]
-        return f and select(index, f:GetRegions()) or nil
+    if not parts then return nil end
+    if parts.index then
+        local f = _G[parts.base]
+        return f and select(parts.index, f:GetRegions()) or nil
     end
-    return nil
+
+    frame = _G[parts[1]]
+    for i = 2, #parts do
+        if type(frame) ~= "table" then return nil end
+        frame = frame[parts[i]]
+    end
+    return type(frame) == "table" and frame or nil
 end
 
 local f = CreateFrame("Frame")
