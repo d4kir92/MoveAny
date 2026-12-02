@@ -126,6 +126,7 @@ function UI.WindowMixin:AddKeybind(tab)
 	)
 
 	button:SetScript("OnHide", function() if recording then StopRecording() end end)
+	button:EnableKeyboard(false)
 	Display()
 	UI:Add(win, holder, UI.ROW, text, true, tab.search, tab.added, tab)
 

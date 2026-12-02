@@ -16,6 +16,9 @@
 <Script file="D4UIKeybind.lua"/>
 <Script file="D4UIList.lua"/>
 <Script file="D4UIOrderList.lua"/>
+<Script file="D4UICards.lua"/>
+<Script file="D4UIWizard.lua"/>
+<Script file="D4UIHelpTip.lua"/>
 <Script file="D4UIWhatsNew.lua"/>
 
 </Ui>

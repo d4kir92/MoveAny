@@ -22,6 +22,7 @@ local function IsNavEntry(win, element)
     while parent do
         if parent.hidden then return false end
         if parent.navCollapsed and not win.searching then return false end
+        if parent.hideChildrenWhenOff and parent.moduleEnabled == false and not win.searching then return false end
         parent = parent.category
     end
 
@@ -95,8 +96,46 @@ function UI.WindowMixin:ScrollToOffset(offset)
     end
 end
 
+function UI.WindowMixin:GetActivePage()
+    return self.activePage
+end
+
+function UI.WindowMixin:SelectPage(target)
+    local element = target
+    if type(target) == "string" then
+        element = nil
+        for _, entry in ipairs(self.elements) do
+            if entry.isCategory and entry.key == target then
+                element = entry
+                break
+            end
+        end
+    elseif type(target) == "table" and target.element ~= nil then
+        element = target.element
+    end
+
+    if element == nil then return false end
+    if self.searching and self.search and self.search.SetText then
+        self.search:SetText("")
+        self.search:ClearFocus()
+    end
+
+    self:SelectNavElement(element)
+
+    return true
+end
+
 function UI.WindowMixin:SelectNavElement(element)
     if element == nil then return end
+    if self.pages then
+        local page = UI:GetPageCategory(element)
+        if page ~= nil then self.activePage = page end
+        if self.searching and self.search and self.search.SetText then
+            self.search:SetText("")
+            self.search:ClearFocus()
+        end
+    end
+
     local parent = element
     while parent do
         if parent.collapsed then
@@ -109,7 +148,8 @@ function UI.WindowMixin:SelectNavElement(element)
     end
 
     self:Layout()
-    self:ScrollToOffset((element.offsetY or 0) - UI.PADDING)
+    local targetOffset = (self.pages and element == self.activePage) and 0 or ((element.offsetY or 0) - UI.PADDING)
+    self:ScrollToOffset(targetOffset)
     self.navSelected = element
     self:UpdateNavSelection(true)
 end
@@ -118,7 +158,11 @@ function UI.WindowMixin:UpdateNavSelection(keep)
     local nav = self.nav
     if nav == nil then return end
     local selected = keep and self.navSelected or nil
-    if selected == nil then
+    if self.pages and not self.searching then
+        if selected == nil or UI:GetPageCategory(selected) ~= self.activePage then
+            selected = self.activePage
+        end
+    elseif selected == nil then
         local offset = self:GetScrollOffset() + UI.PADDING + 2
         for i = 1, nav.count or 0 do
             local element = nav.buttons[i].element
@@ -150,7 +194,7 @@ function UI.WindowMixin:RefreshNav()
     local hasNew = {}
     local hasChildren = {}
     for _, element in ipairs(self.elements) do
-        if element.isCategory and not element.hidden and element.category then hasChildren[element.category] = true end
+        if element.isCategory and not element.hidden and element.category and not (element.category.hideChildrenWhenOff and element.category.moduleEnabled == false) then hasChildren[element.category] = true end
         if not element.hidden and element.added and UI:IsNew(element.added) then
             local parent = element.isCategory and element or element.category
             while parent do
@@ -186,6 +230,13 @@ function UI.WindowMixin:RefreshNav()
             btn.Label:SetPoint("RIGHT", btn, "RIGHT", -14, 0)
             btn.NewDot:SetShown(hasNew[element] == true)
             btn.Label:SetText(element.frame.Label and element.frame.Label:GetText() or "")
+            if element.hasModuleToggle and element.moduleEnabled == false then
+                btn.Label:SetTextColor(0.5, 0.5, 0.5)
+            elseif element.level == 1 then
+                btn.Label:SetTextColor(1, 0.82, 0)
+            else
+                btn.Label:SetTextColor(1, 1, 1)
+            end
             btn:ClearAllPoints()
             btn:SetPoint("TOPLEFT", nav, "TOPLEFT", 0, -(index - 1) * NAV_ROW + (nav.offset or 0))
             btn:SetPoint("RIGHT", nav, "RIGHT", -3, 0)

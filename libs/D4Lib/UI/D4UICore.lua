@@ -193,12 +193,45 @@ function UI:HasAncestor(element, category)
     return false
 end
 
+function UI:GetRootCategory(element)
+    if element == nil then return nil end
+    local current = element.isCategory and element or element.category
+    while current and current.category do
+        current = current.category
+    end
+
+    if current and current.isCategory then return current end
+    return nil
+end
+
+function UI:GetPageCategory(element)
+    if element == nil then return nil end
+    local current = element.isCategory and element or element.category
+    local fallback = nil
+    while current do
+        if current.isCategory then
+            if current.isPage then return current end
+            fallback = current
+        end
+
+        current = current.category
+    end
+
+    return fallback
+end
+
 function UI.WindowMixin:IsElementVisible(element)
     if not element.match or element.hidden then return false end
+    if self.pages and not self.searching and self.activePage ~= nil then
+        local page = UI:GetPageCategory(element)
+        if page ~= nil and page ~= self.activePage then return false end
+    end
+
     local parent = element.category
     while parent do
         if parent.hidden then return false end
         if parent.collapsed and not self.searching then return false end
+        if parent.hideChildrenWhenOff and parent.moduleEnabled == false and not self.searching then return false end
         parent = parent.category
     end
 
@@ -250,6 +283,28 @@ function UI.WindowMixin:UpdateDependencies()
         local holder = frame.holder or frame
         holder:SetAlpha(enabled and 1 or 0.5)
     end
+end
+
+function UI.WindowMixin:RefreshModuleGrids()
+    for _, grid in ipairs(self.moduleGrids or {}) do
+        if grid.Refresh then grid:Refresh() end
+    end
+end
+
+function UI.WindowMixin:SyncModuleToggle(key, enabled)
+    local header = self.moduleCategories and self.moduleCategories[key]
+    if header ~= nil and header.SetModuleEnabled ~= nil then
+        header:SetModuleEnabled(enabled, true)
+    end
+
+    if enabled == false and self.pages and self.activePage ~= nil and header ~= nil and header.element ~= nil and UI:HasAncestor(self.activePage, header.element) then
+        self.activePage = header.element
+        self.navSelected = header.element
+    end
+
+    self:RefreshModuleGrids()
+    self:UpdateDependencies()
+    self:Layout()
 end
 
 function UI:MatchRequirements(element)
@@ -336,11 +391,35 @@ end
 
 function UI.WindowMixin:Layout()
     if self.layoutSuspended then return end
+    if self.pages and not self.searching and self.activePage == nil then
+        for _, element in ipairs(self.elements) do
+            if element.isCategory and element.level == 1 and not element.hidden then
+                self.activePage = element
+                break
+            end
+        end
+    end
+
     local y = -UI.PADDING
+    local pageBase = (self.activePage and self.activePage.depth or 0) + 1
     for _, element in ipairs(self.elements) do
         if self:IsElementVisible(element) then
-            local x = UI.PADDING + element.depth * UI.INDENT
-            if element.stretch then element.frame:SetWidth(math.max(1, self.contentWidth - x - UI.PADDING)) end
+            local depth = element.depth
+            if self.pages and not self.searching then
+                if element == self.activePage then
+                    depth = 0
+                elseif depth > 0 then
+                    depth = math.max(0, depth - pageBase)
+                end
+            end
+            local x = UI.PADDING + depth * UI.INDENT
+            local width = math.max(1, self.contentWidth - x - UI.PADDING)
+            if element.stretch then element.frame:SetWidth(width) end
+            if element.frame.OnLayout ~= nil then
+                local newHeight = element.frame:OnLayout(width)
+                if type(newHeight) == "number" and newHeight > 0 then element.height = newHeight end
+            end
+
             element.frame:ClearAllPoints()
             element.frame:SetPoint("TOPLEFT", self.content, "TOPLEFT", x, y)
             element.frame:Show()

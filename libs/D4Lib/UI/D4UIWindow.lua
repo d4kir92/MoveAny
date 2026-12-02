@@ -499,12 +499,14 @@ function D4:CreateUIWindow(tab)
     win.category = nil
     win.categoryStack = {}
     win.searching = false
+    win.pages = tab.pages == true or tab.navigation == "pages"
+    win.activePage = nil
     win.layoutSuspended = false
     win.getCollapsed = tab.getCollapsed
     win.setCollapsed = tab.setCollapsed
     if tab.resizable ~= false then MakeResizable(win, name, tab) end
     SetupScreenBounds(win, tab)
-    if tab.navigation == true then win:EnableNavigation() end
+    if tab.navigation == true or tab.navigation == "pages" or tab.pages == true then win:EnableNavigation() end
     win:HookScript("OnHide", function() UI:CloseDropdowns() end)
     local escClose = tab.escClose
     if escClose == nil then escClose = tab.onClose == nil end

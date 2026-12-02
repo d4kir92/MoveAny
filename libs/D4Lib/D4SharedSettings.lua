@@ -25,14 +25,24 @@ local function GetStamp(entry, key)
     return type(stamps) == "table" and tonumber(stamps[key]) or 0
 end
 
+local function IsRaw(entry, key)
+    return entry.rawKeys ~= nil and entry.rawKeys[key] == true
+end
+
+local function Normalize(entry, key, value)
+    if IsRaw(entry, key) then return value end
+    return IsOn(value)
+end
+
 local function Apply(entry, key, value, stamp, notify)
     local db = GetDB(entry)
     if db == nil then return end
     if type(db[STAMPS_KEY]) ~= "table" then db[STAMPS_KEY] = {} end
     db[STAMPS_KEY][key] = stamp
-    if IsOn(entry.get(key)) == value then return end
-    entry.set(key, value)
-    if notify and entry.onChange ~= nil then entry.onChange(key, value) end
+    local norm = Normalize(entry, key, value)
+    if Normalize(entry, key, entry.get(key)) == norm then return end
+    entry.set(key, norm)
+    if notify and entry.onChange ~= nil then entry.onChange(key, norm) end
 end
 
 local function GetNewest(key)
@@ -40,8 +50,9 @@ local function GetNewest(key)
     for _, entry in ipairs(registry.entries) do
         if entry.keys[key] and GetDB(entry) ~= nil then
             local entryStamp = GetStamp(entry, key)
-            local entryValue = IsOn(entry.get(key))
-            if entryStamp > stamp or entryStamp == stamp and not entryValue then
+            local raw = IsRaw(entry, key)
+            local entryValue = Normalize(entry, key, entry.get(key))
+            if entryValue ~= nil and (entryStamp > stamp or (entryStamp == stamp and not raw and not entryValue)) then
                 value = entryValue
                 stamp = entryStamp
             end
@@ -89,10 +100,16 @@ function D4:RegisterSharedSettings(options)
         ["set"] = options.set,
         ["onChange"] = options.onChange,
         ["keys"] = {},
+        ["rawKeys"] = {},
     }
 
     for _, key in ipairs(options.keys or {}) do
         entry.keys[key] = true
+    end
+
+    for _, key in ipairs(options.rawKeys or {}) do
+        entry.keys[key] = true
+        entry.rawKeys[key] = true
     end
 
     tinsert(registry.entries, entry)
@@ -104,7 +121,15 @@ function D4:RegisterSharedSettings(options)
 end
 
 function D4:SetSharedSetting(key, value)
-    value = IsOn(value)
+    local raw = false
+    for _, entry in ipairs(registry.entries) do
+        if IsRaw(entry, key) then
+            raw = true
+            break
+        end
+    end
+
+    if not raw then value = IsOn(value) end
     local _, newest = GetNewest(key)
     local stamp = max(time(), (newest or 0) + 1)
     for _, entry in ipairs(registry.entries) do
