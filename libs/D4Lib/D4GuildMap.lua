@@ -60,6 +60,7 @@ function D4:CreateGuildMap(options)
         getClip = options.getClip,
         getZoneSpace = options.getZoneSpace,
         setPinScale = options.setPinScale,
+        getPinSizeFactor = options.getPinSizeFactor,
         attach = options.attach,
         getFriends = options.getFriends,
         isFriend = options.isFriend,
@@ -232,6 +233,17 @@ function D4:CreateGuildMap(options)
         for _, hooks in pairs(_G[GUILDMAP_HOOKS]) do
             if hooks.setPinScale ~= nil then hooks.setPinScale(pin, scale) end
         end
+    end
+
+    function Guild.GetPinSizeFactor(kind)
+        for _, hooks in pairs(_G[GUILDMAP_HOOKS]) do
+            if hooks.getPinSizeFactor ~= nil then
+                local factor = hooks.getPinSizeFactor(kind or "guild")
+                if type(factor) == "number" and factor > 0 then return factor end
+            end
+        end
+
+        return 1
     end
 
     function Guild.GetName(sender)
@@ -1059,11 +1071,15 @@ function D4:CreateGuildMap(options)
 
     function Guild.MergeOverlappingPins(canvas, count, size, scale)
         local points = wipe(Guild.mergePoints)
+        local maxSize = size
         for index = 1, count do
             local pin = Guild.pins[index]
             if not (pin.member and pin.member.debug) then
                 local _, _, _, x, y = pin:GetPoint(1)
-                local point = {pin = pin, x = x, y = y, index = index}
+                local pinSize = pin:GetWidth()
+                if pinSize == nil or pinSize <= 0 then pinSize = size end
+                if pinSize > maxSize then maxSize = pinSize end
+                local point = {pin = pin, x = x, y = y, size = pinSize, index = index}
                 point.root = point
                 points[#points + 1] = point
             end
@@ -1083,14 +1099,14 @@ function D4:CreateGuildMap(options)
             return point
         end
 
-        local diameterSquared = size * size
         for index, point in ipairs(points) do
             for otherIndex = index + 1, #points do
                 local other = points[otherIndex]
                 local dx = other.x - point.x
-                if dx >= size then break end
+                if dx >= maxSize then break end
+                local limit = (point.size + other.size) * 0.5
                 local dy = other.y - point.y
-                if dx * dx + dy * dy < diameterSquared then GetRoot(other).root = GetRoot(point) end
+                if dx * dx + dy * dy < limit * limit then GetRoot(other).root = GetRoot(point) end
             end
         end
 
@@ -1108,7 +1124,7 @@ function D4:CreateGuildMap(options)
         for _, group in pairs(groups) do
             if #group > 1 then
                 local members = {}
-                local x, y = 0, 0
+                local x, y, groupSize = 0, 0, 0
                 local pin = group[1].pin
                 for _, point in ipairs(group) do
                     local other = point.pin
@@ -1120,11 +1136,13 @@ function D4:CreateGuildMap(options)
                         members[#members + 1] = other.member
                     end
                     x, y = x + point.x, y + point.y
+                    if point.size > groupSize then groupSize = point.size end
                     if other ~= pin then
                         other.pieDirty = nil
                         other:Hide()
                     end
                 end
+                if groupSize > 0 then pin:SetSize(groupSize, groupSize) end
                 Guild.PrepareGroupPin(pin, members, nil)
                 Guild.SetPinScale(pin, scale)
                 pin:ClearAllPoints()
@@ -1254,9 +1272,10 @@ function D4:CreateGuildMap(options)
 
         local showLevel = Guild.GetConfig("GUILDMEMBERLEVEL", false)
         local showName = Guild.GetConfig("GUILDMEMBERNAME", false)
-        local size, inset = (showLevel and Guild.levelDotSize or Guild.dotSize) / scale, Guild.border / scale
-        local levelSize, nameSize = Guild.levelFontSize / scale, Guild.nameFontSize / scale
-        local crownSize, crownOverlap = Guild.crownSize / scale, Guild.crownOverlap / scale
+        local baseDot = showLevel and Guild.levelDotSize or Guild.dotSize
+        local guildFactor = Guild.GetPinSizeFactor("guild")
+        local friendFactor = Guild.GetPinSizeFactor("friend")
+        local guildSize = (baseDot * guildFactor) / scale
         local level = Guild.GetPinLevel(canvas)
         local low, high = Guild.GetClip(mapID)
         local count = 0
@@ -1272,6 +1291,15 @@ function D4:CreateGuildMap(options)
                     Guild.pins[count] = pin
                 end
 
+                local factor = member.friend and friendFactor or guildFactor
+                local size = (baseDot * factor) / scale
+                local inset = (Guild.border * factor) / scale
+                local levelSize = (Guild.levelFontSize * factor) / scale
+                local nameSize = (Guild.nameFontSize * factor) / scale
+                local crownSize = (Guild.crownSize * factor) / scale
+                local crownOverlap = (Guild.crownOverlap * factor) / scale
+                local levelOffsetX = (Guild.levelOffsetX * factor) / scale
+                local nameCrownOverlap = (Guild.nameCrownOverlap * factor) / scale
                 pin.member, pin.zone, pin.zoneMembers, pin.pieDirty = member, nil, nil, nil
                 if member.friend then
                     pin.border:SetVertexColor(Guild.friendColor.r, Guild.friendColor.g, Guild.friendColor.b, 1)
@@ -1294,7 +1322,7 @@ function D4:CreateGuildMap(options)
                     pin.dot:SetVertexColor(color.r, color.g, color.b, 1)
                 end
                 pin.level:ClearAllPoints()
-                pin.level:SetPoint("CENTER", (member.level or 0) < 10 and Guild.levelOffsetX / scale or 0, 0)
+                pin.level:SetPoint("CENTER", (member.level or 0) < 10 and levelOffsetX or 0, 0)
                 Guild.SetLabel(pin.level, showLevel and not taxiIcon and member.level or nil, levelSize, Guild.textColor)
                 Guild.SetLabel(pin.name, showName and member.name or nil, nameSize, color)
                 pin.name:ClearAllPoints()
@@ -1303,7 +1331,7 @@ function D4:CreateGuildMap(options)
                     pin.crown:ClearAllPoints()
                     pin.crown:SetPoint("BOTTOM", pin, "TOP", 0, -crownOverlap)
                     pin.crown:Show()
-                    pin.name:SetPoint("BOTTOM", pin.crown, "TOP", 0, -Guild.nameCrownOverlap / scale)
+                    pin.name:SetPoint("BOTTOM", pin.crown, "TOP", 0, -nameCrownOverlap)
                 else
                     pin.crown:Hide()
                     pin.name:SetPoint("BOTTOM", pin, "TOP")
@@ -1317,13 +1345,16 @@ function D4:CreateGuildMap(options)
             end
         end
 
-        if guildShown then count = Guild.UpdateZonePins(canvas, mapID, count, scale, width, height, level, size, friends) end
-        Guild.MergeOverlappingPins(canvas, count, size, scale)
+        if guildShown then count = Guild.UpdateZonePins(canvas, mapID, count, scale, width, height, level, guildSize, friends) end
+        Guild.MergeOverlappingPins(canvas, count, guildSize, scale)
         for index = 1, count do
             local pin = Guild.pins[index]
             if pin.pieDirty and pin:IsShown() then
                 pin.pieDirty = nil
-                Guild.DrawZonePie(pin, pin.zoneMembers, size, inset, levelSize)
+                local pinSize = pin:GetWidth()
+                if pinSize == nil or pinSize <= 0 then pinSize = guildSize end
+                local pinFactor = baseDot > 0 and (pinSize * scale / baseDot) or guildFactor
+                Guild.DrawZonePie(pin, pin.zoneMembers, pinSize, (Guild.border * pinFactor) / scale, (Guild.levelFontSize * pinFactor) / scale)
             end
         end
         Guild.SetDebugArrowHidden(debugVisible)
