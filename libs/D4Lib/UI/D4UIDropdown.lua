@@ -6,6 +6,7 @@ local MAXVISIBLE = 12
 local BARWIDTH = 20
 local STEPPERPAD = 70
 local STEPPERHEIGHT = 32
+local CreateList
 
 local function IndexOf(choices, value)
     for index, choice in ipairs(choices) do
@@ -98,6 +99,59 @@ local function CreateStepper(holder, name, tab, choices, width, Pick)
         )
     end
 
+    if control.Dropdown then
+        local origMouseDown = control.Dropdown:GetScript("OnMouseDown")
+        local fallbackList, fallbackItems = nil, nil
+        control.Dropdown:SetScript(
+            "OnMouseDown",
+            function(sel, button)
+                if not D4:IsGamepadUI() then
+                    if origMouseDown then origMouseDown(sel, button) end
+
+                    return
+                end
+
+                if fallbackList == nil then
+                    local list, content, itemWidth = CreateList(name .. "GP", sel, width, #choices, tab.maxVisible or MAXVISIBLE)
+                    fallbackList = list
+                    fallbackItems = {}
+                    for i, choice in ipairs(choices) do
+                        local item = CreateFrame("Button", name .. "GPItem" .. i, content)
+                        fallbackItems[i] = item
+                        item:SetSize(itemWidth, ITEM)
+                        item:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(i - 1) * ITEM)
+                        item.Label = item:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+                        item.Label:SetPoint("LEFT", item, "LEFT", 4, 0)
+                        item.Label:SetJustifyH("LEFT")
+                        item.Label:SetText(UI:Text(choice.label))
+                        local highlight = item:CreateTexture(nil, "HIGHLIGHT")
+                        highlight:SetAllPoints(item)
+                        UI:SetSolidColor(highlight, 1, 1, 1, 0.15)
+                        item:SetScript(
+                            "OnClick",
+                            function()
+                                UI:CloseDropdowns()
+                                Pick(i)
+                            end
+                        )
+                    end
+                end
+
+                local wasShown = fallbackList:IsShown()
+                UI:CloseDropdowns()
+                if not wasShown then
+                    for i, item in ipairs(fallbackItems) do
+                        item.Label:SetText(UI:Text(choices[i].label))
+                    end
+
+                    fallbackList:Show()
+                    UI.openList = fallbackList
+                end
+            end
+        )
+        holder:HookScript("OnHide", function() UI:CloseDropdowns() end)
+    end
+
     local function SetIndex(newIndex)
         index = newIndex
         local choice = choices[index]
@@ -114,7 +168,7 @@ local function CreateStepper(holder, name, tab, choices, width, Pick)
     return control, SetIndex, SetEnabled
 end
 
-local function CreateList(name, button, width, count, maxVisible)
+CreateList = function(name, button, width, count, maxVisible)
     local visible = math.min(count, maxVisible)
     local list = CreateFrame("Frame", name .. "List", UIParent)
     list:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
@@ -235,7 +289,7 @@ function UI.WindowMixin:AddDropdown(tab)
 
     local anchor = nil
     local height = UI.ROW
-    if D4:CheckTemplates("SettingsDropdownWithButtonsTemplate") then
+    if not D4:IsGamepadUI() and D4:CheckTemplates("SettingsDropdownWithButtonsTemplate") then
         anchor, SetIndex, SetControlEnabled = CreateStepper(holder, name, tab, choices, width, Pick)
         height = anchor:GetHeight()
         if height == nil or height <= 0 then height = STEPPERHEIGHT end

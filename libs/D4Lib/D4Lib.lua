@@ -38,6 +38,10 @@ function D4:IsForever()
     return isForever
 end
 
+function D4:IsGamepadUI()
+    return InputUtil ~= nil and InputUtil.IsGamepadUIEnabled ~= nil and InputUtil.IsGamepadUIEnabled() == true
+end
+
 function D4:IsTitanReforged()
     return isTitanReforged
 end

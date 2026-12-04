@@ -17,7 +17,7 @@ function D4:CreateUIWizard(tab)
     win:SetScript("OnDragStart", win.StartMoving)
     win:SetScript("OnDragStop", win.StopMovingOrSizing)
     if win.CloseButton then win.CloseButton:SetScript("OnClick", function() win:Hide() end) end
-    if UISpecialFrames and not tContains(UISpecialFrames, name) then tinsert(UISpecialFrames, name) end
+    if not D4:IsGamepadUI() and UISpecialFrames and not tContains(UISpecialFrames, name) then tinsert(UISpecialFrames, name) end
 
     local wizard = {
         ["win"] = win,

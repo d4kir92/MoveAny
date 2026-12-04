@@ -89,6 +89,7 @@ function D4:CreateGuildMap(options)
         nameCrownOverlap = 1,
         crownAtlas = "UI-HUD-UnitFrame-Player-Group-LeaderIcon",
         crownTexture = "Interface\\GroupFrame\\UI-Group-LeaderIcon",
+        statusIcons = {"Interface\\FriendsFrame\\StatusIcon-Away", "Interface\\FriendsFrame\\StatusIcon-DnD"},
         border = 1.5,
         mask = "Interface\\CharacterFrame\\TempPortraitAlphaMask",
         fallbackColor = {
@@ -119,6 +120,7 @@ function D4:CreateGuildMap(options)
         online = {},
         ranks = {},
         rosterLevels = {},
+        statuses = {},
         rosterZones = {},
         rosterSeen = {},
         selfNames = {},
@@ -533,17 +535,19 @@ function D4:CreateGuildMap(options)
         wipe(Guild.online)
         wipe(Guild.ranks)
         wipe(Guild.rosterLevels)
+        wipe(Guild.statuses)
         local leader
         local selfNames = Guild.selfNames
         local stable = D4:GetPlayerCharacterKey() ~= nil
         for index = 1, count do
-            local name, rank, rankIndex, level, _, zone, _, _, online, _, class, _, _, mobile = GetGuildRosterInfo(index)
+            local name, rank, rankIndex, level, _, zone, _, _, online, status, class, _, _, mobile = GetGuildRosterInfo(index)
             local clean = not D4:AnySecret(name, rank, rankIndex, online, level, zone, class, mobile)
             if (clean or not D4:AnySecret(name, rank, rankIndex, online)) and type(name) == "string" then
                 name = Guild.GetName(name)
                 Guild.online[name] = online and true or false
                 Guild.ranks[name] = type(rank) == "string" and rank or nil
                 if (clean or not D4:AnySecret(level)) and type(level) == "number" and level > 0 then Guild.rosterLevels[name] = level end
+                if online and not D4:AnySecret(status) then Guild.statuses[name] = Guild.ParseStatus(status) end
                 if rankIndex == 0 then leader = name end
                 if online and (clean or not D4:AnySecret(zone, class, mobile)) and not mobile and type(zone) == "string" and zone ~= "" then
                     local isSelf = selfNames[name]
@@ -581,6 +585,28 @@ function D4:CreateGuildMap(options)
                 Guild.dirty = true
             end
         end
+    end
+
+    function Guild.ParseStatus(status)
+        if status == 1 or status == 2 then return status end
+        if type(status) == "string" then
+            if status == CHAT_FLAG_AFK or status == "<AFK>" then return 1 end
+            if status == CHAT_FLAG_DND or status == "<DND>" then return 2 end
+        end
+
+        return nil
+    end
+
+    function Guild.GetStatusIcon(name)
+        local status = name and Guild.statuses[name]
+
+        return status and Guild.statusIcons[status]
+    end
+
+    function Guild.GetStatusMarkup(name)
+        local icon = Guild.GetStatusIcon(name)
+
+        return icon and ("|T" .. icon .. ":0|t") or ""
     end
 
     function Guild.QueueRoster()
@@ -702,7 +728,7 @@ function D4:CreateGuildMap(options)
                 if rank ~= nil and rank ~= "" then details[#details + 1] = rank end
                 if level ~= nil then details[#details + 1] = format("%s %d", LEVEL or "Level", level) end
                 if commonZone == nil and zones[index] ~= nil then details[#details + 1] = zones[index] end
-                local text = member.name
+                local text = Guild.GetStatusMarkup(member.name) .. member.name
                 if #details > 0 then text = text .. " (" .. table.concat(details, ", ") .. ")" end
                 GameTooltip:AddLine(text, color.r, color.g, color.b, true)
             end
@@ -715,7 +741,7 @@ function D4:CreateGuildMap(options)
         if member == nil then return end
         GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
         local color = Guild.GetClassColor(member.class)
-        GameTooltip:SetText(member.name, color.r, color.g, color.b)
+        GameTooltip:SetText(Guild.GetStatusMarkup(member.name) .. member.name, color.r, color.g, color.b)
         local relation = member.friend and Guild.GetRelationText(member)
         if relation then GameTooltip:AddLine(relation, 1, 1, 1) end
         local rank = member.guild ~= false and (member.rank or Guild.ranks[member.name]) or nil
@@ -1315,15 +1341,16 @@ function D4:CreateGuildMap(options)
                 pin.dot:SetPoint("BOTTOMRIGHT", -inset, inset)
                 local color = Guild.GetClassColor(member.class)
                 local taxiIcon = member.taxi and (member.faction == "Horde" and 132268 or member.faction == "Alliance" and 132239)
-                pin.dot:SetTexture(taxiIcon or Guild.mask)
-                if taxiIcon then
+                local icon = Guild.GetStatusIcon(member.name) or taxiIcon
+                pin.dot:SetTexture(icon or Guild.mask)
+                if icon then
                     pin.dot:SetVertexColor(1, 1, 1, 1)
                 else
                     pin.dot:SetVertexColor(color.r, color.g, color.b, 1)
                 end
                 pin.level:ClearAllPoints()
                 pin.level:SetPoint("CENTER", (member.level or 0) < 10 and levelOffsetX or 0, 0)
-                Guild.SetLabel(pin.level, showLevel and not taxiIcon and member.level or nil, levelSize, Guild.textColor)
+                Guild.SetLabel(pin.level, showLevel and not icon and member.level or nil, levelSize, Guild.textColor)
                 Guild.SetLabel(pin.name, showName and member.name or nil, nameSize, color)
                 pin.name:ClearAllPoints()
                 if (member.debug and Guild.debug.crown) or (not member.debug and member.guild and Guild.IsLeader(member.name)) then
@@ -1447,6 +1474,7 @@ function D4:CreateGuildMap(options)
             Guild.ownRosterName = nil
             wipe(Guild.rosterZones)
             wipe(Guild.rosterLevels)
+            wipe(Guild.statuses)
             wipe(Guild.ranks)
             wipe(Guild.members)
             Guild.lastRoster = nil

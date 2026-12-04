@@ -482,7 +482,18 @@ function D4:CreateUIWindow(tab)
 
     D4:SetClampedToScreen(win, true)
     ApplyWindowTitle(win, tab)
-    if tab.onClose and win.CloseButton then win.CloseButton:SetScript("OnClick", function() tab.onClose(win) end) end
+    if win.CloseButton then
+        win.CloseButton:SetScript(
+            "OnClick",
+            function()
+                if tab.onClose then
+                    tab.onClose(win)
+                else
+                    win:Hide()
+                end
+            end
+        )
+    end
     UI:ApplyWindow(win)
     win.headerHeight = 0
     win.footerHeight = 0
@@ -510,7 +521,7 @@ function D4:CreateUIWindow(tab)
     win:HookScript("OnHide", function() UI:CloseDropdowns() end)
     local escClose = tab.escClose
     if escClose == nil then escClose = tab.onClose == nil end
-    if escClose and UISpecialFrames and not tContains(UISpecialFrames, name) then tinsert(UISpecialFrames, name) end
+    if escClose and not D4:IsGamepadUI() and UISpecialFrames and not tContains(UISpecialFrames, name) then tinsert(UISpecialFrames, name) end
     win:Hide()
 
     return win
