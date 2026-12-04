@@ -1688,3 +1688,25 @@ function D4:GetMicroMenuButtons()
     end
     return MBTNS
 end
+
+function D4:InstallForeverEmptySystemFilter()
+    if not self:IsForever() or _G.D4ForeverEmptySystemFilter then return end
+    local addFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+    if type(addFilter) ~= "function" then return end
+    _G.D4ForeverEmptySystemFilter = true
+    local lastGuildAddonSend = nil
+    if C_ChatInfo and C_ChatInfo.SendAddonMessage and hooksecurefunc then
+        hooksecurefunc(C_ChatInfo, "SendAddonMessage", function(_, _, channel)
+            if D4:CanAccessValue(channel) and channel == "GUILD" then lastGuildAddonSend = GetTime() end
+        end)
+    end
+
+    addFilter("CHAT_MSG_SYSTEM", function(_, _, message)
+        if not D4:CanAccessValue(message) then return false end
+        if message == "" and lastGuildAddonSend and GetTime() - lastGuildAddonSend <= 2.0 then return true end
+
+        return false
+    end)
+end
+
+D4:InstallForeverEmptySystemFilter()
