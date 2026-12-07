@@ -408,13 +408,26 @@ end
 local function ApplyLook(fs)
 	if not fs.maDurationCaptured then return end
 	if styling[fs] then return end
+	local fontOpt = Opt(fs.maDurationEle, fs.maDurationKey .. "FONT", 0)
+	local sizeOpt = Opt(fs.maDurationEle, fs.maDurationKey .. "SIZE", nil)
+	local outlineOpt = Opt(fs.maDurationEle, fs.maDurationKey .. "OUTLINE", nil)
+	if (fontOpt == nil or fontOpt == 0) and sizeOpt == nil and outlineOpt == nil and not fs.maDurationResized then
+		ApplyColor(fs)
+
+		return
+	end
+
 	styling[fs] = true
 	local path = fs.maDurationOrigFont
-	if MoveAny.DurationFonts[Opt(fs.maDurationEle, fs.maDurationKey .. "FONT", 0)] == "PROTOTYPE" then path = PROTOTYPEFONT end
-	local size = Opt(fs.maDurationEle, fs.maDurationKey .. "SIZE", fs.maDurationOrigSize)
-	local flags = GetOutlineFlags(fs.maDurationOrigFlags, Opt(fs.maDurationEle, fs.maDurationKey .. "OUTLINE", nil, "ApplyLook"))
-	if fs:SetFont(path, size, flags) == false then fs:SetFont(fs.maDurationOrigFont, size, flags) end
-	ApplyShadow(fs, flags)
+	if MoveAny.DurationFonts[fontOpt] == "PROTOTYPE" then path = PROTOTYPEFONT end
+	local size = sizeOpt or fs.maDurationOrigSize
+	local flags = GetOutlineFlags(fs.maDurationOrigFlags, outlineOpt)
+	if type(path) == "string" and path ~= "" and type(size) == "number" and size > 0 then
+		fs.maDurationResized = true
+		if fs:SetFont(path, size, flags) == false and type(fs.maDurationOrigFont) == "string" and fs.maDurationOrigFont ~= "" then fs:SetFont(fs.maDurationOrigFont, size, flags) end
+		ApplyShadow(fs, flags)
+	end
+
 	styling[fs] = false
 	ApplyColor(fs)
 end
@@ -572,41 +585,60 @@ local function OnUpdateDuration(btn, elapsed)
 	SafeApplyFormat(fs)
 end
 
-local function CaptureOriginals(fs)
+local function SafePoint(p1, p2, p3, p4, p5, fp1, fp2, fp3, fp4, fp5)
+	if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(p1, p2, p3, p4, p5) then return fp1, fp2, fp3, fp4, fp5 end
+	if type(p1) ~= "string" or p1 == "" or p2 == nil then return fp1, fp2, fp3, fp4, fp5 end
+	if type(p3) ~= "string" or p3 == "" then p3 = p1 end
+	if type(p4) ~= "number" then p4 = 0 end
+	if type(p5) ~= "number" then p5 = 0 end
+
+	return p1, p2, p3, p4, p5
+end
+
+local function CaptureOriginals(fs, btn)
 	local font, size, flags = fs:GetFont()
 	local jh = fs:GetJustifyH()
 	local jv = fs:GetJustifyV()
 	local p1, p2, p3, p4, p5 = fs:GetPoint()
-	fs.maDurationOrigFont = font
-	fs.maDurationOrigSize = size
-	fs.maDurationOrigFlags = flags
-	fs.maDurationOrigJH = jh
-	fs.maDurationOrigJV = jv
-	fs.maDurationOrigP1 = p1
-	fs.maDurationOrigP2 = p2
-	fs.maDurationOrigP3 = p3
-	fs.maDurationOrigP4 = p4
-	fs.maDurationOrigP5 = p5
+	if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(font, size, flags) then
+		font, size, flags = nil, nil, nil
+	end
+
+	if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(jh, jv) then
+		jh, jv = nil, nil
+	end
+
+	fs.maDurationOrigFont = (type(font) == "string" and font ~= "") and font or (STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF")
+	fs.maDurationOrigSize = (type(size) == "number" and size > 0) and size or 10
+	fs.maDurationOrigFlags = type(flags) == "string" and flags or ""
+	fs.maDurationOrigJH = (type(jh) == "string" and jh ~= "") and jh or "CENTER"
+	fs.maDurationOrigJV = (type(jv) == "string" and jv ~= "") and jv or "MIDDLE"
+	local rel = GetIconRegion(btn) or btn
+	fs.maDurationOrigP1, fs.maDurationOrigP2, fs.maDurationOrigP3, fs.maDurationOrigP4, fs.maDurationOrigP5 = SafePoint(p1, p2, p3, p4, p5, "TOP", rel, "BOTTOM", 0, 0)
 end
 
 local function FallbackOriginals(fs, btn)
+	local rel = GetIconRegion(btn) or btn
 	fs.maDurationOrigFont = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 	fs.maDurationOrigSize = 10
 	fs.maDurationOrigFlags = ""
 	fs.maDurationOrigJH = "CENTER"
 	fs.maDurationOrigJV = "MIDDLE"
-	fs.maDurationOrigP1 = "CENTER"
-	fs.maDurationOrigP2 = btn
-	fs.maDurationOrigP3 = "CENTER"
+	fs.maDurationOrigP1 = "TOP"
+	fs.maDurationOrigP2 = rel
+	fs.maDurationOrigP3 = "BOTTOM"
 	fs.maDurationOrigP4 = 0
 	fs.maDurationOrigP5 = 0
 end
 
-local function RestoreOriginals(fs)
-	fs:SetJustifyH(fs.maDurationOrigJH)
-	fs:SetJustifyV(fs.maDurationOrigJV)
+local function RestoreOriginals(fs, btn)
+	if type(fs.maDurationOrigJH) == "string" and fs.maDurationOrigJH ~= "" then fs:SetJustifyH(fs.maDurationOrigJH) end
+	if type(fs.maDurationOrigJV) == "string" and fs.maDurationOrigJV ~= "" then fs:SetJustifyV(fs.maDurationOrigJV) end
+	local rel = GetIconRegion(btn) or btn
+	local p1, p2, p3, p4, p5 = SafePoint(fs.maDurationOrigP1, fs.maDurationOrigP2, fs.maDurationOrigP3, fs.maDurationOrigP4, fs.maDurationOrigP5, "TOP", rel, "BOTTOM", 0, 0)
+	if type(p1) ~= "string" or p1 == "" or p2 == nil then return end
 	fs:ClearAllPoints()
-	fs:SetPoint(fs.maDurationOrigP1, fs.maDurationOrigP2, fs.maDurationOrigP3, fs.maDurationOrigP4, fs.maDurationOrigP5)
+	fs:SetPoint(p1, p2, p3, p4, p5)
 end
 
 local countOrigSize = {}
@@ -640,28 +672,30 @@ function MoveAny:GetCountDefaultOutline(ele)
 	return countOrigOutline[ele] == true
 end
 
-local function CaptureCountOriginals(fs)
+local function CaptureCountOriginals(fs, btn)
 	local font, size, flags = fs:GetFont()
 	local p1, p2, p3, p4, p5 = fs:GetPoint()
-	fs.maCountOrigFont = font
-	fs.maCountOrigSize = size
-	fs.maCountOrigFlags = flags
-	fs.maCountOrigP1 = p1
-	fs.maCountOrigP2 = p2
-	fs.maCountOrigP3 = p3
-	fs.maCountOrigP4 = p4
-	fs.maCountOrigP5 = p5
+	if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(font, size, flags) then
+		font, size, flags = nil, nil, nil
+	end
+
+	fs.maCountOrigFont = (type(font) == "string" and font ~= "") and font or (STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF")
+	fs.maCountOrigSize = (type(size) == "number" and size > 0) and size or 12
+	fs.maCountOrigFlags = type(flags) == "string" and flags or "OUTLINE"
+	local rel = GetIconRegion(btn) or btn
+	fs.maCountOrigP1, fs.maCountOrigP2, fs.maCountOrigP3, fs.maCountOrigP4, fs.maCountOrigP5 = SafePoint(p1, p2, p3, p4, p5, "BOTTOMRIGHT", rel, "BOTTOMRIGHT", -2, 2)
 end
 
 local function FallbackCountOriginals(fs, btn)
+	local rel = GetIconRegion(btn) or btn
 	fs.maCountOrigFont = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 	fs.maCountOrigSize = 12
 	fs.maCountOrigFlags = "OUTLINE"
 	fs.maCountOrigP1 = "BOTTOMRIGHT"
-	fs.maCountOrigP2 = btn
+	fs.maCountOrigP2 = rel
 	fs.maCountOrigP3 = "BOTTOMRIGHT"
-	fs.maCountOrigP4 = 0
-	fs.maCountOrigP5 = 0
+	fs.maCountOrigP4 = -2
+	fs.maCountOrigP5 = 2
 end
 
 local function ApplyCountLook(fs, ele, prefix)
@@ -683,8 +717,11 @@ local function ApplyCountAnchor(fs, btn, ele, prefix)
 	if anchors[point] == nil then
 		if not fs.maCountMoved then return end
 		fs.maCountMoved = false
+		local rel = GetIconRegion(btn) or btn
+		local p1, p2, p3, p4, p5 = SafePoint(fs.maCountOrigP1, fs.maCountOrigP2, fs.maCountOrigP3, fs.maCountOrigP4, fs.maCountOrigP5, "BOTTOMRIGHT", rel, "BOTTOMRIGHT", -2, 2)
+		if type(p1) ~= "string" or p1 == "" or p2 == nil then return end
 		fs:ClearAllPoints()
-		fs:SetPoint(fs.maCountOrigP1, fs.maCountOrigP2, fs.maCountOrigP3, fs.maCountOrigP4, fs.maCountOrigP5)
+		fs:SetPoint(p1, p2, p3, p4, p5)
 
 		return
 	end
@@ -735,7 +772,7 @@ local function StyleAuraCount(btn, ele, prefix)
 	fs.maCountSig = sig
 	if not fs.maCountCaptured then
 		fs.maCountCaptured = true
-		if not pcall(CaptureCountOriginals, fs) then FallbackCountOriginals(fs, btn) end
+		if not pcall(CaptureCountOriginals, fs, btn) then FallbackCountOriginals(fs, btn) end
 	end
 
 	if countOrigSizeSet[ele] == nil then
@@ -796,7 +833,9 @@ local function ApplyAnchor(fs, btn, ele, prefix, onlyChanged)
 	local anchor = anchors[point]
 	if anchor == nil then
 		fs.maAnchorSig = nil
-		pcall(RestoreOriginals, fs)
+		if not fs.maDurationMoved then return false end
+		fs.maDurationMoved = false
+		pcall(RestoreOriginals, fs, btn)
 
 		return false
 	end
@@ -814,6 +853,7 @@ local function ApplyAnchor(fs, btn, ele, prefix, onlyChanged)
 	local x = anchor[2] * spacing
 	local y = anchor[3] * spacing
 	fs.maAnchoring = true
+	fs.maDurationMoved = true
 	pcall(function()
 		fs:SetJustifyH("CENTER")
 		fs:SetJustifyV("MIDDLE")
@@ -850,7 +890,7 @@ function MoveAny:StyleAuraDuration(btn, ele, prefix, onlyNew)
 
 	if not fs.maDurationCaptured then
 		fs.maDurationCaptured = true
-		if not pcall(CaptureOriginals, fs) then FallbackOriginals(fs, btn) end
+		if not pcall(CaptureOriginals, fs, btn) then FallbackOriginals(fs, btn) end
 	end
 
 	if origSizeSet[ele] == nil then
