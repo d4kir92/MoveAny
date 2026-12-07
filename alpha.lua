@@ -12,6 +12,7 @@ local inpetbattle = nil
 local isstealthed = nil
 local lastEle = nil
 local hookedChildren = {}
+local hoverSets = {}
 local maFrameShow = {}
 function MoveAny:SetMAShow(frame, val)
     maFrameShow[frame] = val
@@ -42,11 +43,54 @@ function MoveAny:GetAlphaFrames()
     return MAAF
 end
 
+local eleAlphaCache = {}
+
+local function HasHovered(parentAlphaFrame)
+    local set = hoverSets[parentAlphaFrame]
+    if set == nil then return false end
+    for f in pairs(set) do
+        if f.IsVisible and not f:IsVisible() then set[f] = nil end
+    end
+
+    return next(set) ~= nil
+end
+
 function MoveAny:RemoveAlphaFrame(frame)
     MAAFS[frame] = nil
+    hoverSets[frame] = nil
+    eleAlphaCache[frame] = nil
+    if lastEle == frame then lastEle = nil end
     for i = #MAAF, 1, -1 do
         if MAAF[i] == frame then tremove(MAAF, i) end
     end
+end
+
+local function makeAlphaEnterLeave(parentAlphaFrame)
+    local onEnter = function(sel)
+        if not alphasReady or not MAAFS[parentAlphaFrame] then return end
+        if MoveAny:GetParent(parentAlphaFrame) == MoveAny:GetHidden() then return end
+        local key = sel or parentAlphaFrame
+        local set = hoverSets[parentAlphaFrame]
+        if set == nil then
+            set = {}
+            hoverSets[parentAlphaFrame] = set
+        end
+
+        set[key] = true
+        MoveAny:SetMouseEleAlpha(parentAlphaFrame, parentAlphaFrame)
+    end
+
+    local onLeave = function(sel)
+        if not alphasReady then return end
+        local key = sel or parentAlphaFrame
+        local set = hoverSets[parentAlphaFrame]
+        if set then set[key] = nil end
+        if HasHovered(parentAlphaFrame) then return end
+        if lastEle == parentAlphaFrame then lastEle = nil end
+        if MAAFS[parentAlphaFrame] then MoveAny:UpdateAlpha(parentAlphaFrame, lastEle) end
+    end
+
+    return onEnter, onLeave
 end
 
 function MoveAny:AddAlphaFrame(frame)
@@ -55,39 +99,15 @@ function MoveAny:AddAlphaFrame(frame)
     MAAFS[frame] = true
     if frame.maAlphaHooked or not frame:IsMouseEnabled() then return end
     frame.maAlphaHooked = true
-    frame:HookScript("OnEnter", function()
-        if not alphasReady or not MAAFS[frame] then return end
-        frame:SetAlpha(1)
-        MoveAny:SetMouseEleAlpha(frame, frame)
-    end)
-
-    frame:HookScript("OnLeave", function()
-        if not alphasReady then return end
-        local prev = lastEle
-        lastEle = nil
-        if prev then MoveAny:UpdateAlpha(prev, nil) end
-    end)
-end
-
-local function makeAlphaEnterLeave(parentAlphaFrame)
-    local onEnter = function()
-        if not alphasReady then return end
-        if MoveAny:GetParent(parentAlphaFrame) == MoveAny:GetHidden() then return end
-        parentAlphaFrame:SetAlpha(1)
-        MoveAny:SetMouseEleAlpha(parentAlphaFrame, parentAlphaFrame)
-    end
-
-    local onLeave = function()
-        if not alphasReady then return end
-        local prev = lastEle
-        lastEle = nil
-        if prev then MoveAny:UpdateAlpha(prev, nil) end
-    end
-    return onEnter, onLeave
+    local onEnter, onLeave = makeAlphaEnterLeave(frame)
+    frame:HookScript("OnEnter", onEnter)
+    frame:HookScript("OnLeave", onLeave)
+    if frame.HasScript and frame:HasScript("OnHide") then frame:HookScript("OnHide", onLeave) end
 end
 
 function MoveAny:RegisterChildAlphaFrame(child, parentAlphaFrame)
     if not child or not parentAlphaFrame then return end
+    if not child.IsMouseEnabled or not child.HookScript then return end
     local mouseEnabled = child:IsMouseEnabled()
     if MoveAny:IsSecret(mouseEnabled) or not mouseEnabled then return end
     if child == UIParent then return end
@@ -98,13 +118,13 @@ function MoveAny:RegisterChildAlphaFrame(child, parentAlphaFrame)
     local onEnter, onLeave = makeAlphaEnterLeave(parentAlphaFrame)
     child:HookScript("OnEnter", onEnter)
     child:HookScript("OnLeave", onLeave)
+    if child.HasScript and child:HasScript("OnHide") then child:HookScript("OnHide", onLeave) end
 end
 
 function MoveAny:IsAlphaFrame(frame)
     return MAAFS[frame] == true
 end
 
-local eleAlphaCache = {}
 function MoveAny:SetEleAlpha(ele, alpha)
     if ele and eleAlphaCache[ele] ~= alpha then
         eleAlphaCache[ele] = alpha
@@ -355,6 +375,7 @@ end
 
 function MoveAny:SetMouseEleAlpha(ele, last)
     pcall(function()
+        if ele then eleAlphaCache[ele] = nil end
         MoveAny:UpdateAlphas("SETMOUSEELE", ele, lastEle)
         lastEle = last
     end)
@@ -448,11 +469,12 @@ function MoveAny:UpdateAlphas(from, mouseEle, lastMouseEle)
     if not alphasReady then return end
     if mouseEle or lastMouseEle then
         if mouseEle then MoveAny:UpdateAlpha(mouseEle, mouseEle) end
-        if lastMouseEle then MoveAny:UpdateAlpha(lastMouseEle, mouseEle) end
+        if lastMouseEle and lastMouseEle ~= mouseEle then MoveAny:UpdateAlpha(lastMouseEle, mouseEle) end
     else
+        if lastEle and (not MAAFS[lastEle] or not HasHovered(lastEle)) then lastEle = nil end
         local frames = MoveAny:GetAlphaFrames()
         for i = 1, #frames do
-            MoveAny:UpdateAlpha(frames[i], mouseEle)
+            MoveAny:UpdateAlpha(frames[i], lastEle)
         end
     end
 end

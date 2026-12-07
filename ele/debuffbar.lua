@@ -118,6 +118,7 @@ function MoveAny:InitDebuffBar()
 						child:SetParent(MADebuffBar)
 						if child.masetup == nil then
 							child.masetup = true
+							MoveAny:RegisterChildAlphaFrame(child, MADebuffBar)
 							if MoveAny:GetEleOption("MADebuffBar", "ClickThrough", false, "ClickThrough4") then
 								hooksecurefunc(child, "EnableMouse", function(sel, bo)
 									if ma_enablemouse[sel] then return end

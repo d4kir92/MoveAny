@@ -255,7 +255,8 @@ function MoveAny:CreateEditModeInfoWindow(name, posKey, titleKey, offsetY)
 		["onClose"] = function(sel) sel:Hide() end,
 	})
 
-	win:SetFrameStrata("DIALOG")
+	win:SetFrameStrata("FULLSCREEN")
+	win:SetFrameLevel(1050)
 	if win.content then win.content:Hide() end
 	if win.scrollBar then win.scrollBar:Hide() end
 	for _, suffix in ipairs({"ScrollBox", "ScrollBar", "Scroll"}) do
@@ -663,7 +664,7 @@ function MoveAny:UpdateDragLevel(dragframe)
 		return aArea > bArea
 	end)
 	for index, frame in ipairs(frames) do
-		frame:SetFrameLevel(120 + index * 3)
+		frame:SetFrameLevel(math.min(120 + index * 3, 890))
 	end
 end
 
@@ -1051,7 +1052,12 @@ local function AddGeneralOptions(win, name, optionFrame)
 			MoveAny:UpdateEleColor(dragf)
 			optionFrame:EnableMouse(not value)
 			local target = optionFrame.AuraContainer or optionFrame
-			MoveAny:ForeachChildren(target, function(child) if C_Widget.IsWidget(child) then child:EnableMouse(not value) end end, "clickthrough")
+			MoveAny:ForeachChildren(target, function(child)
+				if C_Widget.IsWidget(child) then
+					child:EnableMouse(not value)
+					if not value and MoveAny.RegisterChildAlphaFrame then MoveAny:RegisterChildAlphaFrame(child, optionFrame) end
+				end
+			end, "clickthrough")
 		end,
 	})
 
@@ -1797,6 +1803,7 @@ function MoveAny:ToggleElementOptions(name, fram, dragframe)
 			["setCollapsed"] = function(key, collapsed) MoveAny:SetCollapsed(key, collapsed) end,
 		})
 
+		dragframe.opt:SetFrameStrata("FULLSCREEN")
 		dragframe.opt:SetFrameLevel(framelevel)
 		framelevel = framelevel + 1
 		if dragframe.opt.CloseButton then dragframe.opt.CloseButton:SetFrameLevel(dragframe.opt:GetFrameLevel() + 510) end
@@ -2031,7 +2038,8 @@ local function GetSnapPreview()
 	if snapPreview == nil then
 		snapPreview = CreateFrame("Frame", nil, UIParent)
 		snapPreview:SetAllPoints(UIParent)
-		snapPreview:SetFrameStrata("HIGH")
+		snapPreview:SetFrameStrata("FULLSCREEN")
+		snapPreview:SetFrameLevel(900)
 		snapPreview:EnableMouse(false)
 		snapPreview.ver = snapPreview:CreateTexture(nil, "OVERLAY")
 		snapPreview.hor = snapPreview:CreateTexture(nil, "OVERLAY")
@@ -2162,7 +2170,7 @@ function MoveAny:RegisterWidgetRaw(tab)
 		dragframe.maName = name
 		dragframe.maActive = tab.active
 		MoveAny:SetClampedToScreen(dragframe, true, "RegisterWidget 1")
-		dragframe:SetFrameStrata("MEDIUM")
+		dragframe:SetFrameStrata("FULLSCREEN")
 		dragframe:Hide()
 		if MoveAny:GetEleSize(name) then
 			dragframe:SetSize(MoveAny:GetEleSize(name))
@@ -2451,15 +2459,20 @@ function MoveAny:RegisterWidgetRaw(tab)
 	tinsert(MoveAny:GetEleFrames(), frame)
 	MoveAny:AddAlphaFrame(frame)
 	if MoveAny.SafeUpdateAlphas then MoveAny:SafeUpdateAlphas(MoveAny:GetEnumAlpha().ADDED) end
-	if frame and frame.GetChildren then
-		MoveAny:ForeachChildren(frame, function(child)
-			function child:GetMAEle()
-				return frame
-			end
+	local function RegisterChildrenAlpha(container)
+		if container and container.GetChildren then
+			MoveAny:ForeachChildren(container, function(child)
+				function child:GetMAEle()
+					return frame
+				end
 
-			MoveAny:RegisterChildAlphaFrame(child, frame)
-		end, "GetMAEle 1")
+				MoveAny:RegisterChildAlphaFrame(child, frame)
+			end, "GetMAEle 1")
+		end
 	end
+
+	RegisterChildrenAlpha(frame)
+	if frame and frame.AuraContainer then RegisterChildrenAlpha(frame.AuraContainer) end
 
 	if frame.SetMovable then
 		frame:SetMovable(true)

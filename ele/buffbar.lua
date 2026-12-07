@@ -242,6 +242,7 @@ function MoveAny:InitBuffBar()
 
 		MoveAny:UpdateBuffDirections()
 		if TempEnchant1 then
+			MoveAny:RegisterChildAlphaFrame(TempEnchant1, MABuffBar)
 			hooksecurefunc(TempEnchant1, "SetPoint", function(sel, ...)
 				if ma_setpoint_te1[sel] then return end
 				ma_setpoint_te1[sel] = true
@@ -271,6 +272,7 @@ function MoveAny:InitBuffBar()
 		end
 
 		if TempEnchant2 then
+			MoveAny:RegisterChildAlphaFrame(TempEnchant2, MABuffBar)
 			hooksecurefunc(TempEnchant2, "SetPoint", function(sel, ...)
 				if ma_setpoint_te2[sel] then return end
 				ma_setpoint_te2[sel] = true
@@ -302,6 +304,7 @@ function MoveAny:InitBuffBar()
 		end
 
 		if TempEnchant3 then
+			MoveAny:RegisterChildAlphaFrame(TempEnchant3, MABuffBar)
 			hooksecurefunc(TempEnchant3, "SetPoint", function(sel, ...)
 				if ma_setpoint_te3[sel] then return end
 				ma_setpoint_te3[sel] = true

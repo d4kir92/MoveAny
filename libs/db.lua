@@ -534,6 +534,8 @@ function MoveAny:SetElePoint(key, p1, p2, p3, p4, p5)
 				point(frame, dbp1, MoveAny:GetMainPanel(), dbp3, dbp4, dbp5)
 			end
 		end
+
+		if MoveAny.RefreshAuraGrid then MoveAny:RefreshAuraGrid(key, true) end
 	end
 
 	if key ~= "MALock" then MoveAny:EnableSave("SetElePoint", key, true, false, true) end

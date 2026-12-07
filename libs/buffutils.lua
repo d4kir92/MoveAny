@@ -23,14 +23,59 @@ function MoveAny:HasAuraGrid(ele)
     return ele == "BuffFrame" or ele == "DebuffFrame"
 end
 
+local function IsAuraGridEnabled(ele)
+    if ele == "BuffFrame" then return MoveAny:IsEnabled("BUFFS", false) end
+    if ele == "DebuffFrame" then return MoveAny:IsEnabled("DEBUFFS", false) end
+
+    return false
+end
+
+local function NormalizeAutoAnchor(p1)
+    if p1 == "TOPLEFT" or p1 == "LEFT" then
+        return "TOPLEFT"
+    elseif p1 == "BOTTOMLEFT" then
+        return "BOTTOMLEFT"
+    elseif p1 == "BOTTOMRIGHT" or p1 == "BOTTOM" then
+        return "BOTTOMRIGHT"
+    end
+
+    return "TOPRIGHT"
+end
+
+local function ResolveAutoAnchorFromRect(root)
+    if root == nil or root.GetCenter == nil or root.GetEffectiveScale == nil then return nil end
+    local main = MoveAny:GetMainPanel()
+    if main == nil or main.GetCenter == nil or main.GetEffectiveScale == nil then return nil end
+    local ok, anchor = pcall(function()
+        local rx, ry = root:GetCenter()
+        local rs = root:GetEffectiveScale()
+        local mx, my = main:GetCenter()
+        local ms = main:GetEffectiveScale()
+        if type(rx) ~= "number" or type(ry) ~= "number" or type(rs) ~= "number" then return nil end
+        if type(mx) ~= "number" or type(my) ~= "number" or type(ms) ~= "number" then return nil end
+        if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(rx, ry, rs, mx, my, ms) then return nil end
+        if rs <= 0 or ms <= 0 then return nil end
+        local v = (ry * rs >= my * ms) and "TOP" or "BOTTOM"
+        local h = (rx * rs >= mx * ms) and "RIGHT" or "LEFT"
+
+        return v .. h
+    end)
+
+    if ok and type(anchor) == "string" then return anchor end
+
+    return nil
+end
+
 local function ResolveGridAnchor(ele, root, value)
     local point = GRID_ANCHORS[value]
     if point and point ~= "AUTO" then return point end
+    local rectAnchor = ResolveAutoAnchorFromRect(root)
+    if rectAnchor then return rectAnchor end
     local p1 = MoveAny:GetElePoint(ele)
-    if type(p1) == "string" and p1 ~= "" then return p1 end
+    if type(p1) == "string" and p1 ~= "" then return NormalizeAutoAnchor(p1) end
     if root and root.GetPoint then
         local ok, rp1 = pcall(root.GetPoint, root)
-        if ok and type(rp1) == "string" and rp1 ~= "" then return rp1 end
+        if ok and type(rp1) == "string" and rp1 ~= "" then return NormalizeAutoAnchor(rp1) end
     end
 
     return "TOPRIGHT"
@@ -120,7 +165,7 @@ local firstPlace = {}
 local function ApplyAuraGrid(btn)
     if btn == nil or gridBusy[btn] then return false end
     local info = gridInfo[btn]
-    if info == nil then return false end
+    if info == nil or not IsAuraGridEnabled(info.ele) then return false end
     if btn.IsProtected and InCombatLockdown() and btn:IsProtected() then return false end
 
     local limit = MoveAny:GetEleOptionFast(info.ele, info.prefix .. "LIMIT", 10)
@@ -210,7 +255,7 @@ local collapseInfo = {}
 local function ApplyCollapseButton(cb)
     if cb == nil or collapseBusy[cb] then return false end
     local info = collapseInfo[cb]
-    if info == nil or info.first == nil then return false end
+    if info == nil or info.first == nil or not IsAuraGridEnabled(info.ele) then return false end
     if cb.IsProtected and InCombatLockdown() and cb:IsProtected() then return false end
     local place = firstPlace[info.first]
     if place == nil or info.root == nil then return false end
@@ -289,8 +334,10 @@ function MoveAny:LayoutAuraGrid(root, ele, prefix, globalPrefix)
     )
 
     local now = GetTime()
+    local gen = MoveAny.eleOptionGen or 0
+    local anchor = ResolveGridAnchor(ele, root, MoveAny:GetEleOptionFast(ele, prefix .. "ANCHOR", 0))
     local last = MoveAny.lastAuraGrid[root]
-    if last and last.stamp == now and last.n == #list then
+    if last and last.stamp == now and last.gen == gen and last.anchor == anchor and last.n == #list then
         local same = true
         for i = 1, #list do
             if last[i] ~= list[i].btn then
@@ -305,6 +352,8 @@ function MoveAny:LayoutAuraGrid(root, ele, prefix, globalPrefix)
     last = last or {}
     wipe(last)
     last.stamp = now
+    last.gen = gen
+    last.anchor = anchor
     last.n = #list
     for i = 1, #list do
         last[i] = list[i].btn
@@ -325,15 +374,23 @@ function MoveAny:LayoutAuraGrid(root, ele, prefix, globalPrefix)
             hooksecurefunc(btn, "SetPoint", function(sel) ApplyAuraGrid(sel) end)
         end
 
+        if btn.GetMAEle == nil then
+            function btn:GetMAEle()
+                return root
+            end
+        end
+
+        if MoveAny.RegisterChildAlphaFrame then MoveAny:RegisterChildAlphaFrame(btn, root) end
         ApplyAuraGrid(btn)
     end
 
     local cb = root.CollapseAndExpandButton
     if cb and cb.SetPoint and list[1] then
         collapseInfo[cb] = {
+            ["ele"] = ele,
             ["first"] = list[1].btn,
             ["root"] = root,
-            ["anchor"] = ResolveGridAnchor(ele, root, MoveAny:GetEleOptionFast(ele, prefix .. "ANCHOR", 0))
+            ["anchor"] = anchor
         }
 
         if collapseHooked[cb] == nil then
@@ -341,10 +398,26 @@ function MoveAny:LayoutAuraGrid(root, ele, prefix, globalPrefix)
             hooksecurefunc(cb, "SetPoint", function(sel) ApplyCollapseButton(sel) end)
         end
 
+        if MoveAny.RegisterChildAlphaFrame then MoveAny:RegisterChildAlphaFrame(cb, root) end
         ApplyCollapseButton(cb)
     end
 
     return #list
+end
+
+function MoveAny:RefreshAuraGrid(ele, force)
+    if not MoveAny:HasAuraGrid(ele) or not IsAuraGridEnabled(ele) then return 0 end
+    if ele == "BuffFrame" and BuffFrame then
+        if force then MoveAny.lastAuraGrid[BuffFrame] = nil end
+
+        return MoveAny:LayoutAuraGrid(BuffFrame, "BuffFrame", "MABUFF", "BuffButton")
+    elseif ele == "DebuffFrame" and DebuffFrame then
+        if force then MoveAny.lastAuraGrid[DebuffFrame] = nil end
+
+        return MoveAny:LayoutAuraGrid(DebuffFrame, "DebuffFrame", "MADEBUFF", "DebuffButton")
+    end
+
+    return 0
 end
 
 
@@ -352,12 +425,23 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
     return function()
         local frame = _G[moverName]
         local targetFrame = _G[targetFrameName]
+        if frame == nil or targetFrame == nil then return end
+        if frame.maTargetMoverSetup then
+            frame:UpdateScaleAndAlpha()
+            frame:Update("INIT")
+
+            return
+        end
+
+        frame.maTargetMoverSetup = true
+        local enableKey = string.upper(moverName)
         function frame:UpdateScaleAndAlpha()
+            if not MoveAny:IsEnabled(enableKey, false) then return end
             local scale = frame:GetScale()
             local alpha = frame:GetAlpha()
-            for i, bb in pairs(MoveAny[updateFunction]()) do
+            for _, bb in pairs(MoveAny[updateFunction]()) do
                 if bb then
-                    bb:SetScale(scale)
+                    if not (bb.IsProtected and InCombatLockdown() and bb:IsProtected()) then bb:SetScale(scale) end
                     bb:SetAlpha(alpha)
                 end
             end
@@ -365,95 +449,126 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
 
         local buffSize = nil
         local added = {}
+        local hooked = {}
+        local busy = {}
+        local inUpdate = false
+        local function PositionAuraButton(sel)
+            if sel == nil or busy[sel] or not MoveAny:IsEnabled(enableKey, false) then return end
+            local idx = added[sel]
+            if idx == nil then return end
+            if sel.IsShown and not sel:IsShown() then return end
+            if sel.IsProtected and InCombatLockdown() and sel:IsProtected() then return end
+            local sz = SafeSize(sel) or buffSize or 21
+            if buffSize == nil then buffSize = sz end
+            if sz < 10 then sz = 10 end
+            local stepW = buffSize
+            if stepW < 10 then stepW = sz end
+            local mode = MoveAny:GetEleOption(moverName, configPrefix .. "MODE", 0)
+            local limit = MoveAny:GetEleOption(moverName, configPrefix .. "LIMIT", 10)
+            if type(limit) ~= "number" or limit < 1 then limit = 1 end
+            local spacingX = MoveAny:GetEleOption(moverName, configPrefix .. "SPACINGX", 4)
+            local spacingY = MoveAny:GetEleOption(moverName, configPrefix .. "SPACINGY", 10)
+            if type(spacingX) ~= "number" then spacingX = 4 end
+            if type(spacingY) ~= "number" then spacingY = 10 end
+            local row = math.floor((idx - 1) / limit)
+            local col = (idx - 1) % limit
+            local posX = col * (stepW + spacingX)
+            local posY = row * (stepW + spacingY)
+            if mode ~= 1 then posY = -posY end
+            local same = false
+            pcall(function()
+                local cp1, cp2, cp3, cp4, cp5 = sel:GetPoint()
+                if cp1 ~= "CENTER" or cp2 ~= frame or cp3 ~= "CENTER" then return end
+                if type(cp4) ~= "number" or type(cp5) ~= "number" then return end
+                if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(cp4, cp5) then return end
+                same = math.abs(cp4 - posX) <= 0.05 and math.abs(cp5 - posY) <= 0.05
+            end)
+
+            if same then return end
+            busy[sel] = true
+            pcall(function()
+                sel:ClearAllPoints()
+                sel:SetPoint("CENTER", frame, "CENTER", posX, posY)
+            end)
+
+            busy[sel] = false
+        end
+
         function frame:Update(from)
-            if targetFrame and targetFrame:GetLeft() then
-                for i, bb in pairs(MoveAny[updateFunction]()) do
-                    if bb then
-                        if added[bb] == nil then
-                            local setPoint = false
-                            buffSize = buffSize or bb:GetSize()
-                            hooksecurefunc(bb, "SetPoint", function(sel, ...)
-                                if setPoint then return end
-                                setPoint = true
-                                if buffSize < 10 then buffSize = 10 end
-                                bb:SetSize(buffSize, buffSize)
-                                local frameEffScale = frame:GetEffectiveScale()
-                                local targetEffScale = targetFrame:GetEffectiveScale()
-                                local frameCenterX, frameCenterY = frame:GetCenter()
-                                local targetCenterX, targetCenterY = targetFrame:GetCenter()
-                                local frameRealX = frameCenterX * frameEffScale
-                                local frameRealY = frameCenterY * frameEffScale
-                                local targetRealX = targetCenterX * targetEffScale
-                                local targetRealY = targetCenterY * targetEffScale
-                                frame.PX = frameRealX - targetRealX
-                                frame.PY = frameRealY - targetRealY
-                                local mode = MoveAny:GetEleOption(moverName, configPrefix .. "MODE", 0)
-                                local limit = MoveAny:GetEleOption(moverName, configPrefix .. "LIMIT", 10)
-                                local spacingX = MoveAny:GetEleOption(moverName, configPrefix .. "SPACINGX", 4)
-                                local spacingY = MoveAny:GetEleOption(moverName, configPrefix .. "SPACINGY", 10)
-                                local row = math.floor((added[bb] - 1) / limit)
-                                local col = (added[bb] - 1) % limit
-                                local selScale = sel:GetEffectiveScale()
-                                local pixelX = frame.PX + col * (buffSize * selScale + spacingX)
-                                local pixelY
-                                if mode == 1 then
-                                    pixelY = frame.PY + row * (buffSize * selScale + spacingY)
-                                else
-                                    pixelY = frame.PY - row * (buffSize * selScale + spacingY)
-                                end
-
-                                sel:ClearAllPoints()
-                                sel:SetPoint("CENTER", targetFrame, "CENTER", pixelX / selScale, pixelY / selScale)
-                                setPoint = false
-                            end)
-                        end
-
-                        if added[bb] ~= i then added[bb] = i end
-                        bb:ClearAllPoints()
-                        bb:SetPoint("LEFT", targetFrame, "RIGHT", 0, 0)
+            if inUpdate or not MoveAny:IsEnabled(enableKey, false) then return end
+            if targetFrame == nil then return end
+            inUpdate = true
+            local list = MoveAny[updateFunction]()
+            local active = {}
+            for i, bb in ipairs(list) do
+                if bb then
+                    active[bb] = i
+                    added[bb] = i
+                    if hooked[bb] == nil then
+                        hooked[bb] = true
+                        hooksecurefunc(bb, "SetPoint", function(sel) PositionAuraButton(sel) end)
                     end
+
+                    if MoveAny.RegisterChildAlphaFrame then MoveAny:RegisterChildAlphaFrame(bb, frame) end
+                    PositionAuraButton(bb)
                 end
             end
+
+            for bb in pairs(added) do
+                if active[bb] == nil then added[bb] = nil end
+            end
+
+            inUpdate = false
+        end
+
+        local function RefreshAll(from)
+            if not MoveAny:IsEnabled(enableKey, false) then return end
+            frame:UpdateScaleAndAlpha()
+            frame:Update(from)
         end
 
         targetFrame:HookScript("OnShow", function()
-            C_Timer.After(buffsDelay, function()
-                MoveAny[updateFunction]()
-                frame:UpdateScaleAndAlpha()
-                frame:Update("INIT")
-            end, "OnShow" .. moverName)
+            RefreshAll("OnShow")
+            if C_Timer and C_Timer.After then C_Timer.After(buffsDelay, function() RefreshAll("OnShowDelay") end) end
         end)
+
+        for _, method in ipairs({"UpdateAuras", "UpdateAuraPositions", "UpdateAuraFrames"}) do
+            if type(targetFrame[method]) == "function" then
+                hooksecurefunc(targetFrame, method, function() RefreshAll(method) end)
+            end
+        end
 
         local bbf = CreateFrame("FRAME")
         MoveAny:RegisterEvent(bbf, "UNIT_AURA", unit)
-        MoveAny:OnEvent(bbf, function()
-            MoveAny[updateFunction]()
-            frame:UpdateScaleAndAlpha()
-            frame:Update("UNIT_AURA")
-        end, moverName .. " 7")
+        if unit == "target" then
+            MoveAny:RegisterEvent(bbf, "PLAYER_TARGET_CHANGED")
+        elseif unit == "focus" then
+            MoveAny:RegisterEvent(bbf, "PLAYER_FOCUS_CHANGED")
+        end
 
-        hooksecurefunc(frame, "SetPoint", function()
-            frame:UpdateScaleAndAlpha()
-            frame:Update("frame SetPoint")
-        end)
-
+        MoveAny:OnEvent(bbf, function() RefreshAll("EVENT") end, moverName .. " 7")
+        hooksecurefunc(frame, "SetPoint", function() RefreshAll("frame SetPoint") end)
         hooksecurefunc(frame, "SetScale", function(sel)
             if InCombatLockdown() and sel:IsProtected() then return false end
             if ma_bb_set_scale[sel] then return end
             ma_bb_set_scale[sel] = true
-            frame:UpdateScaleAndAlpha()
-            frame:Update("SetScale")
+            RefreshAll("SetScale")
             ma_bb_set_scale[sel] = false
         end)
 
-        frame:UpdateScaleAndAlpha()
+        hooksecurefunc(frame, "SetAlpha", function() frame:UpdateScaleAndAlpha() end)
+        RefreshAll("INIT")
     end
 end
 
 function MoveAny:RegisterTargetFrameMover(unit, moverName, lstrKey, updateFunction, targetFrameName, configPrefix)
-    local moverFrame = CreateFrame("Frame", moverName, UIParent)
-    moverFrame:SetSize(21, 21)
-    moverFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    local moverFrame = _G[moverName]
+    if moverFrame == nil then
+        moverFrame = CreateFrame("Frame", moverName, UIParent)
+        moverFrame:SetSize(21, 21)
+        moverFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+
     MoveAny:RegisterWidget({
         ["name"] = moverName,
         ["lstr"] = lstrKey,

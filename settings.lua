@@ -57,16 +57,76 @@ function MoveAny:SetPoint(window, p1, p2, p3, p4, p5)
 	return true
 end
 
+local function CollectAuraPoolButtons(frame, isDebuff)
+	if frame == nil or frame.auraPools == nil then return nil end
+	local found = {}
+	local seen = {}
+	local order = 0
+	local function addFromPool(pool)
+		if pool == nil or pool.EnumerateActive == nil then return end
+		for btn in pool:EnumerateActive() do
+			if btn and not seen[btn] and btn.IsShown and btn:IsShown() then
+				seen[btn] = true
+				order = order + 1
+				tinsert(found, {btn = btn, order = order})
+			end
+		end
+	end
+
+	if frame.auraPools.GetPool then
+		if isDebuff then
+			addFromPool(frame.auraPools:GetPool("TargetDebuffFrameTemplate"))
+		else
+			addFromPool(frame.auraPools:GetPool("TargetBuffFrameTemplate"))
+		end
+	end
+
+	if #found == 0 and type(frame.auraPools.pools) == "table" then
+		for tpl, pool in pairs(frame.auraPools.pools) do
+			if type(tpl) == "string" then
+				local isDebuffPool = strfind(tpl, "Debuff", 1, true) ~= nil
+				local isBuffPool = not isDebuffPool and strfind(tpl, "Buff", 1, true) ~= nil
+				if (isDebuff and isDebuffPool) or (not isDebuff and isBuffPool) then addFromPool(pool) end
+			end
+		end
+	end
+
+	if #found == 0 then return nil end
+	table.sort(found, function(a, b)
+		local la, lb = a.btn.layoutIndex, b.btn.layoutIndex
+		if type(la) == "number" and type(lb) == "number" and (not MoveAny.CanAccessValues or MoveAny:CanAccessValues(la, lb)) and la ~= lb then return la < lb end
+		local ia, ib = a.btn.auraInstanceID, b.btn.auraInstanceID
+		if type(ia) == "number" and type(ib) == "number" and (not MoveAny.CanAccessValues or MoveAny:CanAccessValues(ia, ib)) and ia ~= ib then return ia < ib end
+		return a.order < b.order
+	end)
+
+	local list = {}
+	for i = 1, #found do
+		list[i] = found[i].btn
+	end
+
+	return list
+end
+
 function MoveAny:CheckBuffType(id, child, tab, isDebuff)
 	if child == nil then return 0 end
-	if child:IsShown() == false then return 0 end
-	local csw, csh = child:GetSize()
-	if issecretvalue and (issecretvalue(csw) or issecretvalue(csh)) then return 0 end
-	if csw < 16 or csw > 22 or csh < 16 or csh > 22 then return 0 end
-	local debuff = false
+	if child.IsShown == nil or child:IsShown() == false then return 0 end
 	local childName = MoveAny:GetName(child)
+	local hasAuraIdentity = child.auraInstanceID ~= nil or child.Icon ~= nil or child.icon ~= nil or child.Stealable ~= nil or child.Border ~= nil
+	if childName and (strfind(childName, "Buff", 1, true) ~= nil or strfind(childName, "Debuff", 1, true) ~= nil) then hasAuraIdentity = true end
+	if not hasAuraIdentity then return 0 end
+	local csw, csh = child:GetSize()
+	if issecretvalue and (issecretvalue(csw) or issecretvalue(csh)) then
+		if child.auraInstanceID == nil then return 0 end
+	elseif type(csw) ~= "number" or type(csh) ~= "number" or csw < 12 or csw > 32 or csh < 12 or csh > 32 then
+		return 0
+	end
+
+	local debuff = false
 	if childName then
 		if strfind(childName, "Debuff", 1, true) ~= nil then debuff = true end
+	elseif child.Border ~= nil and child.Stealable == nil then
+		debuff = true
 	else
 		MoveAny:ForeachRegions(child, function(region, x) if region and MoveAny:GetName(region) and (MoveAny:GetName(region) == "TargetFrameBorder" or MoveAny:GetName(region) == "FocusFrameBorder") then debuff = true end end)
 	end
@@ -79,8 +139,33 @@ function MoveAny:CheckBuffType(id, child, tab, isDebuff)
 end
 
 function MoveAny:CheckBuffs(frame, tab, isDebuff)
+	if frame == nil then return tab end
+	local pooled = CollectAuraPoolButtons(frame, isDebuff)
+	if pooled then
+		for i = 1, #pooled do
+			tab[i] = pooled[i]
+		end
+
+		return tab
+	end
+
 	local id = 1
-	if frame then MoveAny:ForeachChildren(frame, function(child, i) id = id + MoveAny:CheckBuffType(id, child, tab, isDebuff) end) end
+	local container = frame.AuraContainer or frame
+	MoveAny:ForeachChildren(container, function(child, i) id = id + MoveAny:CheckBuffType(id, child, tab, isDebuff) end)
+	if id == 1 then
+		local frameName = MoveAny:GetName(frame)
+		if frameName then
+			local suffix = isDebuff and "Debuff" or "Buff"
+			for i = 1, 32 do
+				local btn = _G[frameName .. suffix .. i]
+				if btn and btn.IsShown and btn:IsShown() then
+					tab[id] = btn
+					id = id + 1
+				end
+			end
+		end
+	end
+
 	return tab
 end
 
@@ -640,6 +725,7 @@ function MoveAny:InitMALock()
 	})
 
 	MoveAny.LoadMark("MALock 1 window")
+	MALock:SetFrameStrata("FULLSCREEN")
 	MALock:SetFrameLevel(999)
 	if MALock.CloseButton then MALock.CloseButton:SetFrameLevel(MALock:GetFrameLevel() + 510) end
 	MoveAny:After(0, function() if MALock:GetHeight() > GetScreenHeight() then MALock:SetHeight(GetScreenHeight()) end end, "InitMALock")
@@ -1097,6 +1183,7 @@ function MoveAny:InitMALock()
 	for i = 1, 6 do
 		local hover = CreateFrame("Frame", "Moveany_hover" .. i, UIParent)
 		hover:EnableMouse(false)
+		hover:SetFrameStrata("FULLSCREEN")
 		hover:SetFrameLevel(2000)
 		hover.f = hover:CreateTexture("Moveany_hover" .. i .. "_f", "OVERLAY")
 		hover.f:SetAllPoints(hover)
@@ -1298,7 +1385,7 @@ local function CreateProfileTextWindow(frameName, height)
 	local frame = MoveAny:CreateUIWindowFrame(frameName, MoveAny:GetMainPanel())
 	frame:SetSize(sw - 30, height)
 	frame:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
-	frame:SetFrameStrata("HIGH")
+	frame:SetFrameStrata("FULLSCREEN")
 	frame:SetFrameLevel(1010)
 	MoveAny:SetClampedToScreen(frame, true)
 	frame:SetMovable(true)
@@ -1634,7 +1721,7 @@ function MoveAny:ShowProfiles()
 		MAProfiles = MoveAny:CreateUIWindowFrame("MAProfiles", MoveAny:GetMainPanel())
 		MAProfiles:SetSize(psw, sh)
 		MAProfiles:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
-		MAProfiles:SetFrameStrata("HIGH")
+		MAProfiles:SetFrameStrata("FULLSCREEN")
 		MAProfiles:SetFrameLevel(999)
 		MoveAny.UI:ApplyWindow(MAProfiles)
 		MAProfiles.leftInset = MAProfiles.leftInset or 4
@@ -1702,7 +1789,7 @@ function MoveAny:ShowProfiles()
 				MAAddProfile = MoveAny:CreateUIWindowFrame("MAAddProfile", MoveAny:GetMainPanel())
 				MAAddProfile:SetSize(300, 130)
 				MAAddProfile:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
-				MAAddProfile:SetFrameStrata("HIGH")
+				MAAddProfile:SetFrameStrata("FULLSCREEN")
 				MAAddProfile:SetFrameLevel(1010)
 				MoveAny:SetClampedToScreen(MAAddProfile, true)
 				MAAddProfile:SetMovable(true)
@@ -1850,7 +1937,7 @@ function MoveAny:ShowProfiles()
 						MARenameProfile = MoveAny:CreateUIWindowFrame("MARenameProfile", MoveAny:GetMainPanel())
 						MARenameProfile:SetSize(300, 130)
 						MARenameProfile:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
-						MARenameProfile:SetFrameStrata("HIGH")
+						MARenameProfile:SetFrameStrata("FULLSCREEN")
 						MARenameProfile:SetFrameLevel(1010)
 						MoveAny:SetClampedToScreen(MARenameProfile, true)
 						MARenameProfile:SetMovable(true)
@@ -3438,6 +3525,8 @@ function MoveAny:LoadAddon()
 						for i, bb in pairs(MoveAny:UpdateTargetFrameBuffs()) do
 							MoveAny:UpdateChildBuffs(bb, "TargetFrameBuffMover")
 						end
+
+						if TargetFrameBuffMover and TargetFrameBuffMover.Update then TargetFrameBuffMover:Update("MenuOptions") end
 					end
 
 					MoveAny:RegisterTargetFrameMover("target", "TargetFrameBuffMover", "LID_TARGETFRAMEBUFFMOVER", "UpdateTargetFrameBuffs", "TargetFrame", "MABUFF")
@@ -3458,6 +3547,8 @@ function MoveAny:LoadAddon()
 						for i, bb in pairs(MoveAny:UpdateTargetFrameDebuffs()) do
 							MoveAny:UpdateChildBuffs(bb, "TargetFrameDebuffMover")
 						end
+
+						if TargetFrameDebuffMover and TargetFrameDebuffMover.Update then TargetFrameDebuffMover:Update("MenuOptions") end
 					end
 
 					MoveAny:RegisterTargetFrameMover("target", "TargetFrameDebuffMover", "LID_TARGETFRAMEDEBUFFMOVER", "UpdateTargetFrameDebuffs", "TargetFrame", "MADEBUFF")
@@ -3478,6 +3569,8 @@ function MoveAny:LoadAddon()
 						for i, bb in pairs(MoveAny:UpdateTargetFrameToTBuffs()) do
 							MoveAny:UpdateChildBuffs(bb, "TargetFrameToTBuffMover")
 						end
+
+						if TargetFrameToTBuffMover and TargetFrameToTBuffMover.Update then TargetFrameToTBuffMover:Update("MenuOptions") end
 					end
 
 					MoveAny:RegisterTargetFrameMover("target", "TargetFrameToTBuffMover", "LID_TARGETFRAMETOTBUFFMOVER", "UpdateTargetFrameToTBuffs", "TargetFrameToT", "MABUFF")
@@ -3498,6 +3591,8 @@ function MoveAny:LoadAddon()
 						for i, bb in pairs(MoveAny:UpdateTargetFrameToTDebuffs()) do
 							MoveAny:UpdateChildBuffs(bb, "TargetFrameToTDebuffMover")
 						end
+
+						if TargetFrameToTDebuffMover and TargetFrameToTDebuffMover.Update then TargetFrameToTDebuffMover:Update("MenuOptions") end
 					end
 
 					MoveAny:RegisterTargetFrameMover("target", "TargetFrameToTDebuffMover", "LID_TARGETFRAMETOTDEBUFFMOVER", "UpdateTargetFrameToTDebuffs", "TargetFrameToT", "MADEBUFF")
@@ -3542,6 +3637,8 @@ function MoveAny:LoadAddon()
 							for i, bb in pairs(MoveAny:UpdateFocusFrameBuffs()) do
 								MoveAny:UpdateChildBuffs(bb, "FocusFrameBuffMover")
 							end
+
+							if FocusFrameBuffMover and FocusFrameBuffMover.Update then FocusFrameBuffMover:Update("MenuOptions") end
 						end
 
 						MoveAny:RegisterTargetFrameMover("focus", "FocusFrameBuffMover", "LID_FOCUSFRAMEBUFFMOVER", "UpdateFocusFrameBuffs", "FocusFrame", "MABUFF")
@@ -3562,6 +3659,8 @@ function MoveAny:LoadAddon()
 							for i, bb in pairs(MoveAny:UpdateFocusFrameDebuffs()) do
 								MoveAny:UpdateChildBuffs(bb, "FocusFrameDebuffMover")
 							end
+
+							if FocusFrameDebuffMover and FocusFrameDebuffMover.Update then FocusFrameDebuffMover:Update("MenuOptions") end
 						end
 
 						MoveAny:RegisterTargetFrameMover("focus", "FocusFrameDebuffMover", "LID_FOCUSFRAMEDEBUFFMOVER", "UpdateFocusFrameDebuffs", "FocusFrame", "MADEBUFF")
@@ -3582,6 +3681,8 @@ function MoveAny:LoadAddon()
 							for i, bb in pairs(MoveAny:UpdateFocusFrameToTBuffs()) do
 								MoveAny:UpdateChildBuffs(bb, "FocusFrameToTBuffMover")
 							end
+
+							if FocusFrameToTBuffMover and FocusFrameToTBuffMover.Update then FocusFrameToTBuffMover:Update("MenuOptions") end
 						end
 
 						MoveAny:RegisterTargetFrameMover("focus", "FocusFrameToTBuffMover", "LID_FOCUSFRAMETOTBUFFMOVER", "UpdateFocusFrameToTBuffs", "FocusFrameToT", "MABUFF")
@@ -3602,6 +3703,8 @@ function MoveAny:LoadAddon()
 							for i, bb in pairs(MoveAny:UpdateFocusFrameToTDebuffs()) do
 								MoveAny:UpdateChildBuffs(bb, "FocusFrameToTDebuffMover")
 							end
+
+							if FocusFrameToTDebuffMover and FocusFrameToTDebuffMover.Update then FocusFrameToTDebuffMover:Update("MenuOptions") end
 						end
 
 						MoveAny:RegisterTargetFrameMover("focus", "FocusFrameToTDebuffMover", "LID_FOCUSFRAMETOTDEBUFFMOVER", "UpdateFocusFrameToTDebuffs", "FocusFrameToT", "MADEBUFF")
@@ -4888,7 +4991,15 @@ function MoveAny:LoadAddon()
 				if (MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC") and BuffFrame then
 					MoveAny:RegisterWidget({
 						["name"] = "BuffFrame",
-						["lstr"] = "LID_BUFFS"
+						["lstr"] = "LID_BUFFS",
+						["setup"] = function()
+							if MoveAny.HookAuraFrames then MoveAny:HookAuraFrames() end
+							if MoveAny.RefreshAuraGrid then MoveAny:RefreshAuraGrid("BuffFrame", true) end
+							if MoveAny.UpdateAuraDurations then MoveAny:UpdateAuraDurations("RegisterBuffFrame") end
+						end,
+						["onPositionChanged"] = function()
+							if MoveAny.RefreshAuraGrid then MoveAny:RefreshAuraGrid("BuffFrame") end
+						end
 					})
 				else
 					MoveAny:RegisterWidget({
@@ -4905,7 +5016,15 @@ function MoveAny:LoadAddon()
 				if (MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC" or MoveAny:GetWoWBuild() == "MISTS") and DebuffFrame then
 					MoveAny:RegisterWidget({
 						["name"] = "DebuffFrame",
-						["lstr"] = "LID_DEBUFFS"
+						["lstr"] = "LID_DEBUFFS",
+						["setup"] = function()
+							if MoveAny.HookAuraFrames then MoveAny:HookAuraFrames() end
+							if MoveAny.RefreshAuraGrid then MoveAny:RefreshAuraGrid("DebuffFrame", true) end
+							if MoveAny.UpdateAuraDurations then MoveAny:UpdateAuraDurations("RegisterDebuffFrame") end
+						end,
+						["onPositionChanged"] = function()
+							if MoveAny.RefreshAuraGrid then MoveAny:RefreshAuraGrid("DebuffFrame") end
+						end
 					})
 				else
 					MoveAny:RegisterWidget({
