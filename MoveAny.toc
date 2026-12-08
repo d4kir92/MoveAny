@@ -5,9 +5,9 @@
 ## Interface-Titan: 38002
 ## Interface-Cata: 40402
 ## Interface-Mists: 50504
-## Interface: 120105
+## Interface: 120107
 
-## Version: 1.14.46
+## Version: 1.14.47
 ## Title: MoveAny by |cff55d2ffD4KiR |T132115:16:16:0:0|t
 ## Notes: MoveAny is an add-on that lets you unlock and move user interface elements
 ## Notes-deDE: MoveAny ist ein Add-on, mit dem Sie Elemente der Benutzeroberfläche entsperren und verschieben können
