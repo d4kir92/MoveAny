@@ -3,6 +3,10 @@ local MADEBUG = false
 local CACHE_EMPTY = {}
 local framePointCache = {}
 local frameScaleCache = {}
+local sharedFrameKeys = {
+	["QuestFrame"] = "GossipFrame",
+}
+
 local elePointCache = {}
 local eleScaleCache = {}
 local eleLayerCache = {}
@@ -645,6 +649,7 @@ function MoveAny:SetEleLayer(key, strata, level)
 end
 
 function MoveAny:GetFramePointKey(key)
+	key = sharedFrameKeys[key] or key
 	if key == "WorldMapFrame" and WorldMapFrame ~= nil and (WorldMapFrame.isMaximized or (WorldMapFrame.IsMaximized ~= nil and WorldMapFrame:IsMaximized())) then return "WorldMapFrameMaximized" end
 
 	return key
@@ -693,6 +698,7 @@ function MoveAny:SaveFramePointToDB(key, p1, p2, p3, p4, p5)
 end
 
 function MoveAny:GetFrameScale(key)
+	key = sharedFrameKeys[key] or key
 	local c = frameScaleCache[key]
 	if c ~= nil then
 		if c == CACHE_EMPTY then return nil end
@@ -712,6 +718,7 @@ function MoveAny:GetFrameScale(key)
 end
 
 function MoveAny:SetFrameScale(key, scale)
+	key = sharedFrameKeys[key] or key
 	MoveAny:CheckDB("SetFrameScale")
 	MoveAny:GetTab()["FRAMES"]["SIZES"][key] = MoveAny:GetTab()["FRAMES"]["SIZES"][key] or {}
 	if MoveAny:IsEnabled("SAVEFRAMESCALE", true) then MoveAny:GetTab()["FRAMES"]["SIZES"][key]["SCALE"] = scale end
