@@ -108,11 +108,36 @@ function D4:CanAccessValues(...)
     return true
 end
 
+local function GetPlayerRealmName()
+    local realm = GetNormalizedRealmName and GetNormalizedRealmName()
+    if D4:CanAccessValue(realm) and realm and realm ~= "" then return realm end
+    realm = GetRealmName and GetRealmName()
+    if D4:CanAccessValue(realm) and realm and realm ~= "" then return realm end
+    if not UnitFullName then return nil end
+    local _, fullRealm = UnitFullName("player")
+    if D4:CanAccessValue(fullRealm) and fullRealm and fullRealm ~= "" then return fullRealm end
+
+    return nil
+end
+
 D4.playerCharKeyCache = {}
 function D4:GetPlayerCharacterKey()
     local cache = self.playerCharKeyCache
-    if cache.key then return cache.key, cache.name, cache.realm end
+    if cache.key and not cache.realmless then return cache.key, cache.name, cache.realm end
     local now = GetTime()
+    if cache.key then
+        if now - cache.checkedAt < 5 then return cache.key, cache.name, cache.realm end
+        cache.checkedAt = now
+        local realm = GetPlayerRealmName()
+        if realm then
+            cache.key = cache.name .. "-" .. realm
+            cache.realm = realm
+            cache.realmless = nil
+        end
+
+        return cache.key, cache.name, cache.realm
+    end
+
     if cache.failedAt and now - cache.failedAt < (isForever and 5 or 0.5) then return end
 
     local getName = UnitNameUnmodified or UnitName
@@ -129,19 +154,28 @@ function D4:GetPlayerCharacterKey()
         name = name .. " " .. surname
     end
 
-    local realm = GetNormalizedRealmName and GetNormalizedRealmName()
-    if not self:CanAccessValue(realm) or not realm or realm == "" then
-        realm = GetRealmName and GetRealmName()
-    end
-    if not self:CanAccessValue(realm) or not realm or realm == "" then
-        cache.failedAt = now
-        return
+    local realm = GetPlayerRealmName()
+    if not realm then
+        if not isForever then
+            cache.failedAt = now
+            return
+        end
+
+        cache.key = name
+        cache.name = name
+        cache.realm = nil
+        cache.realmless = true
+        cache.checkedAt = now
+        cache.failedAt = nil
+
+        return name, name, nil
     end
 
     local key = name .. "-" .. realm
     cache.key = key
     cache.name = name
     cache.realm = realm
+    cache.realmless = nil
     cache.failedAt = nil
 
     return key, name, realm
