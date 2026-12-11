@@ -80,38 +80,81 @@ local function ToggleAutoHide(btn)
 end
 
 local BAGNAME = "LeaPlusGlobalMinimapCombinedButtonFrame"
-local BAGCELL = 30
+local BAGCELL_DEFAULT = 32
+local BAGPAD_DEFAULT = 6
+local BAGCELL_LEGACY = 30
+local bagResizing = false
 local function GetButtonBag()
     return _G[BAGNAME]
 end
 
+local function HasBagBackdrop(bag)
+    return bag ~= nil and bag.GetBackdrop ~= nil and bag:GetBackdrop() ~= nil
+end
+
 local function IsExcludedByLeatrix(btn)
     local db = _G["LeaPlusDB"]
-    if type(db) ~= "table" or type(db["MiniExcludeList"]) ~= "string" then return false end
+    if type(db) ~= "table" then return false end
     local nam = D4:GetName(btn)
     if nam == nil then return false end
+    local lowerNam = strlower(nam)
     local short = strlower(string.sub(nam, #BTNPREFIX + 1))
+    if short == "" then return false end
+    local keep = db["MiniKeepButtons"]
+    if type(keep) == "table" then
+        if keep[short] or keep[lowerNam] then return true end
+        for token, value in pairs(keep) do
+            if value == "old" and string.find(strlower(token), short, 1, true) ~= nil then return true end
+        end
+    end
 
-    return short ~= "" and string.find(strlower(db["MiniExcludeList"]), short, 1, true) ~= nil
+    if type(db["MiniExcludeList"]) == "string" and string.find(strlower(db["MiniExcludeList"]), short, 1, true) ~= nil then return true end
+
+    return false
+end
+
+local function MinCoordStep(values)
+    if #values < 2 then return nil end
+    table.sort(values)
+    local step = nil
+    for i = 2, #values do
+        local d = values[i] - values[i - 1]
+        if d >= 20 and (step == nil or d < step) then step = d end
+    end
+
+    return step
 end
 
 local function LayoutButtonBag()
     local bag = GetButtonBag()
     if bag == nil or not bag:IsShown() then return end
     local own = {}
-    local other = 0
-    local otherPerRow = 1
+    local otherPos = {}
+    local xs = {}
+    local ys = {}
+    local minX, minY = nil, nil
     D4:ForeachChildren(
         bag,
         function(child)
             local nam = D4:GetName(child)
-            if nam and string.find(nam, BTNPREFIX, 1, true) == 1 then
+            if nam and string.find(nam, BTNPREFIX, 1, true) == 1 and not child.d4RegisteredDBIcon then
                 if child:IsShown() then tinsert(own, child) end
             elseif child:IsShown() then
-                other = other + 1
                 for i = 1, child:GetNumPoints() do
-                    local point, relativeTo, _, x = child:GetPoint(i)
-                    if point == "TOPLEFT" and relativeTo == bag and type(x) == "number" then otherPerRow = max(otherPerRow, floor(x / BAGCELL + 0.5) + 1) end
+                    local point, relativeTo, _, x, y = child:GetPoint(i)
+                    if point == "TOPLEFT" and relativeTo == bag and type(x) == "number" and type(y) == "number" then
+                        local ay = -y
+                        tinsert(otherPos, {
+                            x = x,
+                            y = ay,
+                        })
+
+                        tinsert(xs, x)
+                        tinsert(ys, ay)
+                        if minX == nil or x < minX then minX = x end
+                        if minY == nil or ay < minY then minY = ay end
+                        break
+                    end
                 end
             end
         end,
@@ -119,25 +162,77 @@ local function LayoutButtonBag()
     )
 
     if #own == 0 then return end
+    local hasBackdrop = HasBagBackdrop(bag)
+    local pad
+    if minX ~= nil and minY ~= nil then
+        pad = max(0, floor(min(minX, minY) + 0.5))
+    else
+        pad = hasBackdrop and BAGPAD_DEFAULT or 0
+    end
+
+    local stepX = MinCoordStep(xs)
+    local stepY = MinCoordStep(ys)
+    local cell
+    if stepX ~= nil and stepY ~= nil then
+        cell = floor(min(stepX, stepY) + 0.5)
+    elseif stepX ~= nil or stepY ~= nil then
+        cell = floor((stepX or stepY) + 0.5)
+    elseif pad > 0 or hasBackdrop then
+        cell = BAGCELL_DEFAULT
+    else
+        cell = BAGCELL_LEGACY
+    end
+
+    local occupied = {}
+    local otherCols = 0
+    local otherRows = 0
+    for _, p in ipairs(otherPos) do
+        local col = max(0, floor((p.x - pad) / cell + 0.5))
+        local row = max(0, floor((p.y - pad) / cell + 0.5))
+        occupied[row * 1000 + col] = true
+        otherCols = max(otherCols, col + 1)
+        otherRows = max(otherRows, row + 1)
+    end
+
     table.sort(own, function(a, b) return strlower(D4:GetName(a)) < strlower(D4:GetName(b)) end)
-    local perRow = max(otherPerRow, min(10, ceil((other + #own) / 4)))
-    local cols = min(other, otherPerRow)
-    local rows = ceil(other / otherPerRow)
+    local total = #otherPos + #own
+    local perRow = max(otherCols, min(10, ceil(total / 4)))
+    local cols = otherCols
+    local rows = otherRows
     local slot = 0
+    local btnLevel = (bag.GetFrameLevel and bag:GetFrameLevel() or 4) + 1
     for _, child in ipairs(own) do
         local row, col
         repeat
             row, col = floor(slot / perRow), slot % perRow
             slot = slot + 1
-        until col >= otherPerRow or row * otherPerRow + col >= other
+        until not occupied[row * 1000 + col]
         child:SetScale(1)
+        child:SetFrameLevel(btnLevel)
         child:ClearAllPoints()
-        child:SetPoint("TOPLEFT", bag, "TOPLEFT", col * BAGCELL, -row * BAGCELL)
+        child:SetPoint("TOPLEFT", bag, "TOPLEFT", pad + col * cell, -(pad + row * cell))
+        if child.d4BagBg then
+            if hasBackdrop then
+                child.d4BagBg:Hide()
+            else
+                child.d4BagBg:SetSize(cell, cell)
+                child.d4BagBg:Show()
+            end
+        end
+
         cols = max(cols, col + 1)
         rows = max(rows, row + 1)
     end
 
-    bag:SetSize(cols * BAGCELL, rows * BAGCELL)
+    if #otherPos == 0 and bag.GetRegions then
+        for _, region in ipairs({bag:GetRegions()}) do
+            if region.GetObjectType and region:GetObjectType() == "FontString" then region:Hide() end
+        end
+    end
+
+    bagResizing = true
+    bag:SetSize(cols * cell + pad * 2, rows * cell + pad * 2)
+    bagResizing = false
 end
 
 local function MoveToButtonBag(btn)
@@ -146,14 +241,20 @@ local function MoveToButtonBag(btn)
     if not bag.d4Hooked then
         bag.d4Hooked = true
         bag:HookScript("OnShow", function() D4:After(0, LayoutButtonBag, "[D4] ButtonBagLayout") end)
+        hooksecurefunc(bag, "SetHeight", function()
+            if not bagResizing then LayoutButtonBag() end
+        end)
     end
 
     btn:SetParent(bag)
-    if btn.d4BagBg == nil then
-        btn.d4BagBg = btn:CreateTexture(nil, "BACKGROUND")
+    btn:SetFrameLevel((bag.GetFrameLevel and bag:GetFrameLevel() or 4) + 1)
+    if HasBagBackdrop(bag) then
+        if btn.d4BagBg then btn.d4BagBg:Hide() end
+    elseif btn.d4BagBg == nil then
+        btn.d4BagBg = btn:CreateTexture(nil, "BACKGROUND", nil, -1)
         btn.d4BagBg:SetTexture("Interface\\ChatFrame\\ChatFrameBackground")
         btn.d4BagBg:SetPoint("CENTER")
-        btn.d4BagBg:SetSize(BAGCELL, BAGCELL)
+        btn.d4BagBg:SetSize(BAGCELL_LEGACY, BAGCELL_LEGACY)
         btn.d4BagBg:SetVertexColor(0, 0, 0, 0.5)
     end
 
@@ -168,9 +269,22 @@ local function IgnoreInButtonBags(btn)
     tinsert(ignore, "^" .. (string.gsub(nam, "%p", "%%%0")) .. "$")
 end
 
+local function RegisterWithDBIcon(btn)
+    if btn == nil or btn.d4NoBag or btn.d4RegisteredDBIcon or btn.d4Name == nil then return false end
+    local dbIcon = LibStub and LibStub("LibDBIcon-1.0", true)
+    if type(dbIcon) ~= "table" or type(dbIcon.objects) ~= "table" then return false end
+    if dbIcon.objects[btn.d4Name] ~= nil then return false end
+    if btn.fadeOut == nil then btn.fadeOut = btn:CreateAnimationGroup() end
+    btn.d4RegisteredDBIcon = true
+    dbIcon.objects[btn.d4Name] = btn
+    if dbIcon.callbacks and dbIcon.callbacks.Fire then dbIcon.callbacks:Fire("LibDBIcon_IconCreated", btn, btn.d4Name) end
+
+    return true
+end
+
 local function UpdateButtonBags(btn)
     IgnoreInButtonBags(btn)
-    MoveToButtonBag(btn)
+    if not RegisterWithDBIcon(btn) then MoveToButtonBag(btn) end
 end
 
 local pos = {}
@@ -273,21 +387,75 @@ function D4:CreateMinimapButton(params)
     _G["MinimapButton_D4Lib_LibDBIcon_" .. params.name] = CreateFrame("Button", "MinimapButton_D4Lib_LibDBIcon_" .. params.name, params.parent or Minimap)
     local btn = _G["MinimapButton_D4Lib_LibDBIcon_" .. params.name]
     btn:SetFrameLevel(501)
+    btn.d4Name = params.name
     btn.d4border = params.border
     btn.d4NoBag = params.nobag == true or params.addoncomp == false
-    btn.db = params.dbtab
+    local d4db = params.dbtab
+    local btnState = {
+        hide = false,
+    }
+    btn.d4db = d4db
+    btn.db = setmetatable(btnState, {
+        __index = d4db,
+        __newindex = function(sel, key, value)
+            if key == "hide" or key == "lock" then
+                rawset(sel, key, value)
+            else
+                d4db[key] = value
+            end
+        end,
+    })
+
     btn.db.minimapPos = btn.db.minimapPos or 0
     btn.minimapPos = btn.minimapPos or 0
-    btn:SetHighlightTexture(136477) --"Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight"
-    btn.icon = btn:CreateTexture()
-    btn.icon:SetPoint("CENTER")
+    btn:SetHighlightTexture(136477)
+    local sx = params.sw / 31
+    local sy = params.sh / 31
+    local modern = AddonCompartmentFrame ~= nil
+    btn.background = btn:CreateTexture(nil, "BACKGROUND")
+    btn.background:SetTexture(136467)
+    if modern then
+        btn.background:SetSize(24 * sx, 24 * sy)
+        btn.background:SetPoint("CENTER", 0, 0)
+    else
+        btn.background:SetSize(20 * sx, 20 * sy)
+        btn.background:SetPoint("TOPLEFT", 7 * sx, -5 * sy)
+    end
+
+    local atlasCoords = nil
+    local iconTex = params.icon
+    btn.icon = btn:CreateTexture(nil, "ARTWORK")
     if params.icon ~= nil then
         btn.icon:SetTexture(params.icon)
-        --btn.icon:SetMask("Interface\\AddOns\\ImproveAny\\media\\minimap_mask_round")
     elseif params.atlas ~= nil then
         local info = C_Texture.GetAtlasInfo(params.atlas)
+        iconTex = info.file
+        atlasCoords = {info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord}
         btn.icon:SetTexture(info.file)
-        btn.icon:SetTexCoord(info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord)
+    end
+
+    btn.icon.UpdateCoord = function(tex)
+        if btn.isMouseDown and btn.tooltip then btn.tooltip:Hide() end
+        if atlasCoords then
+            tex:SetTexCoord(atlasCoords[1], atlasCoords[2], atlasCoords[3], atlasCoords[4])
+        elseif btn.isMouseDown then
+            tex:SetTexCoord(0, 1, 0, 1)
+        else
+            tex:SetTexCoord(0.05, 0.95, 0.05, 0.95)
+        end
+    end
+
+    btn.icon:UpdateCoord()
+
+    if params.border == false then
+        btn.icon:SetPoint("CENTER", 0, 0)
+        btn.icon:SetSize(params.sw * 0.65, params.sh * 0.65)
+    elseif modern then
+        btn.icon:SetPoint("CENTER", 0, 0)
+        btn.icon:SetSize(18 * sx, 18 * sy)
+    else
+        btn.icon:SetPoint("TOPLEFT", 7 * sx, -6 * sy)
+        btn.icon:SetSize(17 * sx, 17 * sy)
     end
 
     btn:SetSize(params.sw, params.sh)
@@ -336,22 +504,21 @@ function D4:CreateMinimapButton(params)
     end
 
     btn.overlay = btn:CreateTexture(nil, "OVERLAY")
-    if D4:GetWoWBuild() == "RETAIL" then
-        btn.overlay:SetSize(params.sw * 0.95, params.sh * 0.95)
-        btn.overlay:SetTexture(136430) --"Interface\\Minimap\\MiniMap-TrackingBorder"
-        btn.overlay:SetPoint("CENTER", btn, "CENTER", -0.6, -0.2)
-        btn.overlay:SetTexCoord(0, 0.6, 0, 0.6)
-        btn.icon:SetSize(params.sw * 0.65, params.sh * 0.65)
+    btn.border = btn.overlay
+    btn.overlay:SetTexture(136430)
+    btn.overlay:SetPoint("TOPLEFT", 0, 0)
+    if modern then
+        btn.overlay:SetSize(50 * sx, 50 * sy)
     else
-        btn.overlay:SetSize(params.sw * 0.95, params.sh * 0.95)
-        btn.overlay:SetTexture(136430) --"Interface\\Minimap\\MiniMap-TrackingBorder"
-        btn.overlay:SetPoint("CENTER", btn, "CENTER", 0, 0)
-        btn.overlay:SetTexCoord(0, 0.6, 0, 0.6)
-        btn.icon:SetSize(params.sw * 0.65, params.sh * 0.65)
+        btn.overlay:SetSize(53 * sx, 53 * sy)
     end
 
-    if params.border == false then btn.overlay:Hide() end
-    btn:SetScript("OnClick", function(sel, btnName)
+    if params.border == false then
+        btn.overlay:Hide()
+        btn.background:Hide()
+    end
+
+    local function handleClick(sel, btnName)
         if d4_isMouseDown[sel] then return end
         if btnName == "MiddleButton" and IsShiftKeyDown() and sel.D4Think then
             ToggleAutoHide(sel)
@@ -366,10 +533,11 @@ function D4:CreateMinimapButton(params)
         elseif btnName == "MiddleButton" and params.funcM then
             params:funcM()
         end
-    end)
+    end
 
+    btn:SetScript("OnClick", handleClick)
     btn.tooltip = CreateFrame("GameTooltip", params.name .. "_tooltip", UIParent, "GameTooltipTemplate")
-    btn:SetScript("OnEnter", function(sel)
+    local function handleEnter(sel)
         btn.tooltip:SetOwner(sel, "ANCHOR_RIGHT")
         if params.vTT then
             for i, v in pairs(params.vTT) do
@@ -380,9 +548,23 @@ function D4:CreateMinimapButton(params)
         if params.vTTUpdate then params:vTTUpdate(btn.tooltip) end
         if btn.D4Think and IsOnMinimap(btn) then btn.tooltip:AddDoubleLine(D4:Trans("LID_SHIFTMIDDLECLICK"), D4:Trans("LID_MMBTNAUTOHIDE")) end
         btn.tooltip:Show()
-    end)
+    end
 
-    btn:SetScript("OnLeave", function(sel) btn.tooltip:Hide() end)
+    local function handleLeave(sel)
+        btn.tooltip:Hide()
+    end
+
+    btn:SetScript("OnEnter", handleEnter)
+    btn:SetScript("OnLeave", handleLeave)
+    btn.dataObject = {
+        type = "launcher",
+        label = params.name,
+        icon = iconTex,
+        iconCoords = atlasCoords,
+        OnClick = handleClick,
+        OnEnter = handleEnter,
+        OnLeave = handleLeave,
+    }
     if AddonCompartmentFrame and (params.addoncomp == nil or params.addoncomp == true) then
         btn.d4CompartmentEntry = {
             text = params.name,
@@ -439,6 +621,7 @@ function D4:CreateMinimapButton(params)
         local insideMinimap = false
         local oldState = false
         local function BtnThink(force)
+            if btn.showOnMouseover then return end
             local onMinimap = IsOnMinimap(btn)
             local leatrix = LeaPlusDB
             local hideWithLeatrix = leatrix and leatrix["MinimapModder"] == "On"
@@ -493,7 +676,7 @@ function D4:CreateMinimapButton(params)
         if D4.RegisterSharedSettings then
             D4:RegisterSharedSettings({
                 ["keys"] = {ALWAYSSHOWKEY},
-                ["getDB"] = function() return btn.db end,
+                ["getDB"] = function() return btn.d4db or btn.db end,
                 ["get"] = function(key) return btn.db[key] end,
                 ["set"] = function(key, value) btn.db[key] = value end,
                 ["onChange"] = function() BtnThink(true) end,
@@ -531,8 +714,13 @@ function D4:ShowMMBtn(name)
 
     local btn = D4:GetMMBtn("MinimapButton_D4Lib_LibDBIcon_" .. name)
     if btn then
-        btn:Show()
-        LayoutButtonBag()
+        if btn.db then btn.db.hide = false end
+        if btn.d4RegisteredDBIcon and GetButtonBag() ~= nil and not GetButtonBag():IsShown() and not IsExcludedByLeatrix(btn) then
+            btn:Hide()
+        else
+            btn:Show()
+            if not btn.d4RegisteredDBIcon then LayoutButtonBag() end
+        end
     else
         D4:MSG("[ShowMMBtn] Missing Button", name)
     end
@@ -546,8 +734,9 @@ function D4:HideMMBtn(name)
 
     local btn = D4:GetMMBtn("MinimapButton_D4Lib_LibDBIcon_" .. name)
     if btn then
+        if btn.db then btn.db.hide = true end
         btn:Hide()
-        LayoutButtonBag()
+        if not btn.d4RegisteredDBIcon then LayoutButtonBag() end
     else
         D4:MSG("[HideMMBtn] Missing Button", name)
     end
