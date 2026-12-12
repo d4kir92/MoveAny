@@ -523,6 +523,7 @@ function D4:CreateUIWindow(tab)
     if escClose == nil then escClose = tab.onClose == nil end
     if escClose and not D4:IsGamepadUI() and UISpecialFrames and not tContains(UISpecialFrames, name) then tinsert(UISpecialFrames, name) end
     win:Hide()
+    if D4.MaybeRegisterBlizzOptions then D4:MaybeRegisterBlizzOptions(win, tab) end
 
     return win
 end

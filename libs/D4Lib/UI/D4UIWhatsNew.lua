@@ -159,6 +159,7 @@ function D4:CreateUIWhatsNew(tab)
             win = D4:CreateUIWindow({
                 name = tab.name,
                 title = tab.title,
+                blizzOptions = false,
                 width = db.width or 520,
                 height = db.height or 500,
                 minWidth = 460,

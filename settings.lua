@@ -724,6 +724,18 @@ function MoveAny:InitMALock()
 		["onClose"] = CloseMALock,
 	})
 
+	if MoveAny.RegisterBlizzOptions then
+		MoveAny:RegisterBlizzOptions(
+			function()
+				if not MoveAny:IsEnabled("MALOCK", false) then
+					MoveAny:ToggleMALock()
+				elseif MALock then
+					MALock:Raise()
+				end
+			end
+		)
+	end
+
 	MoveAny.LoadMark("MALock 1 window")
 	MALock:SetFrameStrata("FULLSCREEN")
 	MALock:SetFrameLevel(999)
