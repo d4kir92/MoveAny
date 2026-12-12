@@ -1,5 +1,6 @@
 local AddonName, D4 = ...
 local pre = AddonName .. "D4PREFIX"
+if #pre > 16 then pre = "D4VERSION" end
 D4.VersionTab = D4.VersionTab or {}
 if C_ChatInfo then C_ChatInfo.RegisterAddonMessagePrefix(pre) end
 function D4:SetVersion(icon, ver)
@@ -75,12 +76,19 @@ function D4:IsHigherVersion(ov1, ov2, ov3, cv1, cv2, cv3)
     return false
 end
 
+local function IsPlainVersion(ver)
+    if type(ver) ~= "string" or #ver > 16 then return false end
+    return string.match(ver, "^%d+%.%d+$") ~= nil or string.match(ver, "^%d+%.%d+%.%d+$") ~= nil
+end
+
 function D4:CheckVersion(name, ver)
     if name == nil then
         D4:MSG("|cffff0000[CheckVersion] MISSING NAME AT CheckVersion")
         return false
     end
 
+    if D4.AnySecret and D4:AnySecret(ver) then return false end
+    if not IsPlainVersion(ver) then return false end
     local ov1, ov2, ov3 = string.split(".", ver)
     local cv1, cv2, cv3 = string.split(".", D4:GetVersion(name) or "0.0.0")
     local higher = D4:IsHigherVersion(ov1, ov2, ov3, cv1, cv2, cv3)
@@ -89,6 +97,13 @@ function D4:CheckVersion(name, ver)
         D4:MSG(string.format("New Version available (v%s -> v%s)", D4:GetVersion(name), ver))
     end
 end
+
+local VERSION_CHANNELS = {
+    PARTY = true,
+    RAID = true,
+    INSTANCE_CHAT = true,
+    GUILD = true
+}
 
 local f = CreateFrame("FRAME")
 D4:RegisterEvent(f, "PLAYER_ENTERING_WORLD")
@@ -100,10 +115,11 @@ D4:OnEvent(f, function(sel, event, ...)
     elseif event == "PLAYER_REGEN_DISABLED" then
         D4:UnregisterEvent(f, "CHAT_MSG_ADDON")
     elseif event == "CHAT_MSG_ADDON" then
-        local pref, msg = ...
-        if pref == pre and msg then
-            local a, name, v, ver = string.split(";", msg)
-            if a and name and v and ver and a == "A" and v == "V" and AddonName == name and not D4:FoundHigher(name) then D4:CheckVersion(name, ver) end
+        local pref, msg, channel = ...
+        if D4.AnySecret and D4:AnySecret(pref, msg, channel) then return end
+        if pref == pre and type(msg) == "string" and VERSION_CHANNELS[channel] then
+            local a, name, v, ver, extra = string.split(";", msg)
+            if a == "A" and v == "V" and extra == nil and AddonName == name and ver and not D4:FoundHigher(name) then D4:CheckVersion(name, ver) end
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
         D4:UnregisterEvent(f, event)

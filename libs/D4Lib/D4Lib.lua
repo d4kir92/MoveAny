@@ -1694,6 +1694,21 @@ end
 
 local MBTNS = nil
 function D4:GetMicroMenuButtons()
+    local function GetDynamicMicroButtons()
+        if not (MicroMenu and MicroMenu.GenerateButtonInfos) then return nil end
+        local infos = MicroMenu:GenerateButtonInfos()
+        if not infos or #infos == 0 then return nil end
+        local dynamic = {}
+        for _, info in ipairs(infos) do
+            local disabled = (info.gameRule and C_GameRules and C_GameRules.IsGameRuleActive(info.gameRule)) or (info.callback and info.callback())
+            local btnName = info.button and info.button.GetName and info.button:GetName()
+            if btnName and not disabled then tinsert(dynamic, btnName) end
+        end
+
+        if #dynamic > 0 then return dynamic end
+        return nil
+    end
+
     if MBTNS == nil then
         MBTNS = {}
         if MICRO_BUTTONS == nil then
@@ -1704,14 +1719,8 @@ function D4:GetMicroMenuButtons()
             end
         end
 
-        if D4:IsForever() and MicroMenu and MicroMenu.GenerateButtonInfos then
-            MBTNS = {}
-            for _, info in ipairs(MicroMenu:GenerateButtonInfos() or {}) do
-                local disabled = (info.gameRule and C_GameRules and C_GameRules.IsGameRuleActive(info.gameRule)) or (info.callback and info.callback())
-                if info.button and not disabled then tinsert(MBTNS, info.button:GetName()) end
-            end
-        elseif D4:GetWoWBuild() == "RETAIL" then
-            MBTNS = {"CharacterMicroButton", "ProfessionMicroButton", "PlayerSpellsMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "HousingMicroButton", "GuildMicroButton", "LFDMicroButton", "CollectionsMicroButton", "EJMicroButton", "StoreMicroButton", "HelpMicroButton", "MainMenuMicroButton"}
+        if D4:GetWoWBuild() == "RETAIL" then
+            MBTNS = GetDynamicMicroButtons() or {"CharacterMicroButton", "ProfessionMicroButton", "PlayerSpellsMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "HousingMicroButton", "GuildMicroButton", "LFDMicroButton", "CollectionsMicroButton", "EJMicroButton", "StoreMicroButton", "HelpMicroButton", "MainMenuMicroButton"}
         elseif D4:GetWoWBuild() == "CATA" then
             MBTNS = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "GuildMicroButton", "LFDMicroButton", "CollectionsMicroButton", "PVPMicroButton", "LFGMicroButton", "EJMicroButton", "StoreMicroButton", "MainMenuMicroButton", "HelpMicroButton"}
         elseif D4:GetWoWBuild() == "MISTS" then
