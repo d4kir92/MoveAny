@@ -395,9 +395,9 @@ end
 local function AddCategory(key, layer, hud)
 	if layer == nil then layer = 1 end
 	local label = MoveAny:Trans("LID_" .. key)
-	if hud then label = label .. " (" .. MoveAny:Trans("LID_MOVEANYINFO") .. ")" end
 	cas[key] = MALock:AddCategory({
 		["label"] = label,
+		["desc"] = hud and "LID_MOVEANYINFO" or nil,
 		["level"] = layer,
 		["key"] = key,
 		["search"] = key,
@@ -663,8 +663,8 @@ function MoveAny:RefreshLanguage()
 	if MALock then
 		for key, header in pairs(cas) do
 			local label = MoveAny:Trans("LID_" .. key)
-			if header.maHud then label = label .. " (" .. MoveAny:Trans("LID_MOVEANYINFO") .. ")" end
 			header.Label:SetText(label)
+			if header.Desc and header.maHud then header.Desc:SetText(MoveAny:Trans("LID_MOVEANYINFO")) end
 			MoveAny.UI:SetLabel(header.element, label)
 		end
 
@@ -685,7 +685,11 @@ function MoveAny:RefreshLanguage()
 		if MALock.Search and MALock.Search.Hint then MALock.Search.Hint:SetText(MoveAny:Trans("LID_SEARCH")) end
 		if MALock.FinderHint then MALock.FinderHint:SetText(MoveAny:Trans("LID_PRESSESCTOLEAVE")) end
 		if MALock.Language then MALock.Language:UpdateLanguage() end
-		if MALock.Search then MALock:Filter(MALock.Search:GetText()) end
+		if MALock.Search then
+			MALock:Filter(MALock.Search:GetText())
+		elseif MALock.RefreshNav then
+			MALock:RefreshNav()
+		end
 	end
 
 	for _, win in pairs({MAProfiles, MAAddProfile, MARenameProfile, MAImportProfile, MAExportProfile}) do
@@ -711,13 +715,14 @@ function MoveAny:InitMALock()
 		["name"] = "MALock",
 		["parent"] = MoveAny:GetMainPanel(),
 		["pTab"] = {"CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0},
-		["width"] = sw,
+		["width"] = sw + 150,
 		["height"] = sh,
 		["minWidth"] = sw,
 		["minHeight"] = 200,
-		["maxWidth"] = sw + 200,
+		["maxWidth"] = sw + 350,
 		["maxHeight"] = GetScreenHeight(),
 		["title"] = format("|T%s:16:16:0:0|t Move|rAny|r v%s", MoveAny:GetAddonIcon(), MoveAny:GetVersion()),
+		["navigation"] = true,
 		["onMove"] = function(p1, p3, p4, p5) MoveAny:SetElePoint("MALock", p1, nil, p3, MoveAny:Snap(p4), MoveAny:Snap(p5)) end,
 		["getCollapsed"] = function(key) return MoveAny:GetCollapsed(key) end,
 		["setCollapsed"] = function(key, collapsed) MoveAny:SetCollapsed(key, collapsed) end,
@@ -1104,7 +1109,11 @@ function MoveAny:InitMALock()
 		MoveAny:FinderThink()
 	end)
 
-	MALock.Pipette:SetPoint("LEFT", MALock.header, "LEFT", 2, 1)
+	if MALock.navToggle then
+		MALock.Pipette:SetPoint("LEFT", MALock.navToggle, "RIGHT", 4, 0)
+	else
+		MALock.Pipette:SetPoint("LEFT", MALock.header, "LEFT", 2, 1)
+	end
 	MALock.ToolbarSeparator = MALock.header:CreateTexture(nil, "ARTWORK")
 	MALock.ToolbarSeparator:SetColorTexture(1, 0.82, 0, 0.35)
 	MALock.ToolbarSeparator:SetSize(1, 20)
