@@ -2101,6 +2101,74 @@ function MoveAny:IsEnabledBartender4(element)
 	end
 end
 
+function MoveAny:UpdateCompactRaidFrameManagerPoint(sel)
+	local holder = _G["MACompactRaidFrameManager"]
+	if not sel or not holder or ma_crfmsetpoint[sel] then return end
+	ma_crfmsetpoint[sel] = true
+	if not (InCombatLockdown() and sel.IsProtected and sel:IsProtected()) then
+		sel:SetMovable(true)
+		if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
+	end
+
+	if sel.collapsed == false then
+		MoveAny:SetPoint(sel, "LEFT", holder, "LEFT", 0, 0)
+	else
+		MoveAny:SetPoint(sel, "RIGHT", holder, "RIGHT", 0, 0)
+	end
+
+	ma_crfmsetpoint[sel] = false
+end
+
+function MoveAny:InitCompactRaidFrameManager()
+	if not CompactRaidFrameManager or not MoveAny:IsEnabled("COMPACTRAIDFRAMEMANAGER", false) then return end
+	local MACompactRaidFrameManager = _G["MACompactRaidFrameManager"] or CreateFrame("Frame", "MACompactRaidFrameManager", MoveAny:GetMainPanel())
+	MACompactRaidFrameManager:Show()
+	local tabWidth = CompactRaidFrameManager.toggleButtonForward and 22 or 20
+	local _, rsh = CompactRaidFrameManager:GetSize()
+	if not rsh or rsh < 10 then rsh = 135 end
+	MACompactRaidFrameManager:SetSize(tabWidth, rsh)
+	MACompactRaidFrameManager:SetPoint("TOPLEFT", MoveAny:GetMainPanel(), "TOPLEFT", 0, -250)
+	hooksecurefunc(CompactRaidFrameManager, "SetPoint", function(sel)
+		MoveAny:UpdateCompactRaidFrameManagerPoint(sel)
+	end)
+
+	if CompactRaidFrameManager_Expand then
+		hooksecurefunc("CompactRaidFrameManager_Expand", function()
+			MoveAny:UpdateCompactRaidFrameManagerPoint(CompactRaidFrameManager)
+		end)
+	end
+
+	if CompactRaidFrameManager_Collapse then
+		hooksecurefunc("CompactRaidFrameManager_Collapse", function()
+			MoveAny:UpdateCompactRaidFrameManagerPoint(CompactRaidFrameManager)
+		end)
+	end
+
+	MoveAny:UpdateCompactRaidFrameManagerPoint(CompactRaidFrameManager)
+	hooksecurefunc(MACompactRaidFrameManager, "SetParent", function(sel, parent)
+		if parent ~= MoveAny:GetHidden() then return end
+		CompactRaidFrameManager:SetAlpha(0)
+		MoveAny:ForeachChildren(CompactRaidFrameManager, function(child)
+			if MoveAny:GetWoWBuild() ~= "RETAIL" then child:SetParent(MoveAny:GetHidden()) end
+			if child ~= CompactRaidFrameManagerBg and child ~= CompactRaidFrameManagerBorderRight and child ~= CompactRaidFrameManagerToggleButton and child ~= CompactRaidFrameManagerToggleButtonForward and child ~= CompactRaidFrameManagerToggleButtonBack then child:SetIgnoreParentAlpha(true) end
+		end, "MACompactRaidFrameManager")
+	end)
+
+	hooksecurefunc(CompactRaidFrameManager, "SetParent", function(sel) sel:SetFrameStrata("LOW") end)
+	MoveAny:RegisterWidget({
+		["name"] = "MACompactRaidFrameManager",
+		["lstr"] = "LID_COMPACTRAIDFRAMEMANAGER",
+		["onRelease"] = function()
+			if InCombatLockdown() and CompactRaidFrameManager.IsProtected and CompactRaidFrameManager:IsProtected() then return end
+			if CompactRaidFrameManager.collapsed == false and CompactRaidFrameManager_Expand then
+				CompactRaidFrameManager_Expand(CompactRaidFrameManager)
+			elseif CompactRaidFrameManager_Collapse then
+				CompactRaidFrameManager_Collapse(CompactRaidFrameManager)
+			end
+		end
+	})
+end
+
 local GLFs = {
 	frames = {},
 }
@@ -4796,54 +4864,7 @@ function MoveAny:LoadAddon()
 		end)
 
 		MoveAny:AddElementLoader(function()
-			if CompactRaidFrameManager and MoveAny:IsEnabled("COMPACTRAIDFRAMEMANAGER", false) then
-				local MACompactRaidFrameManager = CreateFrame("Frame", "MACompactRaidFrameManager", MoveAny:GetMainPanel())
-				if CompactRaidFrameManager then
-					local _, rsh = CompactRaidFrameManager:GetSize()
-					MACompactRaidFrameManager:SetSize(20, rsh)
-				end
-
-				local _, h = MACompactRaidFrameManager:GetSize()
-				if h < 10 then MACompactRaidFrameManager:SetSize(20, 135) end
-				MACompactRaidFrameManager:SetPoint("TOPLEFT", MoveAny:GetMainPanel(), "TOPLEFT", 0, -250)
-				hooksecurefunc(CompactRaidFrameManager, "SetPoint", function(sel, ...)
-					if ma_crfmsetpoint[sel] then return end
-					ma_crfmsetpoint[sel] = true
-					sel:SetMovable(true)
-					if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
-					if not InCombatLockdown() then MoveAny:SetPoint(sel, "RIGHT", MACompactRaidFrameManager, "RIGHT", 0, 0) end
-					ma_crfmsetpoint[sel] = false
-				end)
-
-				CompactRaidFrameManager:SetPoint("RIGHT", MACompactRaidFrameManager, "RIGHT", 0, 0)
-				hooksecurefunc(MACompactRaidFrameManager, "SetParent", function(sel, parent)
-					if parent == MoveAny:GetHidden() then
-						CompactRaidFrameManager:SetAlpha(0)
-						MoveAny:ForeachChildren(CompactRaidFrameManager, function(child)
-							if MoveAny:GetWoWBuild() ~= "RETAIL" then child:SetParent(MoveAny:GetHidden()) end
-							if child ~= CompactRaidFrameManagerBg and child ~= CompactRaidFrameManagerBorderRight and child ~= CompactRaidFrameManagerToggleButton then child:SetIgnoreParentAlpha(true) end
-						end, "MACompactRaidFrameManager")
-					end
-				end)
-
-				hooksecurefunc(CompactRaidFrameManager, "SetParent", function(sel, parent) sel:SetFrameStrata("LOW") end)
-				if CompactRaidFrameManagerToggleButton then
-					CompactRaidFrameManagerToggleButton:HookScript("OnClick", function(sel, ...)
-						if not InCombatLockdown() then
-							if CompactRaidFrameManager.collapsed then
-								MACompactRaidFrameManager:SetSize(20, 135)
-							else
-								MACompactRaidFrameManager:SetSize(200, 135)
-							end
-						end
-					end)
-				end
-
-				MoveAny:RegisterWidget({
-					["name"] = "MACompactRaidFrameManager",
-					["lstr"] = "LID_COMPACTRAIDFRAMEMANAGER"
-				})
-			end
+			MoveAny:InitCompactRaidFrameManager()
 		end)
 
 		MoveAny:AddElementLoader(function()
