@@ -1,6 +1,7 @@
 local _, D4 = ...
 local GUILDINVITE_OWNERS = "D4GuildInviteOwners"
 local GUILDINVITE_INSTANCES = "D4GuildInviteInstances"
+local GUILDINVITE_POPUP = "D4GuildInviteCopyPopup"
 local GUILDINVITE_EVENTS = {"CHAT_MSG_WHISPER", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_CHANNEL", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER"}
 function D4:GetGuildInviteOwner()
     local owners = _G[GUILDINVITE_OWNERS]
@@ -19,8 +20,122 @@ function D4:GetGuildInviteInstance()
     return instances and instances[D4:GetGuildInviteOwner()]
 end
 
-function D4:InviteToGuild(name)
-    if type(name) ~= "string" or name == "" then return end
+function D4:IsGuildInviteProtected()
+    return (D4.GetWoWBuild ~= nil and D4:GetWoWBuild() == "RETAIL") or (D4.IsForever ~= nil and D4:IsForever() == true)
+end
+
+local function EnsureGuildInviteCopyPopup()
+    local existing = _G[GUILDINVITE_POPUP]
+    if existing ~= nil then return existing end
+    local template = BackdropTemplateMixin and "BackdropTemplate" or nil
+    local frame = CreateFrame("Frame", nil, UIParent, template)
+    frame:SetSize(380, 132)
+    frame:SetPoint("TOP", UIParent, "TOP", 0, -180)
+    frame:SetFrameStrata("DIALOG")
+    frame:SetClampedToScreen(true)
+    frame:EnableMouse(true)
+    frame:SetMovable(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    if frame.SetBackdrop then
+        frame:SetBackdrop({
+            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+            edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+            tile = true,
+            tileSize = 32,
+            edgeSize = 24,
+            insets = {
+                left = 6,
+                right = 6,
+                top = 6,
+                bottom = 6
+            }
+        })
+    end
+
+    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOP", frame, "TOP", 0, -14)
+    frame.title = title
+
+    local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("TOP", frame, "TOP", 0, -36)
+    hint:SetWidth(344)
+    hint:SetJustifyH("CENTER")
+    if hint.SetWordWrap then hint:SetWordWrap(true) end
+    frame.hint = hint
+
+    local editBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+    editBox:SetSize(336, 24)
+    editBox:SetAutoFocus(false)
+    editBox:SetPoint("TOP", hint, "BOTTOM", 0, -10)
+    editBox:SetScript("OnEscapePressed", function() frame:Hide() end)
+    editBox:SetScript("OnEnterPressed", function() frame:Hide() end)
+    editBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    editBox:SetScript("OnTextChanged", function(self, userInput)
+        if userInput and frame.command and self:GetText() ~= frame.command then
+            self:SetText(frame.command)
+            self:HighlightText()
+        end
+    end)
+    editBox:SetScript("OnKeyDown", function(_, key)
+        if key == "C" and ((IsControlKeyDown and IsControlKeyDown()) or (IsMetaKeyDown and IsMetaKeyDown())) and C_Timer and C_Timer.After then
+            C_Timer.After(0, function()
+                if frame:IsShown() then frame:Hide() end
+            end)
+        end
+    end)
+    frame.editBox = editBox
+
+    local closeBtn = D4.CreateButton and D4:CreateButton(nil, frame) or CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    closeBtn:SetSize(100, 24)
+    closeBtn:SetPoint("BOTTOM", frame, "BOTTOM", 0, 14)
+    closeBtn:SetText(CLOSE or "Close")
+    closeBtn:SetScript("OnClick", function() frame:Hide() end)
+    frame.closeBtn = closeBtn
+
+    frame:SetScript("OnHide", function()
+        if frame.editBox then frame.editBox:ClearFocus() end
+    end)
+
+    frame:Hide()
+    _G[GUILDINVITE_POPUP] = frame
+
+    return frame
+end
+
+function D4:ShowGuildInviteCopyPopup(name, promptText)
+    if type(name) ~= "string" or not D4:CanAccessValue(name) or name == "" then return false end
+    local frame = EnsureGuildInviteCopyPopup()
+    local command = "/ginvite " .. name
+    frame.command = command
+    frame.title:SetText(D4:Trans("LID_GUILDINVITETITLE"))
+    local hint = D4:Trans("LID_GUILDINVITECOPYHINT")
+    if type(promptText) == "string" and promptText ~= "" then
+        frame.hint:SetText(promptText .. "\n" .. hint)
+    else
+        frame.hint:SetText(hint)
+    end
+
+    local hintHeight = frame.hint.GetStringHeight and frame.hint:GetStringHeight() or 24
+    if hintHeight < 20 then hintHeight = 20 end
+    frame:SetHeight(math.max(126, math.floor(hintHeight + 102)))
+    frame.editBox:SetText(command)
+    frame:Show()
+    if frame.Raise then frame:Raise() end
+    frame.editBox:SetFocus()
+    frame.editBox:HighlightText()
+
+    return true
+end
+
+function D4:InviteToGuild(name, promptText)
+    if type(name) ~= "string" or not D4:CanAccessValue(name) or name == "" then return end
+    if D4:IsGuildInviteProtected() then
+        D4:ShowGuildInviteCopyPopup(name, promptText)
+        return
+    end
+
     if C_GuildInfo and C_GuildInfo.Invite then
         C_GuildInfo.Invite(name)
     elseif GuildInvite then
@@ -128,6 +243,11 @@ function D4:CreateGuildInvite(options)
     end
 
     function Invite:ShowPopup(name)
+        if D4:IsGuildInviteProtected() then
+            D4:ShowGuildInviteCopyPopup(name, string.format(self:Trans("LID_GUILDINVITEPOPUP"), name))
+            return
+        end
+
         StaticPopupDialogs.D4_GUILDINVITE = StaticPopupDialogs.D4_GUILDINVITE or {
             button1 = INVITE or "Invite",
             button2 = DECLINE or "Decline",

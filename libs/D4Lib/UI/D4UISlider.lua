@@ -7,7 +7,10 @@ local BOXGAP = 12
 local EPSILON = 1e-9
 
 local function FormatText(text, value)
-    if string.find(text, "%%") then return string.format(text, value) end
+    if string.find(string.gsub(text, "%%%%", ""), "%%[1-9]?%$?[%-+0#]*%d*%.?%d*[diueEfgGs]") then
+        local ok, formatted = pcall(string.format, text, value)
+        if ok then return formatted end
+    end
 
     return text .. ": " .. value
 end

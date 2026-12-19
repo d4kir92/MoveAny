@@ -2101,19 +2101,38 @@ function MoveAny:IsEnabledBartender4(element)
 	end
 end
 
-local GLFs = {}
+local GLFs = {
+	frames = {},
+}
+
 function MoveAny:InitGLF(glf, x)
 	if not glf then return end
-	if GLFs[glf] then return end
+	if glf == GroupLootContainer then return end
 	if glf == BonusRollFrame then return end
 	if glf.CurrentCountFrame ~= nil then return end
-	hooksecurefunc(GroupLootContainer, "SetScale", function(sel, scale)
-		if InCombatLockdown() and sel:IsProtected() then return false end
-		if scale and type(scale) == "number" then glf:SetScale(scale) end
-	end)
+	local loader = MoveAny.currentElementLoader
+	local gen = loader and loader.gen or 0
+	if GLFs.hookGen ~= gen then
+		GLFs.hookGen = gen
+		wipe(GLFs.frames)
+		hooksecurefunc(GroupLootContainer, "SetScale", function(sel, scale)
+			if InCombatLockdown() and sel:IsProtected() then return end
+			if type(scale) ~= "number" then return end
+			for frame in pairs(GLFs.frames) do
+				if not (InCombatLockdown() and frame.IsProtected and frame:IsProtected()) then frame:SetScale(scale) end
+			end
+		end)
 
-	glf:SetScale(GroupLootContainer:GetScale())
-	hooksecurefunc(GroupLootContainer, "SetAlpha", function(sel, alpha) glf:SetAlpha(alpha) end)
+		hooksecurefunc(GroupLootContainer, "SetAlpha", function(sel, alpha)
+			for frame in pairs(GLFs.frames) do
+				frame:SetAlpha(alpha)
+			end
+		end)
+	end
+
+	if GLFs.frames[glf] then return end
+	GLFs.frames[glf] = true
+	if not (InCombatLockdown() and glf.IsProtected and glf:IsProtected()) then glf:SetScale(GroupLootContainer:GetScale()) end
 	glf:SetAlpha(GroupLootContainer:GetAlpha())
 end
 
@@ -6054,18 +6073,31 @@ function MoveAny:LoadAddon()
 			})
 
 			if AlertFrame and AlertFrame.AddAlertFrame then
-				hooksecurefunc(AlertFrame, "AddAlertFrame", function(se, frame)
-					if ma_setup[frame] == nil then
-						ma_setup[frame] = true
-						hooksecurefunc(AlertFrame, "SetScale", function(sel, scale)
-							if InCombatLockdown() and sel:IsProtected() then return false end
-							if scale and type(scale) == "number" then frame:SetScale(scale) end
-						end)
+				local alertFrames = {}
+				local function SetAlertScale(frame, scale)
+					if InCombatLockdown() and frame.IsProtected and frame:IsProtected() then return end
+					frame:SetScale(scale)
+				end
 
-						frame:SetScale(AlertFrame:GetScale())
-						hooksecurefunc(AlertFrame, "SetAlpha", function(sel, alpha) frame:SetAlpha(alpha) end)
-						frame:SetAlpha(AlertFrame:GetAlpha())
+				hooksecurefunc(AlertFrame, "SetScale", function(sel, scale)
+					if InCombatLockdown() and sel:IsProtected() then return end
+					if type(scale) ~= "number" then return end
+					for frame in pairs(alertFrames) do
+						SetAlertScale(frame, scale)
 					end
+				end)
+
+				hooksecurefunc(AlertFrame, "SetAlpha", function(sel, alpha)
+					for frame in pairs(alertFrames) do
+						frame:SetAlpha(alpha)
+					end
+				end)
+
+				hooksecurefunc(AlertFrame, "AddAlertFrame", function(se, frame)
+					if not frame or frame == AlertFrame or alertFrames[frame] then return end
+					alertFrames[frame] = true
+					SetAlertScale(frame, AlertFrame:GetScale())
+					frame:SetAlpha(AlertFrame:GetAlpha())
 				end)
 			end
 

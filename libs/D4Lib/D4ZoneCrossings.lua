@@ -127,7 +127,8 @@ zoneCrossings[1432] = {
 zoneCrossings[1433] = {
 	{0.086, 0.882, 1431, forever = {0.046, 0.852}},
 	{0.034, 0.732, 1429, forever = {0.034, 0.712}},
-	{0.474, 0.144, 1428, forever = {0.423, 0.144}},
+	{0.474, 0.144, 1428, forever = {0.416, 0.099}},
+	{0.44, 0.11, 2548, foreverOnly = true},
 }
 
 zoneCrossings[1434] = {
@@ -137,6 +138,7 @@ zoneCrossings[1434] = {
 zoneCrossings[1435] = {
 	{0.038, 0.612, 1430},
 	{0.335, 0.749, 1419},
+	{0.675, 0.085, 2548, up = true, foreverOnly = true},
 }
 
 zoneCrossings[1436] = {
@@ -335,6 +337,12 @@ zoneCrossings[1955] = {
 	{0.684, 0.652, 1952},
 	{0.712, 0.22, 1952},
 	{0.764, 0.433, 1952},
+}
+
+zoneCrossings[2548] = {
+	{0.16, 0.69, 1433, foreverOnly = true},
+	{0.253, 0.71, 1435, foreverOnly = true},
+	{0.32, 0.3, 1418, up = true, foreverOnly = true},
 }
 
 local resolvedCrossings = {}
