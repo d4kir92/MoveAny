@@ -14,8 +14,36 @@ if reg.uiInitialized then return end
 reg.uiInitialized = true
 
 local CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local CHECK_TEX = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local USER_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 local DEV_ICON = 132115
+
+local PAL = {
+    bg = { 0.07, 0.08, 0.11, 1.0 },
+    header = { 0.10, 0.11, 0.15, 1.0 },
+    footer = { 0.09, 0.10, 0.14, 1.0 },
+    inset = { 0.05, 0.06, 0.08, 1.0 },
+    border = { 0.22, 0.25, 0.31, 0.95 },
+    divider = { 0.18, 0.21, 0.27, 0.9 },
+    rowOdd = { 0.08, 0.09, 0.12, 0.85 },
+    rowEven = { 0.06, 0.07, 0.10, 0.85 },
+    rowHover = { 0.13, 0.16, 0.22, 0.96 },
+    btnBg = { 0.14, 0.16, 0.22, 0.96 },
+    btnHover = { 0.20, 0.24, 0.32, 1.0 },
+    btnBorder = { 0.28, 0.32, 0.40, 0.95 },
+    primaryBg = { 0.10, 0.36, 0.66, 0.98 },
+    primaryHover = { 0.14, 0.45, 0.80, 1.0 },
+    primaryBorder = { 0.28, 0.62, 0.96, 0.95 },
+    dangerBg = { 0.34, 0.12, 0.14, 0.95 },
+    dangerHover = { 0.50, 0.16, 0.18, 1.0 },
+    dangerBorder = { 0.68, 0.24, 0.26, 0.95 },
+    tabBg = { 0.11, 0.13, 0.17, 0.92 },
+    tabHover = { 0.16, 0.19, 0.25, 1.0 },
+    tabActive = { 0.17, 0.20, 0.27, 1.0 },
+    accentUser = { 0.90, 0.26, 0.28, 1.0 },
+    accentDev = { 0.22, 0.68, 0.98, 1.0 },
+    accentWarn = { 0.95, 0.65, 0.20, 1.0 },
+}
 
 local ui = {
     userBtn = nil,
@@ -26,6 +54,12 @@ local ui = {
     copyWin = nil,
     userTab = nil,
     devTab = nil,
+    lastUserMM = nil,
+    lastUserComp = nil,
+    lastUserCount = nil,
+    lastDevMM = nil,
+    lastDevComp = nil,
+    lastDevBadge = nil,
 }
 
 local function T(key, ...)
@@ -35,66 +69,188 @@ local function T(key, ...)
     return key
 end
 
-local function ApplyBackdrop(frame)
-    if frame.SetBackdrop then
-        frame:SetBackdrop({
-            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
-            edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-            tile = true,
-            tileSize = 32,
-            edgeSize = 24,
-            insets = {
-                left = 6,
-                right = 6,
-                top = 6,
-                bottom = 6,
-            },
-        })
+local function SetColor(tex, c)
+    if tex == nil or c == nil then return end
+    if tex.SetColorTexture then
+        tex:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+    else
+        tex:SetTexture(c[1], c[2], c[3], c[4] or 1)
     end
 end
 
-local function CreateDialogFrame(width, height, strata)
-    local template = BackdropTemplateMixin and "BackdropTemplate" or nil
-    local frame = CreateFrame("Frame", nil, UIParent, template)
-    frame:SetSize(width, height)
-    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
-    frame:SetFrameStrata(strata or "HIGH")
-    frame:SetClampedToScreen(true)
-    frame:EnableMouse(true)
-    frame:SetMovable(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-    ApplyBackdrop(frame)
-    frame:Hide()
-
-    return frame
+local function SetRGBA(tex, r, g, b, a)
+    if tex == nil then return end
+    if tex.SetColorTexture then
+        tex:SetColorTexture(r, g, b, a or 1)
+    else
+        tex:SetTexture(r, g, b, a or 1)
+    end
 end
 
-local function CreateActionButton(parent, width, height, text, onClick)
-    local d4 = reg.d4 or D4
-    local btn = (d4 and d4.CreateButton and d4:CreateButton(nil, parent)) or CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+local function AddBorder(frame, color, thickness)
+    local t = thickness or 1
+    local c = color or PAL.border
+    local edges = {}
+    edges.top = frame:CreateTexture(nil, "BORDER")
+    edges.top:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+    edges.top:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+    edges.top:SetHeight(t)
+
+    edges.bottom = frame:CreateTexture(nil, "BORDER")
+    edges.bottom:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+    edges.bottom:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    edges.bottom:SetHeight(t)
+
+    edges.left = frame:CreateTexture(nil, "BORDER")
+    edges.left:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -t)
+    edges.left:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, t)
+    edges.left:SetWidth(t)
+
+    edges.right = frame:CreateTexture(nil, "BORDER")
+    edges.right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -t)
+    edges.right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, t)
+    edges.right:SetWidth(t)
+
+    function edges:SetBorderColor(col)
+        SetColor(self.top, col)
+        SetColor(self.bottom, col)
+        SetColor(self.left, col)
+        SetColor(self.right, col)
+    end
+
+    edges:SetBorderColor(c)
+    frame.d4Border = edges
+    return edges
+end
+
+local function CreateFlatButton(parent, width, height, text, onClick, style)
+    local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(width, height)
-    btn:SetText(text or "")
+
+    local bgCol = PAL.btnBg
+    local hoverCol = PAL.btnHover
+    local borderCol = PAL.btnBorder
+    if style == "primary" then
+        bgCol = PAL.primaryBg
+        hoverCol = PAL.primaryHover
+        borderCol = PAL.primaryBorder
+    elseif style == "danger" then
+        bgCol = PAL.dangerBg
+        hoverCol = PAL.dangerHover
+        borderCol = PAL.dangerBorder
+    end
+
+    local bg = btn:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(btn)
+    SetColor(bg, bgCol)
+    btn.bg = bg
+
+    local border = AddBorder(btn, borderCol, 1)
+    btn.border = border
+
+    local label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    label:SetText(text or "")
+    label:SetTextColor(0.95, 0.96, 0.98)
+    btn.label = label
+
+    function btn:SetText(val)
+        self.label:SetText(val or "")
+    end
+
+    btn:SetScript("OnEnter", function() SetColor(bg, hoverCol) end)
+    btn:SetScript("OnLeave", function() SetColor(bg, bgCol) end)
+    btn:SetScript("OnMouseDown", function() label:SetPoint("CENTER", btn, "CENTER", 0, -1) end)
+    btn:SetScript("OnMouseUp", function() label:SetPoint("CENTER", btn, "CENTER", 0, 0) end)
     if onClick then btn:SetScript("OnClick", onClick) end
 
     return btn
 end
 
-local function CreateCheckButton(parent, label, onClick)
-    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-    cb:SetSize(22, 22)
-    local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    fs:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+local function CreateCloseButton(parent, onClick)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(24, 24)
+
+    local bg = btn:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(btn)
+    SetRGBA(bg, 0, 0, 0, 0)
+
+    local txt = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    txt:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    txt:SetText("X")
+    txt:SetTextColor(0.70, 0.74, 0.80)
+
+    btn:SetScript("OnEnter", function()
+        SetRGBA(bg, 0.75, 0.18, 0.22, 0.9)
+        txt:SetTextColor(1, 1, 1)
+    end)
+    btn:SetScript("OnLeave", function()
+        SetRGBA(bg, 0, 0, 0, 0)
+        txt:SetTextColor(0.70, 0.74, 0.80)
+    end)
+    btn:SetScript("OnClick", onClick)
+
+    return btn
+end
+
+local function CreateModernToggle(parent, label, accent, onClick)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetHeight(22)
+    btn.checked = true
+    btn.accent = accent or PAL.accentDev
+
+    local box = CreateFrame("Frame", nil, btn)
+    box:SetSize(16, 16)
+    box:SetPoint("LEFT", btn, "LEFT", 0, 0)
+    local boxBg = box:CreateTexture(nil, "BACKGROUND")
+    boxBg:SetAllPoints(box)
+    SetColor(boxBg, PAL.inset)
+    local boxBorder = AddBorder(box, PAL.btnBorder, 1)
+
+    local check = box:CreateTexture(nil, "OVERLAY")
+    check:SetSize(12, 12)
+    check:SetPoint("CENTER", box, "CENTER", 0, 0)
+    check:SetTexture(CHECK_TEX)
+    box.check = check
+
+    local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("LEFT", box, "RIGHT", 7, 0)
     fs:SetText(label or "")
-    cb.label = fs
-    if onClick then
-        cb:SetScript("OnClick", function(self)
-            onClick(self:GetChecked() == true)
-        end)
+    fs:SetTextColor(0.84, 0.87, 0.92)
+    btn.label = fs
+
+    local function UpdateVisual()
+        if btn.checked then
+            SetRGBA(boxBg, btn.accent[1] * 0.35, btn.accent[2] * 0.35, btn.accent[3] * 0.35, 0.95)
+            boxBorder:SetBorderColor(btn.accent)
+            check:Show()
+        else
+            SetColor(boxBg, PAL.inset)
+            boxBorder:SetBorderColor(PAL.btnBorder)
+            check:Hide()
+        end
     end
 
-    return cb
+    function btn:SetChecked(val)
+        self.checked = val == true
+        UpdateVisual()
+    end
+
+    function btn:GetChecked()
+        return self.checked == true
+    end
+
+    btn:SetWidth(math.max(90, (fs:GetStringWidth() or 80) + 28))
+    btn:SetScript("OnEnter", function() fs:SetTextColor(1, 1, 1) end)
+    btn:SetScript("OnLeave", function() fs:SetTextColor(0.84, 0.87, 0.92) end)
+    btn:SetScript("OnClick", function()
+        btn.checked = not btn.checked
+        UpdateVisual()
+        if onClick then onClick(btn.checked) end
+    end)
+
+    UpdateVisual()
+    return btn
 end
 
 local function CreateBadgeCircle(parent, size, r, g, b)
@@ -106,7 +262,7 @@ local function CreateBadgeCircle(parent, size, r, g, b)
     ring:SetPoint("CENTER", badge, "CENTER", 0, 0)
     ring:SetSize(size + 2, size + 2)
     ring:SetTexture(CIRCLE_MASK)
-    ring:SetVertexColor(0, 0, 0, 0.9)
+    ring:SetVertexColor(0.05, 0.06, 0.08, 0.95)
 
     local fill = badge:CreateTexture(nil, "ARTWORK", nil, 2)
     fill:SetAllPoints(badge)
@@ -139,27 +295,194 @@ local function CreateBadgeCircle(parent, size, r, g, b)
     return badge
 end
 
-local function EnsureCopyPopup()
-    if ui.copyWin ~= nil then return ui.copyWin end
-    local frame = CreateDialogFrame(560, 360, "FULLSCREEN_DIALOG")
-    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOP", frame, "TOP", 0, -14)
-    title:SetText(T("LID_D4ERR_COPYTITLE"))
+local function CreateModernWindow(width, height, strata, iconTex, titleText, accent, resizable, minW, minH)
+    local frame = CreateFrame("Frame", nil, UIParent)
+    frame:SetSize(width, height)
+    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
+    frame:SetFrameStrata(strata or "HIGH")
+    if frame.SetToplevel then frame:SetToplevel(true) end
+    frame:SetClampedToScreen(true)
+    frame:EnableMouse(true)
+    frame:SetMovable(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function(sel)
+        sel:Raise()
+        sel:StartMoving()
+    end)
+    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:SetScript("OnShow", function(sel) sel:Raise() end)
+
+    local bg = frame:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(frame)
+    SetColor(bg, PAL.bg)
+    AddBorder(frame, PAL.border, 1)
+
+    local topGlow = frame:CreateTexture(nil, "OVERLAY")
+    topGlow:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
+    topGlow:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
+    topGlow:SetHeight(2)
+    SetColor(topGlow, accent or PAL.accentDev)
+
+    local header = CreateFrame("Frame", nil, frame)
+    header:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -3)
+    header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -3)
+    header:SetHeight(38)
+    local headerBg = header:CreateTexture(nil, "BACKGROUND")
+    headerBg:SetAllPoints(header)
+    SetColor(headerBg, PAL.header)
+    local headerLine = header:CreateTexture(nil, "BORDER")
+    headerLine:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 0)
+    headerLine:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 0)
+    headerLine:SetHeight(1)
+    SetColor(headerLine, PAL.divider)
+    frame.header = header
+
+    if iconTex then
+        local icon = header:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(20, 20)
+        icon:SetPoint("LEFT", header, "LEFT", 12, 0)
+        icon:SetTexture(iconTex)
+        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        frame.icon = icon
+    end
+
+    local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    if frame.icon then
+        title:SetPoint("LEFT", frame.icon, "RIGHT", 9, 0)
+    else
+        title:SetPoint("LEFT", header, "LEFT", 14, 0)
+    end
+
+    title:SetText(titleText or "")
+    title:SetTextColor(0.95, 0.96, 0.98)
     frame.title = title
 
+    local closeBtn = CreateCloseButton(header, function() frame:Hide() end)
+    closeBtn:SetPoint("RIGHT", header, "RIGHT", -8, 0)
+    frame.closeBtn = closeBtn
+
+    if resizable then
+        frame:SetResizable(true)
+        if frame.SetResizeBounds then
+            frame:SetResizeBounds(minW or 580, minH or 340, 1200, 820)
+        elseif frame.SetMinResize then
+            frame:SetMinResize(minW or 580, minH or 340)
+        end
+
+        local grip = CreateFrame("Button", nil, frame)
+        grip:SetSize(14, 14)
+        grip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -2, 2)
+        grip:SetFrameLevel((frame:GetFrameLevel() or 1) + 10)
+        local g1 = grip:CreateTexture(nil, "OVERLAY")
+        g1:SetSize(10, 1)
+        g1:SetPoint("BOTTOMRIGHT", grip, "BOTTOMRIGHT", -2, 2)
+        SetRGBA(g1, 0.45, 0.50, 0.60, 0.7)
+        local g2 = grip:CreateTexture(nil, "OVERLAY")
+        g2:SetSize(1, 10)
+        g2:SetPoint("BOTTOMRIGHT", grip, "BOTTOMRIGHT", -2, 2)
+        SetRGBA(g2, 0.45, 0.50, 0.60, 0.7)
+        grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
+        grip:SetScript("OnMouseUp", function() frame:StopMovingOrSizing() end)
+        frame.resizeGrip = grip
+    end
+
+    frame:Hide()
+    return frame
+end
+
+local function HasModernScrollBar()
+    local d4 = reg.d4 or D4
+    return ScrollBarMixin ~= nil and d4 ~= nil and d4.CheckTemplates ~= nil and d4:CheckTemplates("MinimalScrollBar")
+end
+
+local function CreateModernScrollArea(parent)
+    local box = CreateFrame("Frame", nil, parent)
+    local bg = box:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(box)
+    SetColor(bg, PAL.inset)
+    AddBorder(box, PAL.divider, 1)
+
+    local scroll = CreateFrame("ScrollFrame", nil, box)
+    scroll:SetPoint("TOPLEFT", box, "TOPLEFT", 4, -4)
+    scroll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -16, 4)
+    scroll:EnableMouseWheel(true)
+
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(560, 100)
+    scroll:SetScrollChild(content)
+
+    local bar = nil
+    local syncing = false
+    if HasModernScrollBar() then
+        bar = CreateFrame("EventFrame", nil, box, "MinimalScrollBar")
+        bar:SetPoint("TOPRIGHT", box, "TOPRIGHT", -3, -6)
+        bar:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -3, 6)
+        bar:RegisterCallback(ScrollBarMixin.Event.OnScroll, function(_, pct)
+            if syncing then return end
+            local range = math.max(0, (content:GetHeight() or 0) - (scroll:GetHeight() or 0))
+            scroll:SetVerticalScroll(pct * range)
+        end)
+    end
+
+    local function UpdateScrollBar()
+        local viewH = scroll:GetHeight() or 1
+        local totalH = content:GetHeight() or 1
+        local range = math.max(0, totalH - viewH)
+        local cur = math.max(0, math.min(range, scroll:GetVerticalScroll() or 0))
+        scroll:SetVerticalScroll(cur)
+        if bar then
+            if range <= 1 then
+                bar:Hide()
+                scroll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -4, 4)
+            else
+                scroll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -16, 4)
+                bar:Show()
+                syncing = true
+                if bar.SetVisibleExtentPercentage then bar:SetVisibleExtentPercentage(math.max(0.08, math.min(1, viewH / totalH))) end
+                if bar.SetScrollPercentage then bar:SetScrollPercentage(cur / range) end
+                syncing = false
+            end
+        end
+    end
+
+    scroll:SetScript("OnMouseWheel", function(_, delta)
+        local viewH = scroll:GetHeight() or 1
+        local totalH = content:GetHeight() or 1
+        local range = math.max(0, totalH - viewH)
+        if range <= 0 then return end
+        local cur = scroll:GetVerticalScroll() or 0
+        local nextVal = math.max(0, math.min(range, cur - delta * 40))
+        scroll:SetVerticalScroll(nextVal)
+        UpdateScrollBar()
+    end)
+
+    box.scroll = scroll
+    box.content = content
+    box.UpdateScrollBar = UpdateScrollBar
+    return box
+end
+
+local function EnsureCopyPopup()
+    if ui.copyWin ~= nil then return ui.copyWin end
+    local frame = CreateModernWindow(600, 390, "FULLSCREEN_DIALOG", USER_ICON, T("LID_D4ERR_COPYTITLE"), PAL.accentDev, true, 460, 280)
+
     local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("TOP", title, "BOTTOM", 0, -4)
+    hint:SetPoint("TOPLEFT", frame.header, "BOTTOMLEFT", 14, -10)
+    hint:SetPoint("TOPRIGHT", frame.header, "BOTTOMRIGHT", -14, -10)
+    hint:SetJustifyH("LEFT")
     hint:SetText(T("LID_D4ERR_COPYHINT"))
+    hint:SetTextColor(0.62, 0.78, 0.96)
     frame.hint = hint
 
-    local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -56)
-    scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -36, 48)
+    local area = CreateModernScrollArea(frame)
+    area:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", 0, -8)
+    area:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 52)
+    frame.area = area
 
-    local editBox = CreateFrame("EditBox", nil, scroll)
+    local editBox = CreateFrame("EditBox", nil, area.scroll)
     editBox:SetMultiLine(true)
     editBox:SetFontObject("ChatFontNormal")
-    editBox:SetWidth(500)
+    editBox:SetWidth(544)
     editBox:SetAutoFocus(false)
     editBox:SetScript("OnEscapePressed", function() frame:Hide() end)
     editBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
@@ -168,6 +491,8 @@ local function EnsureCopyPopup()
             self:SetText(frame.rawText)
             self:HighlightText()
         end
+
+        area.UpdateScrollBar()
     end)
     editBox:SetScript("OnKeyDown", function(_, key)
         if key == "C" and ((IsControlKeyDown and IsControlKeyDown()) or (IsMetaKeyDown and IsMetaKeyDown())) and C_Timer and C_Timer.After then
@@ -177,11 +502,32 @@ local function EnsureCopyPopup()
         end
     end)
 
-    scroll:SetScrollChild(editBox)
+    area.scroll:SetScrollChild(editBox)
+    area.content = editBox
     frame.editBox = editBox
 
-    local closeBtn = CreateActionButton(frame, 100, 24, T("LID_D4ERR_CLOSE"), function() frame:Hide() end)
-    closeBtn:SetPoint("BOTTOM", frame, "BOTTOM", 0, 14)
+    local footer = CreateFrame("Frame", nil, frame)
+    footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 1, 1)
+    footer:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+    footer:SetHeight(42)
+    local footerBg = footer:CreateTexture(nil, "BACKGROUND")
+    footerBg:SetAllPoints(footer)
+    SetColor(footerBg, PAL.footer)
+    local footerLine = footer:CreateTexture(nil, "BORDER")
+    footerLine:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
+    footerLine:SetPoint("TOPRIGHT", footer, "TOPRIGHT", 0, 0)
+    footerLine:SetHeight(1)
+    SetColor(footerLine, PAL.divider)
+
+    local closeBtn = CreateFlatButton(footer, 104, 26, T("LID_D4ERR_CLOSE"), function() frame:Hide() end, "primary")
+    closeBtn:SetPoint("RIGHT", footer, "RIGHT", -12, 0)
+
+    frame:SetScript("OnSizeChanged", function()
+        if frame.editBox and area.scroll then
+            frame.editBox:SetWidth(math.max(200, (area.scroll:GetWidth() or 544) - 8))
+            area.UpdateScrollBar()
+        end
+    end)
 
     frame:SetScript("OnHide", function()
         if frame.editBox then frame.editBox:ClearFocus() end
@@ -199,6 +545,7 @@ local function ShowCopyPopup(text)
     frame.editBox:SetText(frame.rawText)
     frame:Show()
     frame:Raise()
+    frame.area.UpdateScrollBar()
     frame.editBox:SetFocus()
     frame.editBox:HighlightText()
     if C_Timer and C_Timer.After then
@@ -214,7 +561,7 @@ end
 local function FormatShortLine(msg)
     if type(msg) ~= "string" then return "" end
     local s = msg:gsub("\r\n", " "):gsub("\n", " "):gsub("%s+", " ")
-    if #s > 88 then return string.sub(s, 1, 85) .. "..." end
+    if #s > 92 then return string.sub(s, 1, 89) .. "..." end
 
     return s
 end
@@ -223,61 +570,71 @@ local function ShowEntryTooltip(owner, entry, isDev)
     if not GameTooltip then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:ClearLines()
-    GameTooltip:AddLine((entry.addon or "?") .. " v" .. (entry.version or "0.0.0"), 1, 0.82, 0)
+    GameTooltip:AddLine((entry.addon or "?") .. " v" .. (entry.version or "0.0.0"), 1, 0.85, 0.3)
     if isDev then
         GameTooltip:AddLine(
-            string.format("%s | %s | #%s | %d×", T("LID_D4ERR_PLAYERS", entry.players or 1), tostring(entry.flavor or "?"), tostring(entry.hash or "?"), entry.totalCount or 1),
-            0.65,
-            0.85,
+            string.format("%s  |  %s  |  #%s  |  %dx", T("LID_D4ERR_PLAYERS", entry.players or 1), tostring(entry.flavor or "?"), tostring(entry.hash or "?"), entry.totalCount or 1),
+            0.55,
+            0.82,
             1
         )
     else
         GameTooltip:AddLine(
-            string.format("%s | #%s | %d×", tostring(entry.flavor or "?"), tostring(entry.hash or "?"), entry.count or 1),
-            0.65,
-            0.85,
+            string.format("%s  |  #%s  |  %dx", tostring(entry.flavor or "?"), tostring(entry.hash or "?"), entry.count or 1),
+            0.55,
+            0.82,
             1
         )
     end
 
-    GameTooltip:AddLine(tostring(entry.msg or ""), 1, 0.35, 0.35, true)
+    GameTooltip:AddLine(tostring(entry.msg or ""), 1, 0.42, 0.42, true)
     if type(entry.stack) == "string" and entry.stack ~= "" then
         GameTooltip:AddLine(" ", 1, 1, 1)
-        GameTooltip:AddLine(entry.stack, 0.85, 0.85, 0.85, true)
+        GameTooltip:AddLine(entry.stack, 0.82, 0.85, 0.90, true)
     end
 
     GameTooltip:Show()
 end
 
-local function CreateTabButton(parent, badgeR, badgeG, badgeB)
+local function CreateTabButton(parent, accent)
     local tab = CreateFrame("Button", nil, parent)
-    tab:SetHeight(26)
+    tab:SetHeight(28)
 
     local bg = tab:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(tab)
-    bg:SetColorTexture(0.16, 0.16, 0.2, 0.9)
+    SetColor(bg, PAL.tabBg)
     tab.bg = bg
 
-    local border = tab:CreateTexture(nil, "BORDER")
-    border:SetPoint("BOTTOMLEFT", tab, "BOTTOMLEFT", 0, 0)
-    border:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", 0, 0)
-    border:SetHeight(2)
-    border:SetColorTexture(0.95, 0.75, 0.2, 1)
-    border:Hide()
-    tab.activeLine = border
+    local border = AddBorder(tab, PAL.divider, 1)
+    tab.border = border
 
-    local label = tab:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    label:SetPoint("LEFT", tab, "LEFT", 8, 0)
+    local activeBar = tab:CreateTexture(nil, "OVERLAY")
+    activeBar:SetPoint("BOTTOMLEFT", tab, "BOTTOMLEFT", 1, 1)
+    activeBar:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", -1, 1)
+    activeBar:SetHeight(2)
+    SetColor(activeBar, accent)
+    activeBar:Hide()
+    tab.activeBar = activeBar
+
+    local label = tab:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetPoint("LEFT", tab, "LEFT", 10, 0)
     tab.label = label
 
-    local badge = CreateBadgeCircle(tab, 18, badgeR, badgeG, badgeB)
-    badge:SetPoint("RIGHT", tab, "RIGHT", -6, 0)
+    local badge = CreateBadgeCircle(tab, 18, accent[1], accent[2], accent[3])
+    badge:SetPoint("RIGHT", tab, "RIGHT", -7, 0)
     tab.badge = badge
+
+    tab:SetScript("OnEnter", function()
+        if not tab.isSelected then SetColor(bg, PAL.tabHover) end
+    end)
+    tab:SetScript("OnLeave", function()
+        if not tab.isSelected then SetColor(bg, PAL.tabBg) end
+    end)
 
     return tab
 end
 
-local function LayoutTabs(win, groups, selectedAddon, badgeR, badgeG, badgeB, onSelect)
+local function LayoutTabs(win, groups, selectedAddon, accent, onSelect)
     win.tabButtons = win.tabButtons or {}
     local active = selectedAddon
     local found = false
@@ -294,21 +651,21 @@ local function LayoutTabs(win, groups, selectedAddon, badgeR, badgeG, badgeB, on
 
     local x = 0
     local y = 0
-    local maxW = (win.tabArea:GetWidth() or 640)
+    local maxW = math.max(200, win.tabArea:GetWidth() or 640)
     for i = 1, #groups do
         local g = groups[i]
         local tab = win.tabButtons[i]
         if tab == nil then
-            tab = CreateTabButton(win.tabArea, badgeR, badgeG, badgeB)
+            tab = CreateTabButton(win.tabArea, accent)
             win.tabButtons[i] = tab
         end
 
         tab.label:SetText(g.addon)
         local textW = tab.label:GetStringWidth() or (#g.addon * 7)
-        local tabW = math.max(92, math.floor(textW + 38))
+        local tabW = math.max(96, math.floor(textW + 44))
         if x > 0 and x + tabW > maxW then
             x = 0
-            y = y - 30
+            y = y - 32
         end
 
         tab:ClearAllPoints()
@@ -317,14 +674,17 @@ local function LayoutTabs(win, groups, selectedAddon, badgeR, badgeG, badgeB, on
         x = x + tabW + 6
 
         local isSelected = g.addon == active
+        tab.isSelected = isSelected
         if isSelected then
-            tab.bg:SetColorTexture(0.28, 0.28, 0.36, 1)
-            tab.activeLine:Show()
-            tab.label:SetTextColor(1, 0.9, 0.4)
+            SetColor(tab.bg, PAL.tabActive)
+            tab.border:SetBorderColor(accent)
+            tab.activeBar:Show()
+            tab.label:SetTextColor(1, 1, 1)
         else
-            tab.bg:SetColorTexture(0.14, 0.14, 0.18, 0.9)
-            tab.activeLine:Hide()
-            tab.label:SetTextColor(0.85, 0.85, 0.85)
+            SetColor(tab.bg, PAL.tabBg)
+            tab.border:SetBorderColor(PAL.divider)
+            tab.activeBar:Hide()
+            tab.label:SetTextColor(0.76, 0.80, 0.86)
         end
 
         tab.badge:SetCount(g.count)
@@ -336,48 +696,69 @@ local function LayoutTabs(win, groups, selectedAddon, badgeR, badgeG, badgeB, on
         win.tabButtons[i]:Hide()
     end
 
-    local tabHeight = (#groups > 0) and (math.abs(y) + 30) or 4
-    win.tabArea:SetHeight(tabHeight)
+    if #groups > 0 then
+        win.tabArea:SetHeight(math.abs(y) + 32)
+        win.tabArea:Show()
+    else
+        win.tabArea:SetHeight(1)
+        win.tabArea:Hide()
+    end
+
     return active
 end
 
 local function CreateRowFrame(parent, isDev)
     local row = CreateFrame("Frame", nil, parent)
-    row:SetHeight(isDev and 40 or 34)
+    row:SetHeight(isDev and 46 or 42)
     row:EnableMouse(true)
 
     local bg = row:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(row)
     row.bg = bg
 
+    local strip = row:CreateTexture(nil, "ARTWORK")
+    strip:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
+    strip:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 2)
+    strip:SetWidth(3)
+    SetColor(strip, isDev and PAL.accentDev or PAL.accentUser)
+    row.strip = strip
+
+    local sep = row:CreateTexture(nil, "BORDER")
+    sep:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    sep:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+    sep:SetHeight(1)
+    SetColor(sep, PAL.divider)
+
     local msgText = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     msgText:SetJustifyH("LEFT")
     msgText:SetWordWrap(false)
+    msgText:SetTextColor(0.95, 0.96, 0.98)
     row.msgText = msgText
 
     local metaText = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     metaText:SetJustifyH("LEFT")
     metaText:SetWordWrap(false)
+    metaText:SetTextColor(0.58, 0.65, 0.75)
     row.metaText = metaText
 
-    local copyBtn = CreateActionButton(row, 68, 22, T("LID_D4ERR_COPY"))
+    local copyBtn = CreateFlatButton(row, 70, 24, T("LID_D4ERR_COPY"), nil, "normal")
     row.copyBtn = copyBtn
 
     if isDev then
-        local ignBtn = CreateActionButton(row, 68, 22, T("LID_D4ERR_IGNORE"))
-        ignBtn:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+        local ignBtn = CreateFlatButton(row, 70, 24, T("LID_D4ERR_IGNORE"), nil, "normal")
+        ignBtn:SetPoint("RIGHT", row, "RIGHT", -8, 0)
         copyBtn:SetPoint("RIGHT", ignBtn, "LEFT", -6, 0)
-        msgText:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -5)
-        msgText:SetPoint("RIGHT", copyBtn, "LEFT", -8, 0)
-        metaText:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 8, 5)
-        metaText:SetPoint("RIGHT", copyBtn, "LEFT", -8, 0)
+        msgText:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -7)
+        msgText:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
+        metaText:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 12, 7)
+        metaText:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
         row.ignBtn = ignBtn
     else
-        copyBtn:SetPoint("RIGHT", row, "RIGHT", -6, 0)
-        msgText:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -4)
-        msgText:SetPoint("RIGHT", copyBtn, "LEFT", -8, 0)
-        metaText:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 8, 4)
-        metaText:SetPoint("RIGHT", copyBtn, "LEFT", -8, 0)
+        copyBtn:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+        msgText:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -6)
+        msgText:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
+        metaText:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 12, 6)
+        metaText:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
     end
 
     return row
@@ -387,64 +768,82 @@ local RefreshUserWindow
 local RefreshDevWindow
 local RefreshButtons
 
-local function EnsureUserWindow()
-    if ui.userWin ~= nil then return ui.userWin end
-    local win = CreateDialogFrame(680, 440, "HIGH")
-
-    local icon = win:CreateTexture(nil, "OVERLAY")
-    icon:SetSize(20, 20)
-    icon:SetPoint("TOPLEFT", win, "TOPLEFT", 14, -12)
-    icon:SetTexture(USER_ICON)
-
-    local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("LEFT", icon, "RIGHT", 8, 0)
-    title:SetText(T("LID_D4ERR_TITLE"))
-    win.title = title
-
-    local closeX = CreateFrame("Button", nil, win, "UIPanelCloseButton")
-    closeX:SetPoint("TOPRIGHT", win, "TOPRIGHT", -4, -4)
-    closeX:SetScript("OnClick", function() win:Hide() end)
+local function BuildListWindowBase(width, height, iconTex, titleKey, accent)
+    local win = CreateModernWindow(width, height, "HIGH", iconTex, T(titleKey), accent, true, 580, 340)
 
     local tabArea = CreateFrame("Frame", nil, win)
-    tabArea:SetPoint("TOPLEFT", win, "TOPLEFT", 16, -42)
-    tabArea:SetPoint("TOPRIGHT", win, "TOPRIGHT", -16, -42)
-    tabArea:SetHeight(30)
+    tabArea:SetPoint("TOPLEFT", win.header, "BOTTOMLEFT", 12, -10)
+    tabArea:SetPoint("TOPRIGHT", win.header, "BOTTOMRIGHT", -12, -10)
+    tabArea:SetHeight(1)
     win.tabArea = tabArea
 
-    local scroll = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", tabArea, "BOTTOMLEFT", 0, -8)
-    scroll:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -36, 48)
-    win.scroll = scroll
+    local footer = CreateFrame("Frame", nil, win)
+    footer:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", 1, 1)
+    footer:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -1, 1)
+    footer:SetHeight(44)
+    local footerBg = footer:CreateTexture(nil, "BACKGROUND")
+    footerBg:SetAllPoints(footer)
+    SetColor(footerBg, PAL.footer)
+    local footerLine = footer:CreateTexture(nil, "BORDER")
+    footerLine:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
+    footerLine:SetPoint("TOPRIGHT", footer, "TOPRIGHT", 0, 0)
+    footerLine:SetHeight(1)
+    SetColor(footerLine, PAL.divider)
+    win.footer = footer
 
-    local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(616, 200)
-    scroll:SetScrollChild(content)
-    win.content = content
+    local listArea = CreateModernScrollArea(win)
+    listArea:SetPoint("TOPLEFT", tabArea, "BOTTOMLEFT", 0, -6)
+    listArea:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", -12, 10)
+    win.listArea = listArea
+    win.scroll = listArea.scroll
+    win.content = listArea.content
     win.rows = {}
 
-    local emptyText = win:CreateFontString(nil, "OVERLAY", "GameFontDisableLarge")
-    emptyText:SetPoint("CENTER", scroll, "CENTER", 0, 0)
+    local emptyCard = CreateFrame("Frame", nil, listArea)
+    emptyCard:SetSize(280, 68)
+    emptyCard:SetPoint("CENTER", listArea, "CENTER", 0, 0)
+    local ecBg = emptyCard:CreateTexture(nil, "BACKGROUND")
+    ecBg:SetAllPoints(emptyCard)
+    SetColor(ecBg, PAL.header)
+    AddBorder(emptyCard, PAL.divider, 1)
+
+    local ecIcon = emptyCard:CreateTexture(nil, "ARTWORK")
+    ecIcon:SetSize(20, 20)
+    ecIcon:SetPoint("TOP", emptyCard, "TOP", 0, -12)
+    ecIcon:SetTexture(CHECK_TEX)
+
+    local emptyText = emptyCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    emptyText:SetPoint("TOP", ecIcon, "BOTTOM", 0, -6)
     emptyText:SetText(T("LID_D4ERR_EMPTY"))
+    emptyText:SetTextColor(0.65, 0.70, 0.78)
+    win.emptyCard = emptyCard
     win.emptyText = emptyText
 
-    local mmCb = CreateCheckButton(win, T("LID_D4ERR_MMBTN"), function(on)
+    return win
+end
+
+local function EnsureUserWindow()
+    if ui.userWin ~= nil then return ui.userWin end
+    local win = BuildListWindowBase(700, 450, USER_ICON, "LID_D4ERR_TITLE", PAL.accentUser)
+
+    local mmCb = CreateModernToggle(win.footer, T("LID_D4ERR_MMBTN"), PAL.accentUser, function(on)
         reg.SetSetting("D4ERRORS_MMBTN", on)
     end)
-    mmCb:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", 14, 14)
+    mmCb:SetPoint("LEFT", win.footer, "LEFT", 14, 0)
     win.mmCb = mmCb
 
-    local compCb = CreateCheckButton(win, T("LID_D4ERR_COMP"), function(on)
+    local compCb = CreateModernToggle(win.footer, T("LID_D4ERR_COMP"), PAL.accentUser, function(on)
         reg.SetSetting("D4ERRORS_COMP", on)
     end)
-    compCb:SetPoint("LEFT", mmCb.label, "RIGHT", 16, 0)
+    compCb:SetPoint("LEFT", mmCb, "RIGHT", 16, 0)
     win.compCb = compCb
 
-    local clearBtn = CreateActionButton(win, 82, 24, T("LID_D4ERR_CLEAR"), function()
+    local clearBtn = CreateFlatButton(win.footer, 80, 26, T("LID_D4ERR_CLEAR"), function()
         reg.ClearLocalErrors(nil)
-    end)
-    clearBtn:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -16, 14)
+    end, "danger")
+    clearBtn:SetPoint("RIGHT", win.footer, "RIGHT", -16, 0)
 
-    local copyAllBtn = CreateActionButton(win, 108, 24, T("LID_D4ERR_ALLCOPY"), function()
+    local copyAllBtn = CreateFlatButton(win.footer, 108, 26, T("LID_D4ERR_ALLCOPY"), function()
         local bucket = ui.userTab and reg.byAddon[ui.userTab]
         if not bucket or #bucket == 0 then return end
         local parts = {}
@@ -453,9 +852,11 @@ local function EnsureUserWindow()
         end
 
         ShowCopyPopup(table.concat(parts, "\n\n---\n\n"))
-    end)
+    end, "primary")
     copyAllBtn:SetPoint("RIGHT", clearBtn, "LEFT", -8, 0)
     win.copyAllBtn = copyAllBtn
+
+    win:SetScript("OnSizeChanged", function() RefreshUserWindow() end)
 
     ui.userWin = win
     return win
@@ -467,7 +868,7 @@ RefreshUserWindow = function()
     win.mmCb:SetChecked(reg.GetSetting("D4ERRORS_MMBTN"))
     win.compCb:SetChecked(reg.GetSetting("D4ERRORS_COMP"))
     local groups, total = reg.GetLocalAddonCounts()
-    ui.userTab = LayoutTabs(win, groups, ui.userTab, 0.85, 0.16, 0.16, function(addonName)
+    ui.userTab = LayoutTabs(win, groups, ui.userTab, PAL.accentUser, function(addonName)
         ui.userTab = addonName
         RefreshUserWindow()
     end)
@@ -481,17 +882,18 @@ RefreshUserWindow = function()
     end
 
     if total == 0 or entries == nil or #entries == 0 then
-        win.emptyText:Show()
+        win.emptyCard:Show()
         for i = 1, #win.rows do
             win.rows[i]:Hide()
         end
 
-        win.content:SetHeight(100)
+        win.content:SetHeight(1)
+        win.listArea.UpdateScrollBar()
         return
     end
 
-    win.emptyText:Hide()
-    local rowW = math.max(540, (win.scroll:GetWidth() or 616) - 4)
+    win.emptyCard:Hide()
+    local rowW = math.max(500, win.scroll:GetWidth() or 620)
     win.content:SetWidth(rowW)
     for i = 1, #entries do
         local entry = entries[i]
@@ -502,22 +904,26 @@ RefreshUserWindow = function()
         end
 
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -((i - 1) * 36))
+        row:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -((i - 1) * 44))
         row:SetWidth(rowW)
-        if i % 2 == 1 then
-            row.bg:SetColorTexture(0.12, 0.12, 0.16, 0.85)
-        else
-            row.bg:SetColorTexture(0.08, 0.08, 0.11, 0.85)
-        end
+        local baseCol = (i % 2 == 1) and PAL.rowOdd or PAL.rowEven
+        SetColor(row.bg, baseCol)
+        SetColor(row.strip, entry.kind == "LUA" and PAL.accentUser or PAL.accentWarn)
 
         row.msgText:SetText(FormatShortLine(entry.msg))
-        local sentTag = entry.sent and (" |cff44dd66[" .. T("LID_D4ERR_SENT") .. "]|r") or ""
-        row.metaText:SetText(string.format("v%s  |  %dx  |  #%s%s", tostring(entry.version or "0.0.0"), entry.count or 1, tostring(entry.hash or "?"), sentTag))
+        local sentTag = entry.sent and ("  |cff475569/|r  |cff4ade80" .. T("LID_D4ERR_SENT") .. "|r") or ""
+        row.metaText:SetText(string.format("v%s  |cff475569/|r  %dx  |cff475569/|r  #%s%s", tostring(entry.version or "0.0.0"), entry.count or 1, tostring(entry.hash or "?"), sentTag))
         row.copyBtn:SetScript("OnClick", function()
             ShowCopyPopup(reg.FormatErrorReport(entry, false))
         end)
-        row:SetScript("OnEnter", function(self) ShowEntryTooltip(self, entry, false) end)
-        row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        row:SetScript("OnEnter", function(self)
+            SetColor(self.bg, PAL.rowHover)
+            ShowEntryTooltip(self, entry, false)
+        end)
+        row:SetScript("OnLeave", function(self)
+            SetColor(self.bg, baseCol)
+            if GameTooltip then GameTooltip:Hide() end
+        end)
         row:Show()
     end
 
@@ -525,29 +931,38 @@ RefreshUserWindow = function()
         win.rows[i]:Hide()
     end
 
-    win.content:SetHeight(math.max(100, #entries * 36))
+    win.content:SetHeight(math.max(1, #entries * 44))
+    win.listArea.UpdateScrollBar()
 end
 
 local function EnsurePasswordWindow()
     if ui.pwWin ~= nil then return ui.pwWin end
-    local frame = CreateDialogFrame(360, 152, "DIALOG")
-    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOP", frame, "TOP", 0, -14)
-    title:SetText(T("LID_D4ERR_DEVTITLE"))
+    local frame = CreateModernWindow(380, 174, "DIALOG", DEV_ICON, T("LID_D4ERR_DEVTITLE"), PAL.accentDev, false)
 
     local prompt = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    prompt:SetPoint("TOP", title, "BOTTOM", 0, -8)
+    prompt:SetPoint("TOPLEFT", frame.header, "BOTTOMLEFT", 16, -14)
     prompt:SetText(T("LID_D4ERR_PWENTER"))
+    prompt:SetTextColor(0.82, 0.86, 0.92)
 
-    local editBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
-    editBox:SetSize(240, 24)
-    editBox:SetPoint("TOP", prompt, "BOTTOM", 0, -8)
+    local inputWrap = CreateFrame("Frame", nil, frame)
+    inputWrap:SetPoint("TOPLEFT", prompt, "BOTTOMLEFT", 0, -8)
+    inputWrap:SetPoint("RIGHT", frame, "RIGHT", -16, 0)
+    inputWrap:SetHeight(28)
+    local iwBg = inputWrap:CreateTexture(nil, "BACKGROUND")
+    iwBg:SetAllPoints(inputWrap)
+    SetColor(iwBg, PAL.inset)
+    AddBorder(inputWrap, PAL.btnBorder, 1)
+
+    local editBox = CreateFrame("EditBox", nil, inputWrap)
+    editBox:SetPoint("TOPLEFT", inputWrap, "TOPLEFT", 8, -2)
+    editBox:SetPoint("BOTTOMRIGHT", inputWrap, "BOTTOMRIGHT", -8, 2)
+    editBox:SetFontObject("ChatFontNormal")
     editBox:SetAutoFocus(false)
     if editBox.SetPassword then editBox:SetPassword(true) end
     frame.editBox = editBox
 
     local errLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
-    errLabel:SetPoint("TOP", editBox, "BOTTOM", 0, -4)
+    errLabel:SetPoint("TOPLEFT", inputWrap, "BOTTOMLEFT", 2, -6)
     errLabel:SetText("")
     frame.errLabel = errLabel
 
@@ -569,11 +984,11 @@ local function EnsurePasswordWindow()
     editBox:SetScript("OnEnterPressed", Submit)
     editBox:SetScript("OnEscapePressed", function() frame:Hide() end)
 
-    local unlockBtn = CreateActionButton(frame, 100, 24, T("LID_D4ERR_PWUNLOCK"), Submit)
-    unlockBtn:SetPoint("BOTTOMRIGHT", frame, "BOTTOM", -6, 12)
+    local closeBtn = CreateFlatButton(frame, 96, 26, T("LID_D4ERR_CLOSE"), function() frame:Hide() end, "normal")
+    closeBtn:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 14)
 
-    local closeBtn = CreateActionButton(frame, 100, 24, T("LID_D4ERR_CLOSE"), function() frame:Hide() end)
-    closeBtn:SetPoint("BOTTOMLEFT", frame, "BOTTOM", 6, 12)
+    local unlockBtn = CreateFlatButton(frame, 108, 26, T("LID_D4ERR_PWUNLOCK"), Submit, "primary")
+    unlockBtn:SetPoint("RIGHT", closeBtn, "LEFT", -8, 0)
 
     ui.pwWin = frame
     return frame
@@ -581,86 +996,54 @@ end
 
 local function EnsureDevWindow()
     if ui.devWin ~= nil then return ui.devWin end
-    local win = CreateDialogFrame(720, 470, "HIGH")
+    local win = BuildListWindowBase(760, 480, DEV_ICON, "LID_D4ERR_DEVTITLE", PAL.accentDev)
 
-    local icon = win:CreateTexture(nil, "OVERLAY")
-    icon:SetSize(20, 20)
-    icon:SetPoint("TOPLEFT", win, "TOPLEFT", 14, -12)
-    icon:SetTexture(DEV_ICON)
+    local pullBtn = CreateFlatButton(win.header, 110, 24, T("LID_D4ERR_PULL"), function()
+        local ok, reason, extra = reg.PullErrors(true)
+        if ok then
+            win.statusText:SetText("|cff4ade80" .. T("LID_D4ERR_PULLSENT") .. "|r")
+        elseif reason == "not_trusted" then
+            win.statusText:SetText("|cfffbbf24" .. T("LID_D4ERR_DEVNOPULL") .. "|r")
+        elseif reason == "cooldown" then
+            win.statusText:SetText("|cfffbbf24" .. T("LID_D4ERR_PULLCOOLDOWN", extra or 0) .. "|r")
+        else
+            win.statusText:SetText("|cff60a5fa" .. T("LID_D4ERR_PULLSENT") .. "|r")
+        end
+    end, "primary")
+    pullBtn:SetPoint("LEFT", win.title, "RIGHT", 14, 0)
+    win.pullBtn = pullBtn
 
-    local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("LEFT", icon, "RIGHT", 8, 0)
-    title:SetText(T("LID_D4ERR_DEVTITLE"))
-
-    local closeX = CreateFrame("Button", nil, win, "UIPanelCloseButton")
-    closeX:SetPoint("TOPRIGHT", win, "TOPRIGHT", -4, -4)
-    closeX:SetScript("OnClick", function() win:Hide() end)
-
-    local statusText = win:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    statusText:SetPoint("RIGHT", closeX, "LEFT", -8, 0)
+    local statusText = win.header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    statusText:SetPoint("LEFT", pullBtn, "RIGHT", 10, 0)
+    statusText:SetPoint("RIGHT", win.closeBtn, "LEFT", -8, 0)
+    statusText:SetJustifyH("LEFT")
+    statusText:SetWordWrap(false)
     statusText:SetText("")
     win.statusText = statusText
 
-    local pullBtn = CreateActionButton(win, 110, 24, T("LID_D4ERR_PULL"), function()
-        local ok, reason, extra = reg.PullErrors(true)
-        if ok then
-            win.statusText:SetText("|cff44dd66" .. T("LID_D4ERR_PULLSENT") .. "|r")
-        elseif reason == "not_trusted" then
-            win.statusText:SetText("|cffffaa33" .. T("LID_D4ERR_DEVNOPULL") .. "|r")
-        elseif reason == "cooldown" then
-            win.statusText:SetText("|cffffcc44" .. T("LID_D4ERR_PULLCOOLDOWN", extra or 0) .. "|r")
-        else
-            win.statusText:SetText("|cff88ccff" .. T("LID_D4ERR_PULLSENT") .. "|r")
-        end
-    end)
-    pullBtn:SetPoint("LEFT", title, "RIGHT", 16, 0)
-    win.pullBtn = pullBtn
-
-    local tabArea = CreateFrame("Frame", nil, win)
-    tabArea:SetPoint("TOPLEFT", win, "TOPLEFT", 16, -42)
-    tabArea:SetPoint("TOPRIGHT", win, "TOPRIGHT", -16, -42)
-    tabArea:SetHeight(30)
-    win.tabArea = tabArea
-
-    local scroll = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", tabArea, "BOTTOMLEFT", 0, -8)
-    scroll:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -36, 48)
-    win.scroll = scroll
-
-    local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(656, 200)
-    scroll:SetScrollChild(content)
-    win.content = content
-    win.rows = {}
-
-    local emptyText = win:CreateFontString(nil, "OVERLAY", "GameFontDisableLarge")
-    emptyText:SetPoint("CENTER", scroll, "CENTER", 0, 0)
-    emptyText:SetText(T("LID_D4ERR_EMPTY"))
-    win.emptyText = emptyText
-
-    local mmCb = CreateCheckButton(win, T("LID_D4ERR_DEVMMBTN"), function(on)
+    local mmCb = CreateModernToggle(win.footer, T("LID_D4ERR_DEVMMBTN"), PAL.accentDev, function(on)
         reg.SetSetting("D4ERRORS_DEV_MMBTN", on)
     end)
-    mmCb:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", 14, 14)
+    mmCb:SetPoint("LEFT", win.footer, "LEFT", 14, 0)
     win.mmCb = mmCb
 
-    local compCb = CreateCheckButton(win, T("LID_D4ERR_DEVCOMP"), function(on)
+    local compCb = CreateModernToggle(win.footer, T("LID_D4ERR_DEVCOMP"), PAL.accentDev, function(on)
         reg.SetSetting("D4ERRORS_DEV_COMP", on)
     end)
-    compCb:SetPoint("LEFT", mmCb.label, "RIGHT", 14, 0)
+    compCb:SetPoint("LEFT", mmCb, "RIGHT", 14, 0)
     win.compCb = compCb
 
-    local clearBtn = CreateActionButton(win, 74, 24, T("LID_D4ERR_CLEAR"), function()
+    local clearBtn = CreateFlatButton(win.footer, 76, 26, T("LID_D4ERR_CLEAR"), function()
         reg.ClearDevInbox(nil)
-    end)
-    clearBtn:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -16, 14)
+    end, "danger")
+    clearBtn:SetPoint("RIGHT", win.footer, "RIGHT", -16, 0)
 
-    local resetIgnBtn = CreateActionButton(win, 118, 24, T("LID_D4ERR_RESETIGN"), function()
+    local resetIgnBtn = CreateFlatButton(win.footer, 118, 26, T("LID_D4ERR_RESETIGN"), function()
         reg.ResetDevIgnored()
-    end)
+    end, "normal")
     resetIgnBtn:SetPoint("RIGHT", clearBtn, "LEFT", -6, 0)
 
-    local copyAllBtn = CreateActionButton(win, 98, 24, T("LID_D4ERR_ALLCOPY"), function()
+    local copyAllBtn = CreateFlatButton(win.footer, 98, 26, T("LID_D4ERR_ALLCOPY"), function()
         local groups = reg.GetDevAddonCounts()
         for i = 1, #groups do
             if groups[i].addon == ui.devTab then
@@ -673,8 +1056,10 @@ local function EnsureDevWindow()
                 return
             end
         end
-    end)
+    end, "primary")
     copyAllBtn:SetPoint("RIGHT", resetIgnBtn, "LEFT", -6, 0)
+
+    win:SetScript("OnSizeChanged", function() RefreshDevWindow() end)
 
     ui.devWin = win
     return win
@@ -686,7 +1071,7 @@ RefreshDevWindow = function()
     win.mmCb:SetChecked(reg.GetSetting("D4ERRORS_DEV_MMBTN"))
     win.compCb:SetChecked(reg.GetSetting("D4ERRORS_DEV_COMP"))
     local groups, total = reg.GetDevAddonCounts()
-    ui.devTab = LayoutTabs(win, groups, ui.devTab, 0.15, 0.55, 0.9, function(addonName)
+    ui.devTab = LayoutTabs(win, groups, ui.devTab, PAL.accentDev, function(addonName)
         ui.devTab = addonName
         RefreshDevWindow()
     end)
@@ -700,17 +1085,18 @@ RefreshDevWindow = function()
     end
 
     if total == 0 or entries == nil or #entries == 0 then
-        win.emptyText:Show()
+        win.emptyCard:Show()
         for i = 1, #win.rows do
             win.rows[i]:Hide()
         end
 
-        win.content:SetHeight(100)
+        win.content:SetHeight(1)
+        win.listArea.UpdateScrollBar()
         return
     end
 
-    win.emptyText:Hide()
-    local rowW = math.max(580, (win.scroll:GetWidth() or 656) - 4)
+    win.emptyCard:Hide()
+    local rowW = math.max(540, win.scroll:GetWidth() or 680)
     win.content:SetWidth(rowW)
     for i = 1, #entries do
         local entry = entries[i]
@@ -721,18 +1107,15 @@ RefreshDevWindow = function()
         end
 
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -((i - 1) * 42))
+        row:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -((i - 1) * 48))
         row:SetWidth(rowW)
-        if i % 2 == 1 then
-            row.bg:SetColorTexture(0.12, 0.14, 0.18, 0.85)
-        else
-            row.bg:SetColorTexture(0.08, 0.1, 0.13, 0.85)
-        end
+        local baseCol = (i % 2 == 1) and PAL.rowOdd or PAL.rowEven
+        SetColor(row.bg, baseCol)
 
         row.msgText:SetText(FormatShortLine(entry.msg))
         row.metaText:SetText(
             string.format(
-                "%s  |  %dx  |  v%s  |  %s  |  #%s",
+                "|cff60a5fa%s|r  |cff475569/|r  %dx  |cff475569/|r  v%s  |cff475569/|r  %s  |cff475569/|r  #%s",
                 T("LID_D4ERR_PLAYERS", entry.players or 1),
                 entry.totalCount or 1,
                 tostring(entry.version or "0.0.0"),
@@ -746,8 +1129,14 @@ RefreshDevWindow = function()
         row.ignBtn:SetScript("OnClick", function()
             reg.IgnoreDevError(entry.hash)
         end)
-        row:SetScript("OnEnter", function(self) ShowEntryTooltip(self, entry, true) end)
-        row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        row:SetScript("OnEnter", function(self)
+            SetColor(self.bg, PAL.rowHover)
+            ShowEntryTooltip(self, entry, true)
+        end)
+        row:SetScript("OnLeave", function(self)
+            SetColor(self.bg, baseCol)
+            if GameTooltip then GameTooltip:Hide() end
+        end)
         row:Show()
     end
 
@@ -755,7 +1144,8 @@ RefreshDevWindow = function()
         win.rows[i]:Hide()
     end
 
-    win.content:SetHeight(math.max(100, #entries * 42))
+    win.content:SetHeight(math.max(1, #entries * 48))
+    win.listArea.UpdateScrollBar()
 end
 
 local function EnsureUserMinimapButton()
@@ -779,7 +1169,7 @@ local function EnsureUserMinimapButton()
 
     if btn then
         btn:HookScript("OnDragStop", function() reg.SaveDB() end)
-        btn.d4ErrBadge = CreateBadgeCircle(btn, 16, 0.85, 0.16, 0.16)
+        btn.d4ErrBadge = CreateBadgeCircle(btn, 16, PAL.accentUser[1], PAL.accentUser[2], PAL.accentUser[3])
         btn.d4ErrBadge:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 3, 3)
         ui.userBtn = btn
     end
@@ -809,7 +1199,7 @@ local function EnsureDevMinimapButton()
 
     if btn then
         btn:HookScript("OnDragStop", function() reg.SaveDB() end)
-        btn.d4ErrBadge = CreateBadgeCircle(btn, 16, 0.15, 0.55, 0.9)
+        btn.d4ErrBadge = CreateBadgeCircle(btn, 16, PAL.accentDev[1], PAL.accentDev[2], PAL.accentDev[3])
         btn.d4ErrBadge:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 3, 3)
         ui.devBtn = btn
     end
@@ -823,19 +1213,28 @@ RefreshButtons = function()
     local _, totalLocal = reg.GetLocalAddonCounts()
     local uBtn = EnsureUserMinimapButton()
     if uBtn then
-        if totalLocal > 0 and reg.GetSetting("D4ERRORS_MMBTN") then
-            if d4.ShowMMBtn then d4:ShowMMBtn("D4Bugs") end
-        else
-            if d4.HideMMBtn then d4:HideMMBtn("D4Bugs") end
+        local showUserMM = totalLocal > 0 and reg.GetSetting("D4ERRORS_MMBTN")
+        if ui.lastUserMM ~= showUserMM then
+            ui.lastUserMM = showUserMM
+            if showUserMM then
+                if d4.ShowMMBtn then d4:ShowMMBtn("D4Bugs") end
+            else
+                if d4.HideMMBtn then d4:HideMMBtn("D4Bugs") end
+            end
         end
 
-        if uBtn.d4ErrBadge then uBtn.d4ErrBadge:SetCount(totalLocal) end
-        if uBtn.d4CompartmentEntry then
-            uBtn.d4CompartmentEntry.text = totalLocal > 0 and ("D4Bugs (" .. totalLocal .. ")") or "D4Bugs"
+        if ui.lastUserCount ~= totalLocal then
+            ui.lastUserCount = totalLocal
+            if uBtn.d4ErrBadge then uBtn.d4ErrBadge:SetCount(totalLocal) end
+            if uBtn.d4CompartmentEntry then
+                uBtn.d4CompartmentEntry.text = totalLocal > 0 and ("D4Bugs (" .. totalLocal .. ")") or "D4Bugs"
+            end
         end
 
-        if d4.SetAddonCompartmentEnabled then
-            d4:SetAddonCompartmentEnabled("D4Bugs", reg.GetSetting("D4ERRORS_COMP"))
+        local userComp = reg.GetSetting("D4ERRORS_COMP")
+        if ui.lastUserComp ~= userComp then
+            ui.lastUserComp = userComp
+            if d4.SetAddonCompartmentEnabled then d4:SetAddonCompartmentEnabled("D4Bugs", userComp) end
         end
     end
 
@@ -843,20 +1242,29 @@ RefreshButtons = function()
         local _, totalDev, unreadDev = reg.GetDevAddonCounts()
         local dBtn = EnsureDevMinimapButton()
         if dBtn then
-            if reg.GetSetting("D4ERRORS_DEV_MMBTN") then
-                if d4.ShowMMBtn then d4:ShowMMBtn("D4BugsDev") end
-            else
-                if d4.HideMMBtn then d4:HideMMBtn("D4BugsDev") end
+            local showDevMM = reg.GetSetting("D4ERRORS_DEV_MMBTN")
+            if ui.lastDevMM ~= showDevMM then
+                ui.lastDevMM = showDevMM
+                if showDevMM then
+                    if d4.ShowMMBtn then d4:ShowMMBtn("D4BugsDev") end
+                else
+                    if d4.HideMMBtn then d4:HideMMBtn("D4BugsDev") end
+                end
             end
 
             local badgeCount = unreadDev > 0 and unreadDev or totalDev
-            if dBtn.d4ErrBadge then dBtn.d4ErrBadge:SetCount(badgeCount) end
-            if dBtn.d4CompartmentEntry then
-                dBtn.d4CompartmentEntry.text = badgeCount > 0 and ("D4BugsDev (" .. badgeCount .. ")") or "D4BugsDev"
+            if ui.lastDevBadge ~= badgeCount then
+                ui.lastDevBadge = badgeCount
+                if dBtn.d4ErrBadge then dBtn.d4ErrBadge:SetCount(badgeCount) end
+                if dBtn.d4CompartmentEntry then
+                    dBtn.d4CompartmentEntry.text = badgeCount > 0 and ("D4BugsDev (" .. badgeCount .. ")") or "D4BugsDev"
+                end
             end
 
-            if d4.SetAddonCompartmentEnabled then
-                d4:SetAddonCompartmentEnabled("D4BugsDev", reg.GetSetting("D4ERRORS_DEV_COMP"))
+            local devComp = reg.GetSetting("D4ERRORS_DEV_COMP")
+            if ui.lastDevComp ~= devComp then
+                ui.lastDevComp = devComp
+                if d4.SetAddonCompartmentEnabled then d4:SetAddonCompartmentEnabled("D4BugsDev", devComp) end
             end
         end
     end

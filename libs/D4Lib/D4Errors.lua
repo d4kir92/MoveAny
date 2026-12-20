@@ -35,11 +35,19 @@ local LIMITS = {
     answerCooldown = 60,
     ackCooldown = 10,
     needCooldown = 15,
-    maxHashesPerPull = 10,
+    maxHashesPerPull = 6,
     maxKnownInPull = 22,
     maxPayloadBytes = 900,
     chunkBytes = 190,
     maxChunks = 6,
+    maxHeardHave = 3,
+    sendInterval = 0.8,
+    maxSendQueue = 12,
+    maxInboundPerSec = 20,
+    maxIncomingChunks = 16,
+    chunkTTL = 60,
+    saveDebounce = 3.0,
+    uiDebounce = 0.25,
 }
 
 local reg = _G[REGISTRY_KEY]
@@ -86,6 +94,21 @@ if type(reg) ~= "table" then
         channelFilterInstalled = false,
         mmUserDB = {},
         mmDevDB = {},
+        heardHave = {},
+        heardNeed = {},
+        sendQueue = {},
+        sendQueueSet = {},
+        sendPumpActive = false,
+        lastSendAt = 0,
+        inSecWindow = 0,
+        inSecCount = 0,
+        dbDirty = false,
+        saveScheduled = false,
+        uiScheduled = false,
+        pendingUI = false,
+        addonMsgRegistered = false,
+        ownShortCache = nil,
+        ownServerCache = nil,
     }
 
     _G[REGISTRY_KEY] = reg
@@ -298,6 +321,7 @@ local function SplitSenderName(name)
 end
 
 local function GetOwnShortName()
+    if reg.ownShortCache and reg.ownShortCache ~= "" then return reg.ownShortCache end
     local d4 = reg.d4
     local getName = UnitNameUnmodified or UnitName
     if not getName then return "" end
@@ -308,7 +332,16 @@ local function GetOwnShortName()
         name = name .. " " .. surname
     end
 
+    reg.ownShortCache = name
     return name
+end
+
+local function GetOwnServerID()
+    if reg.ownServerCache ~= nil then return reg.ownServerCache end
+    local sid = GetServerID(UnitGUID and UnitGUID("player"))
+    if sid ~= nil then reg.ownServerCache = sid end
+
+    return sid
 end
 
 local function PruneTimestampMap(map, maxEntries)
@@ -407,6 +440,7 @@ local function CopyInboxEntry(src)
 end
 
 function reg.SaveDB()
+    reg.dbDirty = false
     local dbs = CollectDBs()
     if #dbs == 0 then return end
     PruneTimestampMap(reg.sentHashes, LIMITS.maxSentStored)
@@ -437,15 +471,6 @@ function reg.SaveDB()
             store.devUnlocked = nil
         end
 
-        if hasIgnored then
-            store.ignored = {}
-            for h, ts in pairs(reg.devIgnored) do
-                store.ignored[h] = ts
-            end
-        else
-            store.ignored = nil
-        end
-
         if reg.mmUserDB and type(reg.mmUserDB.minimapPos) == "number" then
             store.mmUserPos = reg.mmUserDB.minimapPos
         end
@@ -454,14 +479,42 @@ function reg.SaveDB()
             store.mmDevPos = reg.mmDevDB.minimapPos
         end
 
-        if hasInbox then
-            store.inbox = {}
-            for h, entry in pairs(reg.devInbox) do
-                store.inbox[h] = CopyInboxEntry(entry)
+        if i == 1 then
+            if hasIgnored then
+                store.ignored = {}
+                for h, ts in pairs(reg.devIgnored) do
+                    store.ignored[h] = ts
+                end
+            else
+                store.ignored = nil
+            end
+
+            if hasInbox then
+                store.inbox = {}
+                for h, entry in pairs(reg.devInbox) do
+                    store.inbox[h] = CopyInboxEntry(entry)
+                end
+            else
+                store.inbox = nil
             end
         else
+            store.ignored = nil
             store.inbox = nil
         end
+    end
+end
+
+function reg.ScheduleSaveDB()
+    reg.dbDirty = true
+    if reg.saveScheduled then return end
+    if C_Timer and C_Timer.After then
+        reg.saveScheduled = true
+        C_Timer.After(LIMITS.saveDebounce, function()
+            reg.saveScheduled = false
+            if reg.dbDirty then reg.SaveDB() end
+        end)
+    else
+        reg.SaveDB()
     end
 end
 
@@ -548,21 +601,47 @@ function reg.SetSetting(key, value)
     local cur = tonumber(reg.stamps[key]) or 0
     reg.stamps[key] = math.max(time(), cur + 1)
     reg.SaveDB()
-    reg.NotifyUI()
+    reg.NotifyUI(true)
 end
 
 function reg.AddUIListener(fn)
     if type(fn) == "function" then tinsert(reg.uiListeners, fn) end
 end
 
-function reg.NotifyUI()
-    for i = 1, #reg.uiListeners do
-        pcall(reg.uiListeners[i])
+function reg.NotifyUI(immediate)
+    if InCombatLockdown and InCombatLockdown() then
+        reg.pendingUI = true
+        return
     end
+
+    if immediate or not (C_Timer and C_Timer.After) then
+        reg.pendingUI = false
+        reg.uiScheduled = false
+        for i = 1, #reg.uiListeners do
+            pcall(reg.uiListeners[i])
+        end
+
+        return
+    end
+
+    if reg.uiScheduled then return end
+    reg.uiScheduled = true
+    C_Timer.After(LIMITS.uiDebounce, function()
+        reg.uiScheduled = false
+        if InCombatLockdown and InCombatLockdown() then
+            reg.pendingUI = true
+            return
+        end
+
+        reg.pendingUI = false
+        for i = 1, #reg.uiListeners do
+            pcall(reg.uiListeners[i])
+        end
+    end)
 end
 
 local function IsDeveloperOnOwnServer(short)
-    local ownServer = GetServerID(UnitGUID and UnitGUID("player"))
+    local ownServer = GetOwnServerID()
     if ownServer == nil then return false end
     for guid, devName in pairs(DEV_GUIDS) do
         if GetServerID(guid) == ownServer and string.lower(devName) == short then return true end
@@ -597,7 +676,7 @@ function reg.TryUnlockDeveloper(password)
     if HashPassword(password) ~= DEV_PW_HASH then return false end
     reg.devUnlocked = true
     reg.SaveDB()
-    reg.NotifyUI()
+    reg.NotifyUI(true)
     return true
 end
 
@@ -695,7 +774,21 @@ function reg.HasUnsentErrors()
     return false
 end
 
+local evFrame
+local function UpdateAddonMsgRegistration()
+    if evFrame == nil then return end
+    local shouldListen = (not (InCombatLockdown and InCombatLockdown())) and (reg.IsTrustedDeveloper() or reg.HasUnsentErrors())
+    if shouldListen and not reg.addonMsgRegistered then
+        reg.addonMsgRegistered = true
+        pcall(evFrame.RegisterEvent, evFrame, "CHAT_MSG_ADDON")
+    elseif not shouldListen and reg.addonMsgRegistered then
+        reg.addonMsgRegistered = false
+        pcall(evFrame.UnregisterEvent, evFrame, "CHAT_MSG_ADDON")
+    end
+end
+
 function reg.UpdateChannelMembership()
+    UpdateAddonMsgRegistration()
     local channel = reg.GetChannelName()
     if channel == nil then return end
     if IsChannelRestricted() then
@@ -727,7 +820,7 @@ function reg.UpdateChannelMembership()
     end
 end
 
-local function SendChannelPacket(payload)
+local function SendChannelPacketRaw(payload)
     if type(payload) ~= "string" or #payload > 255 then return false end
     if not C_ChatInfo or not C_ChatInfo.SendAddonMessage then return false end
     if IsChannelRestricted() then return false end
@@ -738,6 +831,55 @@ local function SendChannelPacket(payload)
     local ok = pcall(C_ChatInfo.SendAddonMessage, PREFIX, payload, "CHANNEL", id)
 
     return ok == true
+end
+
+local PumpSendQueue
+PumpSendQueue = function()
+    reg.sendPumpActive = false
+    if #reg.sendQueue == 0 then return end
+    if IsChannelRestricted() then return end
+    local now = GetTime and GetTime() or 0
+    local wait = LIMITS.sendInterval - (now - reg.lastSendAt)
+    if wait > 0 and C_Timer and C_Timer.After then
+        reg.sendPumpActive = true
+        C_Timer.After(wait, PumpSendQueue)
+        return
+    end
+
+    local payload = tremove(reg.sendQueue, 1)
+    if payload then
+        reg.sendQueueSet[payload] = nil
+        if SendChannelPacketRaw(payload) then reg.lastSendAt = now end
+    end
+
+    if #reg.sendQueue > 0 and C_Timer and C_Timer.After then
+        reg.sendPumpActive = true
+        C_Timer.After(LIMITS.sendInterval, PumpSendQueue)
+    end
+end
+
+local function SendChannelPacket(payload)
+    if type(payload) ~= "string" or #payload > 255 then return false end
+    if reg.sendQueueSet[payload] then return true end
+    if #reg.sendQueue >= LIMITS.maxSendQueue then return false end
+    local now = GetTime and GetTime() or 0
+    if #reg.sendQueue == 0 and not reg.sendPumpActive and not IsChannelRestricted() and (now - reg.lastSendAt >= LIMITS.sendInterval or reg.lastSendAt == 0) then
+        if SendChannelPacketRaw(payload) then
+            reg.lastSendAt = now
+            return true
+        end
+
+        return false
+    end
+
+    reg.sendQueueSet[payload] = true
+    tinsert(reg.sendQueue, payload)
+    if not reg.sendPumpActive and C_Timer and C_Timer.After then
+        reg.sendPumpActive = true
+        C_Timer.After(LIMITS.sendInterval, PumpSendQueue)
+    end
+
+    return true
 end
 
 IsAddonOutdated = function(addonName)
@@ -807,7 +949,7 @@ local function HandlePullRequest(sender, knownCsv)
     end
 
     if markedAny then
-        reg.SaveDB()
+        reg.ScheduleSaveDB()
         reg.NotifyUI()
     end
 
@@ -817,15 +959,19 @@ local function HandlePullRequest(sender, knownCsv)
     end
 
     reg.lastAnsweredQ = now
-    local jitter = 1.0 + math.random() * 4.0
+    reg.heardHave = {}
+    reg.heardNeed = {}
+    local jitter = 1.0 + math.random() * 11.0
     local sentCount = 0
     for i = 1, #toReport do
         if sentCount >= LIMITS.maxHashesPerPull then break end
         sentCount = sentCount + 1
         local entry = toReport[i]
-        local delay = jitter + (sentCount - 1) * 0.4
+        local delay = jitter + (sentCount - 1) * 0.9
         local function SendHash()
             if entry.sent or reg.sentHashes[entry.hash] ~= nil then return end
+            if reg.heardNeed[entry.hash] then return end
+            if (reg.heardHave[entry.hash] or 0) >= LIMITS.maxHeardHave then return end
             local packet = string.format(
                 "H;%s;%s;%s;%s;%d",
                 entry.hash,
@@ -873,7 +1019,7 @@ local function HandleHavePacket(sender, hash, addon, ver, flavor, countStr)
 
         existing.players = CountTable(existing.senders)
         existing.lastTime = time()
-        reg.SaveDB()
+        reg.ScheduleSaveDB()
         reg.NotifyUI()
         SendAck(hash)
         return
@@ -946,6 +1092,23 @@ local function HandleNeedPacket(sender, hash, targetShort)
     end
 end
 
+local function CleanupStaleChunks(now)
+    local count = 0
+    for key, buf in pairs(reg.incomingChunks) do
+        if now - (buf.createdAt or 0) > LIMITS.chunkTTL then
+            reg.incomingChunks[key] = nil
+        else
+            count = count + 1
+        end
+    end
+
+    for h, pend in pairs(reg.pendingNeeds) do
+        if now - (pend.requestedAt or 0) > LIMITS.chunkTTL then reg.pendingNeeds[h] = nil end
+    end
+
+    return count
+end
+
 local function HandleDataPacket(sender, hash, idxStr, totalStr, chunk)
     if not reg.IsTrustedDeveloper() then return end
     if type(hash) ~= "string" or not hash:match("^[0-9a-fA-F]+$") or #hash ~= 8 then return end
@@ -958,14 +1121,18 @@ local function HandleDataPacket(sender, hash, idxStr, totalStr, chunk)
     local idx = tonumber(idxStr)
     local total = tonumber(totalStr)
     if idx == nil or total == nil or idx < 1 or total < 1 or total > LIMITS.maxChunks or idx > total then return end
+    local now = GetTime and GetTime() or 0
+    local activeChunks = CleanupStaleChunks(now)
     local senderShort = SplitSenderName(sender) or "unknown"
     local key = hash .. ":" .. senderShort
     local buf = reg.incomingChunks[key]
     if buf == nil or buf.total ~= total then
+        if buf == nil and activeChunks >= LIMITS.maxIncomingChunks then return end
         buf = {
             total = total,
             received = 0,
             parts = {},
+            createdAt = now,
         }
 
         reg.incomingChunks[key] = buf
@@ -1003,7 +1170,7 @@ local function HandleDataPacket(sender, hash, idxStr, totalStr, chunk)
         unread = true,
     }
 
-    reg.SaveDB()
+    reg.ScheduleSaveDB()
     reg.NotifyUI()
     SendAck(hash)
 end
@@ -1015,7 +1182,7 @@ local function HandleAckPacket(sender, hash)
     reg.sentHashes[hash] = time()
     local entry = reg.byHash[hash]
     if entry then entry.sent = true end
-    reg.SaveDB()
+    reg.ScheduleSaveDB()
     reg.NotifyUI()
     reg.UpdateChannelMembership()
 end
@@ -1025,6 +1192,14 @@ function reg.OnAddonMessage(prefix, msg, channel, sender)
     local d4 = reg.d4
     if d4 and d4.CanAccessValues and not d4:CanAccessValues(prefix, msg, channel, sender) then return end
     if type(msg) ~= "string" or type(sender) ~= "string" then return end
+    local now = GetTime and GetTime() or 0
+    if now - reg.inSecWindow >= 1 then
+        reg.inSecWindow = now
+        reg.inSecCount = 0
+    end
+
+    if reg.inSecCount >= LIMITS.maxInboundPerSec then return end
+    reg.inSecCount = reg.inSecCount + 1
     local ownLow = string.lower(GetOwnShortName())
     local senderShort = SplitSenderName(sender)
     if ownLow ~= "" and senderShort == ownLow then return end
@@ -1034,9 +1209,18 @@ function reg.OnAddonMessage(prefix, msg, channel, sender)
         HandlePullRequest(sender, knownCsv)
     elseif kind == "H;" then
         local hash, addon, ver, flavor, countStr = msg:match("^H;([^;]+);([^;]+);([^;]+);([^;]+);([^;]+)$")
+        if type(hash) == "string" and #hash == 8 then
+            local hLow = string.lower(hash)
+            reg.heardHave[hLow] = (reg.heardHave[hLow] or 0) + 1
+        end
+
         HandleHavePacket(sender, hash, addon, ver, flavor, countStr)
     elseif kind == "N;" then
         local hash, targetShort = msg:match("^N;([^;]+);([^;]+)$")
+        if type(hash) == "string" and #hash == 8 and reg.IsDeveloperSender(sender) then
+            reg.heardNeed[string.lower(hash)] = true
+        end
+
         HandleNeedPacket(sender, hash, targetShort)
     elseif kind == "D;" then
         local hash, idxStr, totalStr, chunk = msg:match("^D;([^;]+);([^;]+);([^;]+);(.*)$")
@@ -1341,12 +1525,13 @@ if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
     pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
 end
 
-local evFrame = CreateFrame("Frame")
+evFrame = CreateFrame("Frame")
 for _, ev in ipairs({
     "ADDON_LOADED",
     "PLAYER_LOGIN",
     "PLAYER_ENTERING_WORLD",
-    "CHAT_MSG_ADDON",
+    "PLAYER_LOGOUT",
+    "PLAYER_REGEN_DISABLED",
     "PLAYER_REGEN_ENABLED",
     "ADDON_RESTRICTION_STATE_CHANGED",
     "ADDON_ACTION_BLOCKED",
@@ -1377,6 +1562,7 @@ evFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
         HookBugGrabber()
         InstallChannelNoticeFilter()
         reg.LoadDB()
+        UpdateAddonMsgRegistration()
         if C_Timer and C_Timer.After then
             C_Timer.After(1.5, function()
                 reg.LoadDB()
@@ -1388,7 +1574,12 @@ evFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             loginPullScheduled = true
             if C_Timer and C_Timer.After then C_Timer.After(12, RunLoginSync) end
         end
+    elseif event == "PLAYER_LOGOUT" then
+        if reg.dbDirty then reg.SaveDB() end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        UpdateAddonMsgRegistration()
     elseif event == "PLAYER_REGEN_ENABLED" or event == "ADDON_RESTRICTION_STATE_CHANGED" then
+        UpdateAddonMsgRegistration()
         if not IsChannelRestricted() then
             for channel in pairs(reg.pendingHides) do
                 reg.pendingHides[channel] = nil
@@ -1396,7 +1587,10 @@ evFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             end
 
             if reg.pendingChannelUpdate then reg.UpdateChannelMembership() end
+            if #reg.sendQueue > 0 and not reg.sendPumpActive then PumpSendQueue() end
         end
+
+        if reg.pendingUI and not (InCombatLockdown and InCombatLockdown()) then reg.NotifyUI(true) end
     elseif event == "ADDON_ACTION_BLOCKED" then
         if type(a1) == "string" and reg.addons[a1] then
             reg.CaptureError("[ADDON_ACTION_BLOCKED] " .. tostring(a2 or ""), nil, "BLOCKED", a1)

@@ -1,17 +1,32 @@
 local _, D4 = ...
-local initRealms = false
-local initRealmLangs = false
-local missingRealmNameOnce = true
-local missingRealms = {}
-local realms = {}
-local realmsSupported = false
-local missingRealmLangs = {}
+local REGISTRY_KEY = "D4RealmsRegistry"
+local shared = _G[REGISTRY_KEY]
+if type(shared) ~= "table" then
+    shared = {
+        initRealms = false,
+        initRealmLangs = false,
+        missingRealmNameOnce = true,
+        missingRealms = {},
+        realms = {},
+        realmsSupported = false,
+        missingRealmLangs = {},
+        realmLangs = {},
+        missingRegionOnce = true,
+        missingWoWBuildOnce = true,
+        fallbackRealmsLoaded = false,
+        realmData = {},
+        ownerAddon = D4,
+    }
+
+    _G[REGISTRY_KEY] = shared
+end
+
 local region = GetCurrentRegion and GetCurrentRegion() or 1
-local realmLangs = {}
-local missingRegionOnce = true
-local missingWoWBuildOnce = true
-local fallbackRealmsLoaded = false
-local realmData = {}
+local missingRealms = shared.missingRealms
+local realms = shared.realms
+local missingRealmLangs = shared.missingRealmLangs
+local realmLangs = shared.realmLangs
+local realmData = shared.realmData
 local regions = {
     ["US"] = 1,
     ["KR"] = 2,
@@ -44,14 +59,15 @@ end
 
 function D4:AddRealmData(func)
     if D4:IsForever() then return end
+    if shared.ownerAddon ~= D4 or shared.fallbackRealmsLoaded then return end
     table.insert(realmData, func)
 end
 
 function D4:MissingRealmRegion(reg)
     if regionsWithoutRealms[reg] then return end
     if D4:IsForever() then return end
-    if missingRegionOnce == false then return end
-    missingRegionOnce = false
+    if shared.missingRegionOnce == false then return end
+    shared.missingRegionOnce = false
     D4:MSG("[D4] Missing REGION", reg)
 end
 
@@ -72,28 +88,31 @@ local function LoadRealmLocale(locale)
 end
 
 local function LoadFallbackRealms()
-    if fallbackRealmsLoaded then return end
-    fallbackRealmsLoaded = true
+    if shared.fallbackRealmsLoaded then return end
+    shared.fallbackRealmsLoaded = true
     local clientLocale = GetLocale()
     for i = 1, #realmLocales do
         if realmLocales[i] ~= clientLocale then LoadRealmLocale(realmLocales[i]) end
     end
 
-    realmsSupported = next(realms) ~= nil
+    shared.realmsSupported = next(realms) ~= nil
+    for i = #realmData, 1, -1 do
+        realmData[i] = nil
+    end
 end
 
 local function InitRealms()
-    if initRealms then return end
-    initRealms = true
+    if shared.initRealms then return end
+    shared.initRealms = true
     if D4:IsForever() then return end
-    if #realmData == 0 and missingWoWBuildOnce then
-        missingWoWBuildOnce = false
+    if #realmData == 0 and shared.missingWoWBuildOnce then
+        shared.missingWoWBuildOnce = false
         D4:MSG("[D4] Missing WoW-Build", D4:GetWoWBuildNr())
     end
 
     LoadRealmLocale(GetLocale())
-    realmsSupported = next(realms) ~= nil
-    if realmsSupported == false then LoadFallbackRealms() end
+    shared.realmsSupported = next(realms) ~= nil
+    if shared.realmsSupported == false then LoadFallbackRealms() end
 end
 
 local function FindRealmLang(realmName)
@@ -105,10 +124,10 @@ end
 function D4:GetRealmLang(realmName)
     if D4:IsForever() or D4:IsSecret(realmName) then return "" end
     InitRealms()
-    if realmsSupported == false then return "" end
+    if shared.realmsSupported == false then return "" end
     if realmName == nil then
-        if missingRealmNameOnce then
-            missingRealmNameOnce = false
+        if shared.missingRealmNameOnce then
+            shared.missingRealmNameOnce = false
             D4:MSG("[D4] Realmname is nil!")
         end
         return ""
@@ -163,8 +182,8 @@ end
 
 function D4:GetRealmFlag(realmName)
     if D4:IsForever() or D4:IsSecret(realmName) then return "" end
-    if initRealmLangs == false then
-        initRealmLangs = true
+    if shared.initRealmLangs == false then
+        shared.initRealmLangs = true
         InitRealmLangs()
     end
 

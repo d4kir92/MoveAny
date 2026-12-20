@@ -403,6 +403,8 @@ function D4:CreateGuildMap(options)
 
     function Guild.CanSend()
         if not Guild.IsSharing() or not IsInGuild() or C_ChatInfo == nil or C_ChatInfo.SendAddonMessage == nil then return false end
+        if InCombatLockdown and InCombatLockdown() then return false end
+        if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return false end
         if C_GuildInfo ~= nil and C_GuildInfo.CanSpeakInGuildChat ~= nil and not C_GuildInfo.CanSpeakInGuildChat() then return false end
 
         return true
@@ -433,7 +435,18 @@ function D4:CreateGuildMap(options)
     end
 
     function Guild.RefreshTicker()
-        local active = Guild.IsSharing() and IsInGuild()
+        local isActive = Guild.IsActive()
+        if Guild.frame ~= nil then
+            if isActive and not Guild.addonRegistered then
+                Guild.addonRegistered = true
+                Guild.frame:RegisterEvent("CHAT_MSG_ADDON")
+            elseif not isActive and Guild.addonRegistered then
+                Guild.addonRegistered = false
+                Guild.frame:UnregisterEvent("CHAT_MSG_ADDON")
+            end
+        end
+
+        local active = isActive and Guild.IsSharing() and IsInGuild()
         if active and Guild.ticker == nil then
             Guild.lastSent.time = nil
             Guild.ticker = C_Timer.NewTicker(Guild.sendInterval, Guild.Broadcast)
@@ -1574,7 +1587,7 @@ function D4:CreateGuildMap(options)
 
     function Guild.OnEvent(_, event, ...)
         if not Guild.IsActive() then
-            Guild.RefreshTicker()
+            if event ~= "CHAT_MSG_ADDON" then Guild.RefreshTicker() end
 
             return
         end
@@ -1637,7 +1650,8 @@ function D4:CreateGuildMap(options)
     Guild.frame:RegisterEvent("PLAYER_GUILD_UPDATE")
     Guild.frame:RegisterEvent("GROUP_ROSTER_UPDATE")
     Guild.frame:RegisterEvent("GUILD_ROSTER_UPDATE")
-    Guild.frame:RegisterEvent("CHAT_MSG_ADDON")
+    Guild.addonRegistered = false
+    Guild.RefreshTicker()
     Guild.frame:SetScript("OnEvent", D4.ProfileEvent ~= nil and D4.ProfileEvent("guildmap OnEvent", Guild.OnEvent) or Guild.OnEvent)
     Guild.updater = CreateFrame("Frame", nil, WorldMapFrame)
     Guild.updater:SetScript("OnUpdate", D4.Profile ~= nil and D4.Profile("guildmap OnUpdate", Guild.OnUpdate) or Guild.OnUpdate)

@@ -1,8 +1,37 @@
 local AddonName, D4 = ...
+local REGISTRY_KEY = "D4VersionsRegistry"
 local pre = AddonName .. "D4PREFIX"
 if #pre > 16 then pre = "D4VERSION" end
 D4.VersionTab = D4.VersionTab or {}
-if C_ChatInfo then C_ChatInfo.RegisterAddonMessagePrefix(pre) end
+if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(pre) end
+
+local reg = _G[REGISTRY_KEY]
+if type(reg) ~= "table" then
+    reg = {
+        entries = {},
+        byLower = {},
+        prefixes = {},
+        broadcastQueue = {},
+        broadcastStarted = false,
+        chatRegistered = false,
+    }
+
+    _G[REGISTRY_KEY] = reg
+end
+
+local VERSION_CHANNELS = {
+    PARTY = true,
+    RAID = true,
+    INSTANCE_CHAT = true,
+    GUILD = true,
+}
+
+local function IsPlainVersion(ver)
+    if type(ver) ~= "string" or #ver > 16 then return false end
+
+    return string.match(ver, "^%d+%.%d+$") ~= nil or string.match(ver, "^%d+%.%d+%.%d+$") ~= nil
+end
+
 function D4:SetVersion(icon, ver)
     icon = icon or D4:GetAddonIcon()
     ver = ver or D4:GetAddonVersion()
@@ -16,27 +45,28 @@ function D4:SetVersion(icon, ver)
         return false
     end
 
-    if D4.VersionTab[string.lower(AddonName)] ~= nil then
+    local index = string.lower(AddonName)
+    if D4.VersionTab[index] ~= nil then
         D4:MSG("|cffff0000[SetVersion] VERSION ALREADY SET", AddonName)
         return false
     end
 
-    local index = string.lower(AddonName)
-    D4.VersionTab[index] = {}
-    D4.VersionTab[index].name = AddonName
-    D4.VersionTab[index].version = ver
-    D4.VersionTab[index].icon = icon
-    D4.VersionTab[index].foundHigher = false
-    local nameOrder = {}
-    for k, v in pairs(D4.VersionTab) do
-        tinsert(nameOrder, string.lower(k))
-    end
+    local entry = {
+        name = AddonName,
+        version = ver,
+        icon = icon,
+        foundHigher = false,
+        prefix = pre,
+        d4 = D4,
+    }
 
-    table.sort(nameOrder)
-    local id = 0
-    for i, v in pairs(nameOrder) do
-        id = id + 1
-        D4.VersionTab[string.lower(v)].id = id
+    D4.VersionTab[index] = entry
+    reg.byLower[index] = entry
+    reg.prefixes[pre] = true
+    tinsert(reg.entries, entry)
+    table.sort(reg.entries, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
+    for i = 1, #reg.entries do
+        reg.entries[i].id = i
     end
 end
 
@@ -47,7 +77,10 @@ function D4:GetVersion(name)
         return false
     end
 
-    if AddonName and D4.VersionTab[string.lower(na)] then return D4.VersionTab[string.lower(na)].version end
+    local key = string.lower(na)
+    local entry = D4.VersionTab[key] or reg.byLower[key]
+    if entry then return entry.version end
+
     return nil
 end
 
@@ -57,7 +90,10 @@ function D4:FoundHigher(name)
         return false
     end
 
-    if name and D4.VersionTab[string.lower(name)] then return D4.VersionTab[string.lower(name)].foundHigher end
+    local key = string.lower(name)
+    local entry = D4.VersionTab[key] or reg.byLower[key]
+    if entry then return entry.foundHigher end
+
     return false
 end
 
@@ -73,12 +109,8 @@ function D4:IsHigherVersion(ov1, ov2, ov3, cv1, cv2, cv3)
             if ov3 > cv3 then return true end
         end
     end
-    return false
-end
 
-local function IsPlainVersion(ver)
-    if type(ver) ~= "string" or #ver > 16 then return false end
-    return string.match(ver, "^%d+%.%d+$") ~= nil or string.match(ver, "^%d+%.%d+%.%d+$") ~= nil
+    return false
 end
 
 function D4:CheckVersion(name, ver)
@@ -89,65 +121,104 @@ function D4:CheckVersion(name, ver)
 
     if D4.AnySecret and D4:AnySecret(ver) then return false end
     if not IsPlainVersion(ver) then return false end
+    local key = string.lower(name)
+    local entry = D4.VersionTab[key] or reg.byLower[key]
+    if entry == nil or entry.foundHigher then return false end
     local ov1, ov2, ov3 = string.split(".", ver)
-    local cv1, cv2, cv3 = string.split(".", D4:GetVersion(name) or "0.0.0")
+    local cv1, cv2, cv3 = string.split(".", entry.version or "0.0.0")
     local higher = D4:IsHigherVersion(ov1, ov2, ov3, cv1, cv2, cv3)
-    if higher and name and D4.VersionTab and D4.VersionTab[string.lower(name)] and not D4.VersionTab[string.lower(name)].foundHigher then
-        D4.VersionTab[string.lower(name)].foundHigher = true
-        D4:MSG(string.format("New Version available (v%s -> v%s)", D4:GetVersion(name), ver))
+    if higher then
+        entry.foundHigher = true
+        local ownerD4 = entry.d4 or D4
+        ownerD4:MSG(string.format("New Version available (v%s -> v%s)", entry.version, ver))
     end
 end
 
-local VERSION_CHANNELS = {
-    PARTY = true,
-    RAID = true,
-    INSTANCE_CHAT = true,
-    GUILD = true
-}
+if reg.frame ~= nil then return end
+
+local function GetBroadcastChannel()
+    if IsInGroup and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return "INSTANCE_CHAT" end
+    if IsInRaid and IsInRaid() then return "RAID" end
+    if IsInGroup and IsInGroup() then return "PARTY" end
+    if IsInGuild and IsInGuild() then return "GUILD" end
+
+    return nil
+end
+
+local function CanSendVersion()
+    if C_ChatInfo == nil or C_ChatInfo.SendAddonMessage == nil then return false end
+    if InCombatLockdown and InCombatLockdown() then return false end
+    if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return false end
+
+    return true
+end
+
+local PumpBroadcast
+PumpBroadcast = function()
+    if #reg.broadcastQueue == 0 then return end
+    if not CanSendVersion() then
+        if C_Timer and C_Timer.After then C_Timer.After(5, PumpBroadcast) end
+        return
+    end
+
+    local chatType = GetBroadcastChannel()
+    if chatType == nil then
+        reg.broadcastQueue = {}
+        return
+    end
+
+    local entry = tremove(reg.broadcastQueue, 1)
+    if entry and entry.version and entry.prefix then
+        pcall(C_ChatInfo.SendAddonMessage, entry.prefix, string.format("A;%s;V;%s", entry.name, entry.version), chatType)
+    end
+
+    if #reg.broadcastQueue > 0 and C_Timer and C_Timer.After then C_Timer.After(1.0, PumpBroadcast) end
+end
 
 local f = CreateFrame("FRAME")
+reg.frame = f
+
+local function SetChatListening(on)
+    if on and not reg.chatRegistered then
+        reg.chatRegistered = true
+        D4:RegisterEvent(f, "CHAT_MSG_ADDON")
+    elseif not on and reg.chatRegistered then
+        reg.chatRegistered = false
+        D4:UnregisterEvent(f, "CHAT_MSG_ADDON")
+    end
+end
+
 D4:RegisterEvent(f, "PLAYER_ENTERING_WORLD")
 D4:RegisterEvent(f, "PLAYER_REGEN_ENABLED")
 D4:RegisterEvent(f, "PLAYER_REGEN_DISABLED")
-D4:OnEvent(f, function(sel, event, ...)
+D4:OnEvent(f, function(_, event, ...)
     if event == "PLAYER_REGEN_ENABLED" then
-        D4:RegisterEvent(f, "CHAT_MSG_ADDON")
+        if reg.broadcastStarted then SetChatListening(true) end
     elseif event == "PLAYER_REGEN_DISABLED" then
-        D4:UnregisterEvent(f, "CHAT_MSG_ADDON")
+        SetChatListening(false)
     elseif event == "CHAT_MSG_ADDON" then
         local pref, msg, channel = ...
         if D4.AnySecret and D4:AnySecret(pref, msg, channel) then return end
-        if pref == pre and type(msg) == "string" and VERSION_CHANNELS[channel] then
-            local a, name, v, ver, extra = string.split(";", msg)
-            if a == "A" and v == "V" and extra == nil and AddonName == name and ver and not D4:FoundHigher(name) then D4:CheckVersion(name, ver) end
+        if not reg.prefixes[pref] or type(msg) ~= "string" or not VERSION_CHANNELS[channel] then return end
+        local a, name, v, ver, extra = string.split(";", msg)
+        if a == "A" and v == "V" and extra == nil and name and ver then
+            local entry = reg.byLower[string.lower(name)]
+            if entry and entry.prefix == pref and not entry.foundHigher then
+                (entry.d4 or D4):CheckVersion(name, ver)
+            end
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
         D4:UnregisterEvent(f, event)
-        D4:After(3, function()
-            if C_ChatInfo and D4.VersionTab[string.lower(AddonName)] then
-                D4:RegisterEvent(f, "CHAT_MSG_ADDON")
-                D4:After(2, function()
-                    local id = D4.VersionTab[string.lower(AddonName)].id or 0
-                    D4:After(id * 0.1, function()
-                        local ver = D4:GetVersion()
-                        if ver == nil then D4:MSG(AddonName, 0, "|cffff0000MISSING VERSION", AddonName) end
-                        if ver then
-                            local chatType
-                            if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
-                                chatType = "INSTANCE_CHAT"
-                            elseif IsInRaid() then
-                                chatType = "RAID"
-                            elseif IsInGroup() then
-                                chatType = "PARTY"
-                            elseif IsInGuild() then
-                                chatType = "GUILD"
-                            end
-
-                            if chatType then C_ChatInfo.SendAddonMessage(pre, string.format("A;%s;V;%s", AddonName, ver), chatType) end
-                        end
-                    end, "D4 PLAYER_ENTERING_WORLD 2")
-                end, "D4 PLAYER_ENTERING_WORLD 1")
+        D4:After(5, function()
+            reg.broadcastStarted = true
+            if not (InCombatLockdown and InCombatLockdown()) then SetChatListening(true) end
+            if #reg.entries == 0 then return end
+            reg.broadcastQueue = {}
+            for i = 1, #reg.entries do
+                tinsert(reg.broadcastQueue, reg.entries[i])
             end
+
+            PumpBroadcast()
         end, "[D4] CHECK VERSION")
     end
 end, "VERSION")

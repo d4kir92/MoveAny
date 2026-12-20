@@ -64,7 +64,10 @@ local function SetupScreenBounds(win, tab)
     win:SetClampRectInsets(0, 0, 0, 0)
     win:HookScript("OnShow", KeepWindowOnScreen)
     win:HookScript("OnSizeChanged", KeepWindowOnScreen)
-    win:HookScript("OnUpdate", function(sel)
+    win:HookScript("OnUpdate", function(sel, elapsed)
+        sel.screenBoundsElapsed = (sel.screenBoundsElapsed or 0) + (elapsed or 0)
+        if sel.screenBoundsElapsed < 0.5 then return end
+        sel.screenBoundsElapsed = 0
         local scale = sel:GetEffectiveScale()
         if scale <= 0 then return end
         local parentScale = UIParent:GetEffectiveScale()
