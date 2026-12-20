@@ -1,6 +1,15 @@
 local _, D4 = ...
-local zoneCrossings = {}
-zoneCrossings[1411] = {
+local REGISTRY_KEY = "D4ZoneCrossingsRegistry"
+local shared = _G[REGISTRY_KEY]
+if type(shared) ~= "table" then
+	local zoneCrossings = {}
+	shared = {
+		zoneCrossings = zoneCrossings,
+		resolvedCrossings = {},
+	}
+
+	_G[REGISTRY_KEY] = shared
+	zoneCrossings[1411] = {
 	{0.352, 0.425, 1413},
 	{0.456, 0.124, 1454},
 }
@@ -339,13 +348,15 @@ zoneCrossings[1955] = {
 	{0.764, 0.433, 1952},
 }
 
-zoneCrossings[2548] = {
-	{0.16, 0.69, 1433, foreverOnly = true},
-	{0.253, 0.71, 1435, foreverOnly = true},
-	{0.32, 0.3, 1418, up = true, foreverOnly = true},
-}
+	zoneCrossings[2548] = {
+		{0.16, 0.69, 1433, foreverOnly = true},
+		{0.253, 0.71, 1435, foreverOnly = true},
+		{0.32, 0.3, 1418, up = true, foreverOnly = true},
+	}
+end
 
-local resolvedCrossings = {}
+local zoneCrossings = shared.zoneCrossings
+local resolvedCrossings = shared.resolvedCrossings
 function D4:GetZoneCrossings(uiMapID)
 	if uiMapID == nil or zoneCrossings[uiMapID] == nil then return nil end
 	if resolvedCrossings[uiMapID] == nil then

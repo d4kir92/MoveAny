@@ -1,183 +1,192 @@
-local addonName, D4 = ...
+local curAddonName, curD4 = ...
 
-local Profiler = {
-	active = false,
-	internal = false,
-	stats = {},
-	child = {},
-	childMem = {},
-	spikes = {},
-	spikeMax = 40,
-	spikeLast = nil,
-	skipNextSpike = false,
-	spikeSelfSkipped = 0,
-	caches = {},
-	stateSampleCap = 256,
-	pctScratch = {},
-	depth = 0,
-	frameTotal = 0,
-	frames = 0,
-	frameSum = 0,
-	framePeak = 0,
-	startedAt = nil,
-	elapsed = 0,
-	startAddonMem = nil,
-	endAddonMem = nil,
-	startAddonCpu = nil,
-	endAddonCpu = nil,
-	originals = {},
-	scriptOriginals = {},
-	sortKey = "self",
-	maxRows = 40,
-	rowHeight = 16,
-	refreshInterval = 0.5,
-	skip = {
-		Profile = true,
-		ProfileEvent = true,
-		ProfileLap = true,
-		ProfileTable = true,
-		Profiler = true,
-		ToggleProfiler = true,
-		StartProfiler = true,
-		StopProfiler = true,
-		ResetProfiler = true,
-		ShowProfilerReport = true,
-		LoadMark = true,
-		TraceEnv = true,
-		SetupProfiler = true,
-		ProfilerCommand = true,
-	},
-	skipTables = {
-		Profiler = true,
-		LoadTrace = true,
-	},
-	tables = {},
-	frameSelf = {},
-	history = {},
-	historyIndex = 0,
-	historyCount = 0,
-	historySize = 141,
-	historyTop = 4,
-	barWidth = 4,
-	graphHeight = 80,
-	graphTop = 94,
-	headerTop = 182,
-	rowsTop = 202,
-	graphInterval = 0.1,
-	graphScales = {1, 2, 5, 10, 20, 50, 100, 200, 500},
-	budget = 1000 / 60,
-	states = {},
-	worstFrames = {},
-	worstMax = 10,
-	lastKey = nil,
-	lastMemory = nil,
-	reportMaxMethods = 60,
-	reportMaxTotal = 20,
-	reportMaxCalls = 20,
-}
-
-D4.Profiler = Profiler
-Profiler.options = {}
-Profiler.skipLabels = {}
-Profiler.libKeys = {}
-for key in pairs(D4) do
-	if type(key) == "string" then Profiler.libKeys[key] = true end
-end
-
-function D4:SetupProfiler(options)
-	if type(options) ~= "table" then return end
-	Profiler.options = options
-	for _, name in ipairs(options.skipTables or {}) do
-		Profiler.skipTables[name] = true
-	end
-
-	for _, name in ipairs(options.skipMethods or {}) do
-		Profiler.skip[name] = true
-	end
-
-	for _, label in ipairs(options.skipLabels or {}) do
-		Profiler.skipLabels[label] = true
-	end
-end
-
-function Profiler.DB()
-	local options = Profiler.options
-	local db = type(options.db) == "function" and options.db() or nil
-	if type(db) ~= "table" and D4.GetDbTab then db = D4:GetDbTab() end
-	if type(db) ~= "table" then
-		Profiler.memoryDB = Profiler.memoryDB or {}
-		db = Profiler.memoryDB
-	end
-
-	return db
-end
-
-function Profiler.HasStoredDB()
-	local options = Profiler.options
-	if type(options.db) == "function" and type(options.db()) == "table" then return true end
-
-	return D4.GetDbTab ~= nil and type(D4:GetDbTab()) == "table"
-end
-
-function Profiler.GetCommand()
-	return Profiler.options.command or ("/d4profile " .. addonName)
-end
-
-function Profiler.GetTitle()
-	return Profiler.options.title or addonName
-end
-
-function D4:ProfilerCommand(msg)
-	local cmd = string.lower(tostring(msg or ""):match("^%s*(%S*)") or "")
-	if cmd == "start" then
-		D4:StartProfiler()
-	elseif cmd == "stop" then
-		D4:StopProfiler()
-	elseif cmd == "report" then
-		D4:ShowProfilerReport()
-	elseif cmd == "reset" then
-		D4:ResetProfiler()
-	else
-		D4:ToggleProfiler()
-	end
-end
-
-do
-	local registry = _G["D4ProfilerRegistry"]
-	if type(registry) ~= "table" then
-		registry = {}
-		_G["D4ProfilerRegistry"] = registry
-		SLASH_D4PROFILE1 = "/d4profile"
-		SlashCmdList["D4PROFILE"] = function(msg)
-			local name, rest = tostring(msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
-			local target = nil
-			for key, entry in pairs(registry) do
-				if name ~= "" and string.lower(key) == string.lower(name) then target = entry end
-			end
-
-			if target == nil then
-				local names = {}
-				for key in pairs(registry) do
-					tinsert(names, key)
-				end
-
-				table.sort(names)
-				print("|cff55d2ff/d4profile <addon> [start|stop|report|reset]|r - " .. table.concat(names, ", "))
-
-				return
-			end
-
-			target.Command(rest)
+local registry = _G["D4ProfilerRegistry"]
+if type(registry) ~= "table" then
+	registry = {}
+	_G["D4ProfilerRegistry"] = registry
+	SLASH_D4PROFILE1 = "/d4profile"
+	SlashCmdList["D4PROFILE"] = function(msg)
+		local name, rest = tostring(msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
+		local target = nil
+		for key, entry in pairs(registry) do
+			if name ~= "" and string.lower(key) == string.lower(name) then target = entry end
 		end
+
+		if target == nil then
+			local names = {}
+			for key in pairs(registry) do
+				tinsert(names, key)
+			end
+
+			table.sort(names)
+			print("|cff55d2ff/d4profile <addon> [start|stop|report|reset]|r - " .. table.concat(names, ", "))
+
+			return
+		end
+
+		target.Command(rest)
+	end
+end
+
+local sharedLibKeys = _G["D4ProfilerLibKeys"]
+if type(sharedLibKeys) ~= "table" then
+	sharedLibKeys = {}
+	for key in pairs(curD4) do
+		if type(key) == "string" then sharedLibKeys[key] = true end
 	end
 
-	registry[addonName] = {
-		Command = function(rest) D4:ProfilerCommand(rest) end,
-		IsActive = function() return Profiler.active == true end,
-		CanAutoStart = function() return Profiler.HasStoredDB() end,
-		GetCommand = function() return Profiler.GetCommand() end,
-	}
+	_G["D4ProfilerLibKeys"] = sharedLibKeys
 end
+
+local sharedEntryWrappers = _G["D4ProfilerEntryWrappers"]
+if type(sharedEntryWrappers) ~= "table" then
+	sharedEntryWrappers = setmetatable({}, {__mode = "k"})
+	_G["D4ProfilerEntryWrappers"] = sharedEntryWrappers
+end
+
+if type(_G["D4ProfilerInit"]) ~= "function" then
+	_G["D4ProfilerInit"] = function(addonName, D4, Profiler, stub)
+		local defaults = {
+			active = false,
+			internal = false,
+			stats = {},
+			child = {},
+			childMem = {},
+			spikes = {},
+			spikeMax = 40,
+			spikeLast = nil,
+			skipNextSpike = false,
+			spikeSelfSkipped = 0,
+			caches = {},
+			stateSampleCap = 256,
+			pctScratch = {},
+			depth = 0,
+			frameTotal = 0,
+			frames = 0,
+			frameSum = 0,
+			framePeak = 0,
+			startedAt = nil,
+			elapsed = 0,
+			startAddonMem = nil,
+			endAddonMem = nil,
+			startAddonCpu = nil,
+			endAddonCpu = nil,
+			originals = {},
+			scriptOriginals = {},
+			sortKey = "self",
+			maxRows = 40,
+			rowHeight = 16,
+			refreshInterval = 0.5,
+			skip = {
+				Profile = true,
+				ProfileEvent = true,
+				ProfileLap = true,
+				ProfileTable = true,
+				Profiler = true,
+				ToggleProfiler = true,
+				StartProfiler = true,
+				StopProfiler = true,
+				ResetProfiler = true,
+				ShowProfilerReport = true,
+				LoadMark = true,
+				TraceEnv = true,
+				SetupProfiler = true,
+				ProfilerCommand = true,
+			},
+			skipTables = {
+				Profiler = true,
+				LoadTrace = true,
+			},
+			tables = {},
+			frameSelf = {},
+			history = {},
+			historyIndex = 0,
+			historyCount = 0,
+			historySize = 141,
+			historyTop = 4,
+			barWidth = 4,
+			graphHeight = 80,
+			graphTop = 94,
+			headerTop = 182,
+			rowsTop = 202,
+			graphInterval = 0.1,
+			graphScales = {1, 2, 5, 10, 20, 50, 100, 200, 500},
+			budget = 1000 / 60,
+			states = {},
+			worstFrames = {},
+			worstMax = 10,
+			lastKey = nil,
+			lastMemory = nil,
+			reportMaxMethods = 60,
+			reportMaxTotal = 20,
+			reportMaxCalls = 20,
+		}
+
+		for key, value in pairs(defaults) do
+			Profiler[key] = value
+		end
+
+		Profiler.options = {}
+		Profiler.skipLabels = {}
+		Profiler.libKeys = sharedLibKeys
+
+		function D4:SetupProfiler(options)
+			if type(options) ~= "table" then return end
+			Profiler.options = options
+			for _, name in ipairs(options.skipTables or {}) do
+				Profiler.skipTables[name] = true
+			end
+
+			for _, name in ipairs(options.skipMethods or {}) do
+				Profiler.skip[name] = true
+			end
+
+			for _, label in ipairs(options.skipLabels or {}) do
+				Profiler.skipLabels[label] = true
+			end
+		end
+
+		function Profiler.DB()
+			local options = Profiler.options
+			local db = type(options.db) == "function" and options.db() or nil
+			if type(db) ~= "table" and D4.GetDbTab then db = D4:GetDbTab() end
+			if type(db) ~= "table" then
+				Profiler.memoryDB = Profiler.memoryDB or {}
+				db = Profiler.memoryDB
+			end
+
+			return db
+		end
+
+		function Profiler.HasStoredDB()
+			local options = Profiler.options
+			if type(options.db) == "function" and type(options.db()) == "table" then return true end
+
+			return D4.GetDbTab ~= nil and type(D4:GetDbTab()) == "table"
+		end
+
+		function Profiler.GetCommand()
+			return Profiler.options.command or ("/d4profile " .. addonName)
+		end
+
+		function Profiler.GetTitle()
+			return Profiler.options.title or addonName
+		end
+
+		function D4:ProfilerCommand(msg)
+			local cmd = string.lower(tostring(msg or ""):match("^%s*(%S*)") or "")
+			if cmd == "start" then
+				D4:StartProfiler()
+			elseif cmd == "stop" then
+				D4:StopProfiler()
+			elseif cmd == "report" then
+				D4:ShowProfilerReport()
+			elseif cmd == "reset" then
+				D4:ResetProfiler()
+			else
+				D4:ToggleProfiler()
+			end
+		end
 
 function Profiler.Record(label, kind, total, own, memTotal, memOwn, collected)
 	local stat = Profiler.stats[label]
@@ -259,7 +268,7 @@ function Profiler.Wrap(label, kind, fn)
 	end
 end
 
-Profiler.entryWrappers = setmetatable({}, {__mode = "k"})
+Profiler.entryWrappers = sharedEntryWrappers
 
 function D4.Profile(label, fn)
 	if type(fn) ~= "function" or Profiler.entryWrappers[fn] then return fn end
@@ -295,7 +304,7 @@ function D4.ProfileEvent(prefix, fn)
 	return wrapped
 end
 
-Profiler.trace = {enabled = true, frames = setmetatable({}, {__mode = "k"}), scripts = setmetatable({}, {__mode = "k"}), cache = setmetatable({}, {__mode = "k"}), labels = setmetatable({}, {__mode = "k"}), variants = {}, realCreateFrame = CreateFrame, realHook = hooksecurefunc, realTimer = C_Timer}
+Profiler.trace = {enabled = false, frames = setmetatable({}, {__mode = "k"}), scripts = setmetatable({}, {__mode = "k"}), cache = setmetatable({}, {__mode = "k"}), labels = setmetatable({}, {__mode = "k"}), variants = {}, realCreateFrame = CreateFrame, realHook = hooksecurefunc, realTimer = C_Timer}
 Profiler.TRACE_MAX_VARIANTS = 8
 Profiler.TRACE_MAX_TEXT = 24
 
@@ -1949,36 +1958,259 @@ function D4:ToggleProfiler()
 	end
 end
 
-Profiler.autoFrame = CreateFrame("Frame")
-Profiler.autoFrame:RegisterEvent("ADDON_LOADED")
-Profiler.autoFrame:RegisterEvent("PLAYER_LOGIN")
-Profiler.autoFrame:SetScript("OnEvent", function(sel, event, loadedName)
-	if event == "ADDON_LOADED" then
-		if loadedName ~= addonName then return end
-		sel:UnregisterEvent("ADDON_LOADED")
-		if not Profiler.HasStoredDB() then
-			Profiler.deferAuto = true
-		elseif Profiler.DB()["PROFILERACTIVE"] == true then
-			Profiler.autoStarted = true
-			Profiler.Start()
-		else
-			Profiler.UntraceFrames()
-		end
-	elseif event == "PLAYER_LOGIN" then
-		sel:UnregisterEvent("PLAYER_LOGIN")
-		if Profiler.deferAuto then
-			Profiler.deferAuto = nil
-			if Profiler.DB()["PROFILERACTIVE"] == true then
-				Profiler.autoStarted = true
-				Profiler.Start()
-			else
-				Profiler.UntraceFrames()
-			end
+		if stub.options ~= nil then
+			D4:SetupProfiler(stub.options)
+			stub.options = nil
 		end
 
-		if Profiler.autoStarted then
-			Profiler.autoStarted = nil
-			D4:INFO("Profiler auto-started after reload. Use " .. Profiler.GetCommand() .. " stop to finish and copy the report.")
+		if stub.pendingTables ~= nil then
+			for name, tab in pairs(stub.pendingTables) do
+				Profiler.tables[name] = tab
+			end
+
+			stub.pendingTables = nil
 		end
 	end
-end)
+end
+
+local Profiler = {
+	active = false,
+	internal = false,
+}
+
+curD4.Profiler = Profiler
+
+local stub = {
+	addonName = curAddonName,
+	d4 = curD4,
+	profiler = Profiler,
+	initialized = false,
+	options = nil,
+	pendingTables = nil,
+	deferAuto = false,
+	autoStarted = false,
+}
+
+local function EnsureProfiler()
+	if stub.initialized then return Profiler end
+	stub.initialized = true
+	setmetatable(Profiler, nil)
+	_G["D4ProfilerInit"](curAddonName, curD4, Profiler, stub)
+
+	return Profiler
+end
+
+Profiler.CountCache = function(name, hit)
+	if not Profiler.active then return end
+	EnsureProfiler()
+	if Profiler.CountCache then Profiler.CountCache(name, hit) end
+end
+
+setmetatable(Profiler, {
+	__index = function(self, key)
+		EnsureProfiler()
+
+		return rawget(self, key)
+	end,
+})
+
+function curD4:SetupProfiler(options)
+	if type(options) ~= "table" then return end
+	if stub.initialized then
+		curD4:SetupProfiler(options)
+
+		return
+	end
+
+	stub.options = options
+end
+
+function curD4.ProfileTable(name, tab)
+	if type(name) ~= "string" or type(tab) ~= "table" then return end
+	if stub.initialized then
+		curD4.ProfileTable(name, tab)
+
+		return
+	end
+
+	stub.pendingTables = stub.pendingTables or {}
+	stub.pendingTables[name] = tab
+end
+
+function curD4.Profile(label, fn)
+	if type(fn) ~= "function" or sharedEntryWrappers[fn] then return fn end
+	local wrapped = function(...)
+		if not Profiler.active or Profiler.internal then return fn(...) end
+		local prevDepth, startMem, start = Profiler.Begin()
+
+		return Profiler.Finish(label, "entry", prevDepth, startMem, start, fn(...))
+	end
+
+	sharedEntryWrappers[wrapped] = true
+
+	return wrapped
+end
+
+function curD4.ProfileEvent(prefix, fn)
+	if type(fn) ~= "function" or sharedEntryWrappers[fn] then return fn end
+	local wrapped = function(sel, event, ...)
+		if not Profiler.active or Profiler.internal then return fn(sel, event, ...) end
+		local label = prefix .. ":" .. tostring(event or "?")
+		local prevDepth, startMem, start = Profiler.Begin()
+
+		return Profiler.Finish(label, "entry", prevDepth, startMem, start, fn(sel, event, ...))
+	end
+
+	sharedEntryWrappers[wrapped] = true
+
+	return wrapped
+end
+
+function curD4.ProfileLap(label)
+	if not Profiler.active then return end
+	EnsureProfiler()
+	if curD4.ProfileLap then curD4.ProfileLap(label) end
+end
+
+function curD4.TraceEnv(tag)
+	local realCreateFrame = CreateFrame
+	local realHook = hooksecurefunc
+	local realTimer = C_Timer
+	local function TracedCreateFrame(frameType, name, parent, template, ...)
+		local frame = realCreateFrame(frameType, name, parent, template, ...)
+		if Profiler.active and Profiler.TraceFrame then return Profiler.TraceFrame(tag, frame, template) end
+
+		return frame
+	end
+
+	local function TracedHook(target, method, fn)
+		if not Profiler.active then
+			if fn == nil then return realHook(target, method) end
+
+			return realHook(target, method, fn)
+		end
+
+		if fn == nil then return realHook(target, curD4.Profile(tag .. " hook " .. tostring(target), method)) end
+
+		return realHook(target, method, curD4.Profile(tag .. " hook " .. tostring(method), fn))
+	end
+
+	local timer = realTimer and setmetatable({
+		After = function(delay, fn)
+			if Profiler.active then fn = curD4.Profile(format("%s timer After %.2gs", tag, tonumber(delay) or 0), fn) end
+
+			return realTimer.After(delay, fn)
+		end,
+		NewTicker = function(interval, fn, ...)
+			if Profiler.active then fn = curD4.Profile(format("%s timer Ticker %.2gs", tag, tonumber(interval) or 0), fn) end
+
+			return realTimer.NewTicker(interval, fn, ...)
+		end,
+		NewTimer = function(delay, fn)
+			if Profiler.active then fn = curD4.Profile(format("%s timer Timer %.2gs", tag, tonumber(delay) or 0), fn) end
+
+			return realTimer.NewTimer(delay, fn)
+		end,
+	}, {__index = realTimer}) or nil
+
+	return TracedHook, timer, TracedCreateFrame
+end
+
+function curD4:ProfilerCommand(msg)
+	EnsureProfiler()
+	curD4:ProfilerCommand(msg)
+end
+
+function curD4:StartProfiler()
+	EnsureProfiler()
+	curD4:StartProfiler()
+end
+
+function curD4:StopProfiler()
+	if not stub.initialized then return end
+	curD4:StopProfiler()
+end
+
+function curD4:ResetProfiler()
+	if not stub.initialized then return end
+	curD4:ResetProfiler()
+end
+
+function curD4:ToggleProfiler()
+	EnsureProfiler()
+	curD4:ToggleProfiler()
+end
+
+function curD4:ShowProfilerReport()
+	EnsureProfiler()
+	curD4:ShowProfilerReport()
+end
+
+local function GetStubDB()
+	local options = stub.initialized and Profiler.options or stub.options
+	local db = type(options) == "table" and type(options.db) == "function" and options.db() or nil
+	if type(db) ~= "table" and curD4.GetDbTab then db = curD4:GetDbTab() end
+
+	return type(db) == "table" and db or nil
+end
+
+local function CheckAutoStart()
+	local db = GetStubDB()
+	if db == nil then return false end
+	if db["PROFILERACTIVE"] == true then
+		EnsureProfiler()
+		stub.autoStarted = true
+		Profiler.Start()
+	end
+
+	return true
+end
+
+registry[curAddonName] = {
+	Command = function(rest) curD4:ProfilerCommand(rest) end,
+	IsActive = function() return Profiler.active == true end,
+	CanAutoStart = function() return GetStubDB() ~= nil end,
+	GetCommand = function()
+		local options = stub.initialized and Profiler.options or stub.options
+
+		return (type(options) == "table" and options.command) or ("/d4profile " .. curAddonName)
+	end,
+	CheckAutoStart = CheckAutoStart,
+	stub = stub,
+}
+
+local function OnAutoLogin()
+	for _, entry in pairs(registry) do
+		local st = entry.stub
+		if st ~= nil then
+			if st.deferAuto then
+				st.deferAuto = false
+				entry.CheckAutoStart()
+			end
+
+			if st.autoStarted then
+				st.autoStarted = false
+				if st.d4 and st.d4.INFO then
+					st.d4:INFO("Profiler auto-started after reload. Use " .. entry.GetCommand() .. " stop to finish and copy the report.")
+				end
+			end
+		end
+	end
+end
+
+if _G["D4ProfilerAutoFrame"] == nil then
+	local autoFrame = CreateFrame("Frame")
+	_G["D4ProfilerAutoFrame"] = autoFrame
+	autoFrame:RegisterEvent("ADDON_LOADED")
+	autoFrame:RegisterEvent("PLAYER_LOGIN")
+	autoFrame:SetScript("OnEvent", function(sel, event, loadedName)
+		if event == "ADDON_LOADED" then
+			local entry = registry[loadedName]
+			if entry == nil then return end
+			if not entry.CheckAutoStart() then entry.stub.deferAuto = true end
+		elseif event == "PLAYER_LOGIN" then
+			sel:UnregisterEvent("PLAYER_LOGIN")
+			OnAutoLogin()
+		end
+	end)
+end

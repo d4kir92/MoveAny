@@ -1,5 +1,157 @@
 local AddonName, D4 = ...
 local REGISTRY_KEY = "D4ErrorsRegistry"
+
+local reg = _G[REGISTRY_KEY]
+if type(reg) ~= "table" then
+    reg = {
+        initialized = false,
+        inCapture = false,
+        inWrappedHandler = false,
+        lastWrappedCaptured = false,
+        bugGrabberHooked = false,
+        bugGrabberEventHooked = false,
+        bugGrabberCallbackHooked = false,
+        dbLoaded = false,
+        devUnlocked = false,
+        trustedDevCache = nil,
+        addons = {},
+        addonsLower = {},
+        addonList = {},
+        rawToEntry = {},
+        rawToEntryCount = 0,
+        ignoredRaw = {},
+        ignoredRawCount = 0,
+        byHash = {},
+        byAddon = {},
+        totalUnique = 0,
+        secWindow = 0,
+        secCount = 0,
+        sentHashes = {},
+        settings = {
+            D4ERRORS_MMBTN = true,
+            D4ERRORS_COMP = true,
+            D4ERRORS_DEV_MMBTN = true,
+            D4ERRORS_DEV_COMP = true,
+            D4ERRORS_DEV_LATEST_ONLY = true,
+            D4ERRORS_DEV_SUPPRESS_BLIZZ = true,
+        },
+        stamps = {},
+        devInbox = {},
+        devOther = {},
+        devOtherRaw = {},
+        devOtherRawCount = 0,
+        devIgnored = {},
+        pendingNeeds = {},
+        incomingChunks = {},
+        lastAckAt = {},
+        lastAnsweredQ = 0,
+        lastPullAt = 0,
+        reqCounter = 0,
+        uploading = {},
+        uiListeners = {},
+        pendingChannelUpdate = false,
+        pendingLeaves = {},
+        pendingHides = {},
+        lastJoinAt = 0,
+        channelFilterInstalled = false,
+        mmUserDB = {},
+        mmDevDB = {},
+        winPos = {},
+        heardHave = {},
+        heardNeed = {},
+        sendQueue = {},
+        sendQueueSet = {},
+        sendPumpActive = false,
+        lastSendAt = 0,
+        inSecWindow = 0,
+        inSecCount = 0,
+        dbDirty = false,
+        saveScheduled = false,
+        uiScheduled = false,
+        pendingUI = false,
+        addonMsgRegistered = false,
+        ownShortCache = nil,
+        ownServerCache = nil,
+        defaultDiscord = "https://discord.gg/UeBsafs",
+        addonDiscord = {
+            ["cooldownmanagerutils"] = "https://discord.gg/EZUCsBfhgY",
+            ["cvars"] = "https://discord.gg/bhMKRMCa8d",
+            ["d4kir moveandimprove"] = "https://discord.gg/UeBsafs",
+            ["darkmode"] = "https://discord.gg/AYB3qR5hQm",
+            ["dunitframes"] = "https://discord.gg/UeBsafs",
+            ["eventssounds"] = "https://discord.gg/AP5Ya2qjqH",
+            ["improveany"] = "https://discord.gg/AWcDfvcYCN",
+            ["maputils"] = "https://discord.gg/RaQas87749",
+            ["moveany"] = "https://discord.gg/qxpK6PKYAD",
+            ["tankhelper"] = "https://discord.gg/Ymv5MamPd5",
+            ["trainerspells"] = "https://discord.gg/ccgyNzSnfF",
+        },
+    }
+
+    function reg.NormalizeDiscordUrl(url)
+        if type(url) ~= "string" then return nil end
+        local trimmed = url:gsub("^%s+", ""):gsub("%s+$", "")
+        if trimmed == "" then return nil end
+        if trimmed:sub(1, 8) ~= "https://" and trimmed:sub(1, 7) ~= "http://" then
+            trimmed = "https://" .. trimmed
+        end
+
+        return trimmed
+    end
+
+    function reg.RegisterAddon(name, d4)
+        if type(name) ~= "string" or name == "" or reg.addons[name] ~= nil then return end
+        local low = string.lower(name)
+        local version = "0.0.0"
+        if d4 and d4.GetAddonVersion then
+            local v = d4:GetAddonVersion()
+            if type(v) == "string" and v ~= "" then version = v end
+        end
+
+        local icon = d4 and d4.GetAddonIcon and d4:GetAddonIcon() or nil
+        local discord = nil
+        if d4 and d4.GetAddonMeta then
+            discord = reg.NormalizeDiscordUrl(d4:GetAddonMeta("X-Discord"))
+        end
+
+        if discord == nil then discord = reg.addonDiscord[low] or reg.defaultDiscord end
+        local info = {
+            name = name,
+            lower = low,
+            patSlash = "addons/" .. low .. "/",
+            patBack = "addons\\" .. low .. "\\",
+            d4 = d4,
+            version = version,
+            icon = icon,
+            discord = discord,
+        }
+
+        reg.addons[name] = info
+        reg.addonsLower[low] = info
+        tinsert(reg.addonList, info)
+        if reg.d4 == nil then reg.d4 = d4 end
+    end
+
+    _G[REGISTRY_KEY] = reg
+end
+
+reg.RegisterAddon(AddonName, D4)
+
+function D4:SetDiscordUrl(url)
+    local norm = reg.NormalizeDiscordUrl(url)
+    if norm == nil or type(AddonName) ~= "string" or AddonName == "" then return end
+    local info = reg.addons[AddonName]
+    if info then info.discord = norm end
+end
+
+function D4:GetErrorsRegistry()
+    return reg
+end
+
+if reg.initialized then return end
+reg.initialized = true
+
+local OTHER_TAB_ID = "__OTHER__"
 local PREFIX = "D4LibErr"
 local CHANNEL_DEFAULT = "D4LibErr"
 local CHANNEL_PASSWORD = "d4er9271"
@@ -17,20 +169,27 @@ local DEV_NAMES = {
     "Xira Mondwächter-CAMWOWEURealmPvP",
 }
 
+local DEFAULT_DISCORD = reg.defaultDiscord
+local ADDON_DISCORD = reg.addonDiscord
+
 local SETTING_KEYS = {
     "D4ERRORS_MMBTN",
     "D4ERRORS_COMP",
     "D4ERRORS_DEV_MMBTN",
     "D4ERRORS_DEV_COMP",
+    "D4ERRORS_DEV_LATEST_ONLY",
+    "D4ERRORS_DEV_SUPPRESS_BLIZZ",
 }
 
 local LIMITS = {
     maxPerSecond = 5,
     maxLocalUnique = 40,
+    maxRawToEntry = 200,
     maxIgnoredRaw = 200,
     maxSentStored = 100,
     maxIgnoredHashes = 200,
     maxInbox = 80,
+    maxDevOther = 40,
     pullCooldown = 30,
     answerCooldown = 60,
     ackCooldown = 10,
@@ -50,109 +209,67 @@ local LIMITS = {
     uiDebounce = 0.25,
 }
 
-local reg = _G[REGISTRY_KEY]
-if type(reg) ~= "table" then
-    reg = {
-        initialized = false,
-        inCapture = false,
-        bugGrabberHooked = false,
-        dbLoaded = false,
-        devUnlocked = false,
-        addons = {},
-        addonsLower = {},
-        addonList = {},
-        rawToEntry = {},
-        ignoredRaw = {},
-        ignoredRawCount = 0,
-        byHash = {},
-        byAddon = {},
-        totalUnique = 0,
-        secWindow = 0,
-        secCount = 0,
-        sentHashes = {},
-        settings = {
-            D4ERRORS_MMBTN = true,
-            D4ERRORS_COMP = true,
-            D4ERRORS_DEV_MMBTN = true,
-            D4ERRORS_DEV_COMP = true,
-        },
-        stamps = {},
-        devInbox = {},
-        devIgnored = {},
-        pendingNeeds = {},
-        incomingChunks = {},
-        lastAckAt = {},
-        lastAnsweredQ = 0,
-        lastPullAt = 0,
-        reqCounter = 0,
-        uploading = {},
-        uiListeners = {},
-        pendingChannelUpdate = false,
-        pendingLeaves = {},
-        pendingHides = {},
-        lastJoinAt = 0,
-        channelFilterInstalled = false,
-        mmUserDB = {},
-        mmDevDB = {},
-        heardHave = {},
-        heardNeed = {},
-        sendQueue = {},
-        sendQueueSet = {},
-        sendPumpActive = false,
-        lastSendAt = 0,
-        inSecWindow = 0,
-        inSecCount = 0,
-        dbDirty = false,
-        saveScheduled = false,
-        uiScheduled = false,
-        pendingUI = false,
-        addonMsgRegistered = false,
-        ownShortCache = nil,
-        ownServerCache = nil,
-    }
+reg.OTHER_TAB_ID = OTHER_TAB_ID
 
-    _G[REGISTRY_KEY] = reg
-end
-
-local function SafeVersion(d4)
-    if d4 and d4.GetAddonVersion then
-        local v = d4:GetAddonVersion()
-        if type(v) == "string" and v ~= "" then return v end
-    end
-
-    return "0.0.0"
-end
-
-local function SafeIcon(d4)
-    if d4 and d4.GetAddonIcon then return d4:GetAddonIcon() end
+function reg.GetAddonDiscord(addonName)
+    if type(addonName) ~= "string" or addonName == "" then return nil end
+    local low = string.lower(addonName)
+    local info = reg.addons[addonName] or reg.addonsLower[low]
+    if info and type(info.discord) == "string" and info.discord ~= "" then return info.discord end
+    if ADDON_DISCORD[low] then return ADDON_DISCORD[low] end
+    if info then return DEFAULT_DISCORD end
 
     return nil
 end
 
-if type(AddonName) == "string" and AddonName ~= "" and reg.addons[AddonName] == nil then
-    local low = string.lower(AddonName)
-    local info = {
-        name = AddonName,
-        lower = low,
-        patSlash = "addons/" .. low .. "/",
-        patBack = "addons\\" .. low .. "\\",
-        d4 = D4,
-        version = SafeVersion(D4),
-        icon = SafeIcon(D4),
-    }
+local function ParseVersionTuple(ver)
+    if type(ver) ~= "string" then return nil end
+    local a, b, c = ver:match("^(%d+)%.(%d+)%.?(%d*)$")
+    if a == nil then return nil end
 
-    reg.addons[AddonName] = info
-    reg.addonsLower[low] = info
-    tinsert(reg.addonList, info)
-    if reg.d4 == nil then reg.d4 = D4 end
+    return tonumber(a) or 0, tonumber(b) or 0, tonumber(c) or 0
 end
 
-function D4:GetErrorsRegistry()
-    return reg
+local function IsVersionOlder(ver, ownVer)
+    if ver == ownVer then return false end
+    local v1, v2, v3 = ParseVersionTuple(ver)
+    local o1, o2, o3 = ParseVersionTuple(ownVer)
+    if v1 == nil or o1 == nil then return false end
+    if v1 ~= o1 then return v1 < o1 end
+    if v2 ~= o2 then return v2 < o2 end
+
+    return v3 < o3
 end
 
-if reg.initialized then return end
-reg.initialized = true
+function reg.GetOwnAddonVersion(addonName)
+    if type(addonName) ~= "string" or addonName == "" then return nil end
+    local low = string.lower(addonName)
+    local vReg = _G["D4VersionsRegistry"]
+    if type(vReg) == "table" and type(vReg.byLower) == "table" then
+        local vEntry = vReg.byLower[low]
+        if vEntry and type(vEntry.version) == "string" and vEntry.version ~= "" then return vEntry.version end
+    end
+
+    local info = reg.addons[addonName] or reg.addonsLower[low]
+    if info then
+        if info.d4 and info.d4.GetVersion then
+            local v = info.d4:GetVersion(info.name)
+            if type(v) == "string" and v ~= "" then return v end
+        end
+
+        if type(info.version) == "string" and info.version ~= "" and info.version ~= "0.0.0" then return info.version end
+    end
+
+    return nil
+end
+
+function reg.IsCurrentAddonVersion(addonName, ver)
+    local ownVer = reg.GetOwnAddonVersion(addonName)
+    if ownVer == nil then return true end
+    if type(ver) ~= "string" or ver == "" or ver == "0.0.0" then return false end
+
+    return not IsVersionOlder(ver, ownVer)
+end
 
 local function Hash32(str, seed, mult)
     local h = seed or 5381
@@ -217,6 +334,25 @@ local function CleanStack(stack)
     return table.concat(out, "\n")
 end
 
+local function CaptureLocals(preLocals)
+    local d4 = reg.d4
+    if type(preLocals) == "string" and (d4 == nil or not d4.CanAccessValue or d4:CanAccessValue(preLocals)) then
+        local trimmed = preLocals:gsub("^%s+", ""):gsub("%s+$", "")
+        if trimmed ~= "" then return Shorten(trimmed, 700) end
+    end
+
+    if type(debuglocals) ~= "function" then return nil end
+    for level = 4, 6 do
+        local ok, loc = pcall(debuglocals, level)
+        if ok and type(loc) == "string" and (d4 == nil or not d4.CanAccessValue or d4:CanAccessValue(loc)) then
+            local trimmed = loc:gsub("^%s+", ""):gsub("%s+$", "")
+            if trimmed ~= "" then return Shorten(trimmed, 700) end
+        end
+    end
+
+    return nil
+end
+
 local function FirstStackLines(stack)
     if type(stack) ~= "string" or stack == "" then return "" end
     local out = {}
@@ -236,29 +372,83 @@ local function ComputeErrorHash(addonName, version, rawMsg, cleanedStack)
     return string.format("%08x", Hash32(sig, 2166136261, 65599))
 end
 
+local function IsInternalCatcherLine(low)
+    return low:find("d4errors.lua", 1, true) ~= nil or low:find("d4errorsui.lua", 1, true) ~= nil or low:find("buggrabber", 1, true) ~= nil
+end
+
 local function MatchAddonFromText(text)
     if type(text) ~= "string" or text == "" then return nil end
-    local low = string.lower(text)
-    if not low:find("addons/", 1, true) and not low:find("addons\\", 1, true) then return nil end
-    local firstAddon, firstPos = nil, nil
-    for i = 1, #reg.addonList do
-        local info = reg.addonList[i]
-        local p = low:find(info.patSlash, 1, true) or low:find(info.patBack, 1, true)
-        if p and (firstPos == nil or p < firstPos) then
-            firstPos = p
-            firstAddon = info
+    for line in text:gmatch("[^\r\n]+") do
+        local low = string.lower(line)
+        if not IsInternalCatcherLine(low) and (low:find("addons/", 1, true) or low:find("addons\\", 1, true)) then
+            local norm = low:gsub("\\", "/")
+            for folder in norm:gmatch("addons/([^/]+)/") do
+                if folder:sub(1, 9) ~= "blizzard_" then
+                    return reg.addonsLower[folder]
+                end
+            end
         end
     end
 
-    if firstAddon == nil then return nil end
-    local anyPos = low:find("addons/", 1, true) or low:find("addons\\", 1, true)
-    if anyPos and anyPos < firstPos then
-        local otherPos = low:find("addons\\", 1, true)
-        if otherPos and otherPos < anyPos then anyPos = otherPos end
-        if anyPos < firstPos then return nil end
+    return nil
+end
+
+local function ScanLineForSource(line)
+    local norm = line:gsub("\\", "/")
+    local normLow = string.lower(norm)
+    local blizz = nil
+    local pos = 1
+    while true do
+        local s, e = normLow:find("addons/", pos, true)
+        if s == nil then break end
+        local slash = norm:find("/", e + 1, true)
+        if slash == nil then break end
+        local folder = norm:sub(e + 1, slash - 1)
+        if folder ~= "" then
+            if string.lower(folder):sub(1, 9) ~= "blizzard_" then return folder, blizz end
+            if blizz == nil then blizz = folder end
+        end
+
+        pos = slash + 1
     end
 
-    return firstAddon
+    if blizz == nil then blizz = norm:match("%[?(Blizzard_[%w_]+)/") end
+
+    return nil, blizz
+end
+
+local function ScanOtherSource(text)
+    if type(text) ~= "string" or text == "" then return nil, nil end
+    local blizz = nil
+    for line in text:gmatch("[^\r\n]+") do
+        local low = string.lower(line)
+        if not IsInternalCatcherLine(low) then
+            local third, lineBlizz = ScanLineForSource(line)
+            if third then return third, blizz or lineBlizz end
+            if blizz == nil and lineBlizz then blizz = lineBlizz end
+        end
+    end
+
+    return nil, blizz
+end
+
+local function DetectOtherSource(rawKey, cleanedStack)
+    local third, blizz = ScanOtherSource(rawKey)
+    if third then return third end
+    local thirdStack, blizzStack = ScanOtherSource(cleanedStack)
+    if thirdStack then return thirdStack end
+    local firstBlizz = blizz or blizzStack
+    if type(rawKey) == "string" and rawKey:sub(1, 9) == "[string \"" then
+        if firstBlizz == "Blizzard_ChatFrameBase" or (type(cleanedStack) == "string" and cleanedStack:find("RunScript", 1, true)) then
+            return "/run"
+        end
+
+        return firstBlizz or "Script"
+    end
+
+    if firstBlizz then return firstBlizz end
+
+    return "Other"
 end
 
 local function GetFlavorLabel()
@@ -439,6 +629,167 @@ local function CopyInboxEntry(src)
     }
 end
 
+local function CopyLocalEntry(src)
+    local locals = type(src.locals) == "string" and src.locals ~= "" and src.locals or nil
+
+    return {
+        hash = src.hash,
+        addon = src.addon,
+        version = src.version,
+        kind = src.kind or "LUA",
+        msg = src.msg,
+        stack = src.stack,
+        locals = locals,
+        flavor = src.flavor,
+        build = src.build,
+        locale = src.locale,
+        count = src.count or 1,
+        firstTime = src.firstTime or 0,
+        lastTime = src.lastTime or 0,
+        sent = src.sent == true,
+    }
+end
+
+local function CopyOtherEntry(src)
+    local locals = type(src.locals) == "string" and src.locals ~= "" and src.locals or nil
+
+    return {
+        hash = src.hash,
+        addon = OTHER_TAB_ID,
+        source = src.source or "Other",
+        kind = src.kind or "LUA",
+        msg = src.msg,
+        stack = src.stack,
+        locals = locals,
+        flavor = src.flavor,
+        build = src.build,
+        locale = src.locale,
+        count = src.count or 1,
+        firstTime = src.firstTime or 0,
+        lastTime = src.lastTime or 0,
+        unread = src.unread == true,
+        isOther = true,
+    }
+end
+
+local function PruneDevOther()
+    local keys = {}
+    for h in pairs(reg.devOther) do
+        tinsert(keys, h)
+    end
+
+    if #keys <= LIMITS.maxDevOther then return end
+    table.sort(keys, function(a, b)
+        local ea, eb = reg.devOther[a], reg.devOther[b]
+        if (ea and ea.thisSession == true) ~= (eb and eb.thisSession == true) then
+            return ea and ea.thisSession == true
+        end
+
+        return (ea and ea.lastTime or 0) > (eb and eb.lastTime or 0)
+    end)
+
+    local drop = {}
+    for i = LIMITS.maxDevOther + 1, #keys do
+        local h = keys[i]
+        drop[h] = true
+        reg.devOther[h] = nil
+    end
+
+    local rawCount = 0
+    for rawKey, entry in pairs(reg.devOtherRaw) do
+        if drop[entry.hash] then
+            reg.devOtherRaw[rawKey] = nil
+        else
+            rawCount = rawCount + 1
+        end
+    end
+
+    reg.devOtherRawCount = rawCount
+end
+
+local function PruneLocalErrors()
+    local keys = {}
+    for h in pairs(reg.byHash) do
+        tinsert(keys, h)
+    end
+
+    if #keys <= LIMITS.maxLocalUnique then return end
+    table.sort(keys, function(a, b)
+        local ea, eb = reg.byHash[a], reg.byHash[b]
+        if (ea and ea.thisSession == true) ~= (eb and eb.thisSession == true) then
+            return ea and ea.thisSession == true
+        end
+
+        return (ea and ea.lastTime or 0) > (eb and eb.lastTime or 0)
+    end)
+
+    local drop = {}
+    for i = LIMITS.maxLocalUnique + 1, #keys do
+        local h = keys[i]
+        drop[h] = true
+        reg.byHash[h] = nil
+    end
+
+    for addonName, bucket in pairs(reg.byAddon) do
+        for i = #bucket, 1, -1 do
+            if drop[bucket[i].hash] then tremove(bucket, i) end
+        end
+
+        if #bucket == 0 then reg.byAddon[addonName] = nil end
+    end
+
+    local rawCount = 0
+    for rawKey, entry in pairs(reg.rawToEntry) do
+        if drop[entry.hash] then
+            reg.rawToEntry[rawKey] = nil
+        else
+            rawCount = rawCount + 1
+        end
+    end
+
+    reg.rawToEntryCount = rawCount
+    reg.totalUnique = LIMITS.maxLocalUnique
+end
+
+local function CopyWinLayout(src)
+    if type(src) ~= "table" then return nil end
+    local w = tonumber(src.width)
+    local h = tonumber(src.height)
+    local x = tonumber(src.x)
+    local y = tonumber(src.y)
+    if w == nil or h == nil or x == nil or y == nil then return nil end
+    if w < 200 or h < 150 then return nil end
+    local point = type(src.point) == "string" and src.point ~= "" and src.point or "CENTER"
+    local relPoint = type(src.relPoint) == "string" and src.relPoint ~= "" and src.relPoint or point
+
+    return {
+        point = point,
+        relPoint = relPoint,
+        x = math.floor(x + 0.5),
+        y = math.floor(y + 0.5),
+        width = math.floor(w + 0.5),
+        height = math.floor(h + 0.5),
+        stamp = tonumber(src.stamp) or 0,
+    }
+end
+
+function reg.GetWindowLayout(key)
+    if type(key) ~= "string" then return nil end
+
+    return reg.winPos[key]
+end
+
+function reg.SetWindowLayout(key, layout)
+    if type(key) ~= "string" then return end
+    local copy = CopyWinLayout(layout)
+    if copy == nil then return end
+    local prev = reg.winPos[key]
+    local prevStamp = prev and tonumber(prev.stamp) or 0
+    copy.stamp = math.max(time(), prevStamp + 1)
+    reg.winPos[key] = copy
+    reg.SaveDB()
+end
+
 function reg.SaveDB()
     reg.dbDirty = false
     local dbs = CollectDBs()
@@ -446,8 +797,14 @@ function reg.SaveDB()
     PruneTimestampMap(reg.sentHashes, LIMITS.maxSentStored)
     PruneTimestampMap(reg.devIgnored, LIMITS.maxIgnoredHashes)
     PruneInbox(reg.devInbox, LIMITS.maxInbox)
+    PruneDevOther()
+    PruneLocalErrors()
     local hasInbox = HasAnyEntry(reg.devInbox)
+    local hasOther = HasAnyEntry(reg.devOther)
     local hasIgnored = HasAnyEntry(reg.devIgnored)
+    local hasLocal = HasAnyEntry(reg.byHash)
+    local hasSent = HasAnyEntry(reg.sentHashes)
+    local hasWinPos = HasAnyEntry(reg.winPos)
     for i = 1, #dbs do
         local db = dbs[i]
         db.D4ERRORS = db.D4ERRORS or {}
@@ -458,11 +815,6 @@ function reg.SaveDB()
             local key = SETTING_KEYS[j]
             store.settings[key] = reg.settings[key] ~= false
             store.stamps[key] = reg.stamps[key] or 0
-        end
-
-        store.sent = {}
-        for h, ts in pairs(reg.sentHashes) do
-            store.sent[h] = ts
         end
 
         if reg.devUnlocked then
@@ -480,6 +832,25 @@ function reg.SaveDB()
         end
 
         if i == 1 then
+            if hasSent then
+                store.sent = {}
+                for h, ts in pairs(reg.sentHashes) do
+                    store.sent[h] = ts
+                end
+            else
+                store.sent = nil
+            end
+
+            if hasWinPos then
+                store.winPos = {}
+                for k, lay in pairs(reg.winPos) do
+                    local copy = CopyWinLayout(lay)
+                    if copy then store.winPos[k] = copy end
+                end
+            else
+                store.winPos = nil
+            end
+
             if hasIgnored then
                 store.ignored = {}
                 for h, ts in pairs(reg.devIgnored) do
@@ -497,9 +868,31 @@ function reg.SaveDB()
             else
                 store.inbox = nil
             end
+
+            if hasOther then
+                store.devOther = {}
+                for h, entry in pairs(reg.devOther) do
+                    store.devOther[h] = CopyOtherEntry(entry)
+                end
+            else
+                store.devOther = nil
+            end
+
+            if hasLocal then
+                store.localErrors = {}
+                for h, entry in pairs(reg.byHash) do
+                    store.localErrors[h] = CopyLocalEntry(entry)
+                end
+            else
+                store.localErrors = nil
+            end
         else
+            store.sent = nil
+            store.winPos = nil
             store.ignored = nil
             store.inbox = nil
+            store.devOther = nil
+            store.localErrors = nil
         end
     end
 end
@@ -546,6 +939,64 @@ local function MergeStoreInbox(store)
     end
 end
 
+local function MergeStoreDevOther(store)
+    if type(store.devOther) ~= "table" then return end
+    for h, entry in pairs(store.devOther) do
+        if type(h) == "string" and type(entry) == "table" then
+            local cur = reg.devOther[h]
+            if cur == nil then
+                local copy = CopyOtherEntry(entry)
+                copy.hash = h
+                copy.thisSession = false
+                reg.devOther[h] = copy
+            elseif (entry.lastTime or 0) > (cur.lastTime or 0) then
+                cur.count = math.max(cur.count or 1, entry.count or 1)
+                cur.lastTime = entry.lastTime
+            end
+        end
+    end
+
+    PruneDevOther()
+end
+
+local function MergeStoreWinPos(store)
+    if type(store.winPos) ~= "table" then return end
+    for k, lay in pairs(store.winPos) do
+        local copy = CopyWinLayout(lay)
+        if copy then
+            local cur = reg.winPos[k]
+            if cur == nil or (copy.stamp or 0) > (cur.stamp or 0) then
+                reg.winPos[k] = copy
+            end
+        end
+    end
+end
+
+local function MergeStoreLocalErrors(store)
+    if type(store.localErrors) ~= "table" then return end
+    for h, entry in pairs(store.localErrors) do
+        if type(h) == "string" and type(entry) == "table" and type(entry.addon) == "string" and entry.addon ~= "" then
+            local cur = reg.byHash[h]
+            if cur == nil then
+                local copy = CopyLocalEntry(entry)
+                copy.hash = h
+                copy.thisSession = false
+                if reg.sentHashes[h] ~= nil then copy.sent = true end
+                reg.byHash[h] = copy
+                reg.byAddon[copy.addon] = reg.byAddon[copy.addon] or {}
+                tinsert(reg.byAddon[copy.addon], copy)
+                reg.totalUnique = reg.totalUnique + 1
+            elseif (entry.lastTime or 0) > (cur.lastTime or 0) then
+                cur.count = math.max(cur.count or 1, entry.count or 1)
+                cur.lastTime = entry.lastTime
+                if entry.sent then cur.sent = true end
+            end
+        end
+    end
+
+    PruneLocalErrors()
+end
+
 function reg.LoadDB()
     local dbs = CollectDBs()
     if #dbs == 0 then return false end
@@ -578,8 +1029,16 @@ function reg.LoadDB()
                 reg.mmDevDB.minimapPos = store.mmDevPos
             end
 
+            MergeStoreWinPos(store)
             MergeStoreInbox(store)
+            MergeStoreDevOther(store)
+            MergeStoreLocalErrors(store)
         end
+    end
+
+    if reg.IsDeveloperUnlocked() then
+        reg.ignoredRaw = {}
+        reg.ignoredRawCount = 0
     end
 
     for h, entry in pairs(reg.byHash) do
@@ -651,17 +1110,34 @@ local function IsDeveloperOnOwnServer(short)
 end
 
 function reg.IsTrustedDeveloper()
+    if reg.trustedDevCache ~= nil then return reg.trustedDevCache end
     local d4 = reg.d4
     local guid = UnitGUID and UnitGUID("player")
-    if guid and (d4 == nil or d4:CanAccessValue(guid)) and DEV_GUIDS[guid] then return true end
+    local validGuid = guid and (d4 == nil or d4:CanAccessValue(guid)) and type(guid) == "string" and guid ~= ""
+    if validGuid and DEV_GUIDS[guid] then
+        reg.trustedDevCache = true
+        return true
+    end
+
     local ownShort = GetOwnShortName()
     local ownRealm = GetOwnRealm()
     if ownShort == "" then return false end
     local shortLow = string.lower(ownShort)
     local realmNorm = NormalizeRealm(ownRealm)
+    local nameMatched = false
     for i = 1, #DEV_NAMES do
         local devShort, devRealm = SplitSenderName(DEV_NAMES[i])
-        if shortLow == devShort and (devRealm == "" or realmNorm == "" or RealmsMatch(ownRealm, devRealm)) then return true end
+        if shortLow == devShort then
+            nameMatched = true
+            if devRealm == "" or realmNorm == "" or RealmsMatch(ownRealm, devRealm) then
+                if realmNorm ~= "" or devRealm == "" then reg.trustedDevCache = true end
+                return true
+            end
+        end
+    end
+
+    if validGuid and (not nameMatched or realmNorm ~= "") then
+        reg.trustedDevCache = false
     end
 
     return false
@@ -675,6 +1151,8 @@ function reg.TryUnlockDeveloper(password)
     if type(password) ~= "string" or password == "" then return false end
     if HashPassword(password) ~= DEV_PW_HASH then return false end
     reg.devUnlocked = true
+    reg.ignoredRaw = {}
+    reg.ignoredRawCount = 0
     reg.SaveDB()
     reg.NotifyUI(true)
     return true
@@ -828,9 +1306,9 @@ local function SendChannelPacketRaw(payload)
     if channel == nil then return false end
     local id = GetChannelID(channel)
     if id <= 0 then return false end
-    local ok = pcall(C_ChatInfo.SendAddonMessage, PREFIX, payload, "CHANNEL", id)
+    local ok, res = pcall(C_ChatInfo.SendAddonMessage, PREFIX, payload, "CHANNEL", id)
 
-    return ok == true
+    return ok == true and (res == nil or res == true or res == 0)
 end
 
 local PumpSendQueue
@@ -916,6 +1394,20 @@ local function CountTable(tbl)
     return n
 end
 
+local function DropQueuedForHash(hash)
+    if type(hash) ~= "string" or hash == "" then return end
+    reg.uploading[hash] = nil
+    local hPrefix = "H;" .. hash .. ";"
+    local dPrefix = "D;" .. hash .. ";"
+    for i = #reg.sendQueue, 1, -1 do
+        local payload = reg.sendQueue[i]
+        if type(payload) == "string" and (string.sub(payload, 1, #hPrefix) == hPrefix or string.sub(payload, 1, #dPrefix) == dPrefix) then
+            tremove(reg.sendQueue, i)
+            reg.sendQueueSet[payload] = nil
+        end
+    end
+end
+
 local function SendAck(hash)
     local now = GetTime and GetTime() or 0
     if reg.lastAckAt[hash] and now - reg.lastAckAt[hash] < LIMITS.ackCooldown then return end
@@ -923,10 +1415,10 @@ local function SendAck(hash)
     SendChannelPacket("A;" .. hash)
 end
 
-local function HandlePullRequest(sender, knownCsv)
-    if not reg.IsDeveloperSender(sender) then return end
+local function HandlePullRequest(sender, knownCsv, isSelf)
+    if not (isSelf and reg.IsTrustedDeveloper()) and not reg.IsDeveloperSender(sender) then return end
     local now = GetTime and GetTime() or 0
-    if reg.lastAnsweredQ > 0 and now - reg.lastAnsweredQ < LIMITS.answerCooldown then return end
+    if not isSelf and reg.lastAnsweredQ > 0 and now - reg.lastAnsweredQ < LIMITS.answerCooldown then return end
     local known = {}
     if type(knownCsv) == "string" and knownCsv ~= "" then
         for h in knownCsv:gmatch("[0-9a-fA-F]+") do
@@ -941,6 +1433,7 @@ local function HandlePullRequest(sender, knownCsv)
             if known[hash] then
                 entry.sent = true
                 reg.sentHashes[hash] = time()
+                DropQueuedForHash(hash)
                 markedAny = true
             elseif not IsAddonOutdated(entry.addon) then
                 tinsert(toReport, entry)
@@ -958,10 +1451,10 @@ local function HandlePullRequest(sender, knownCsv)
         return
     end
 
-    reg.lastAnsweredQ = now
+    if not isSelf then reg.lastAnsweredQ = now end
     reg.heardHave = {}
     reg.heardNeed = {}
-    local jitter = 1.0 + math.random() * 11.0
+    local jitter = isSelf and 0.15 or (1.0 + math.random() * 11.0)
     local sentCount = 0
     for i = 1, #toReport do
         if sentCount >= LIMITS.maxHashesPerPull then break end
@@ -1002,6 +1495,10 @@ local function HandleHavePacket(sender, hash, addon, ver, flavor, countStr)
     local count = math.max(1, math.min(99999, tonumber(countStr) or 1))
     if reg.devIgnored[hash] then
         SendAck(hash)
+        return
+    end
+
+    if reg.GetSetting("D4ERRORS_DEV_LATEST_ONLY") and not reg.IsCurrentAddonVersion(addon, ver) then
         return
     end
 
@@ -1052,8 +1549,8 @@ local function HandleHavePacket(sender, hash, addon, ver, flavor, countStr)
     end
 end
 
-local function HandleNeedPacket(sender, hash, targetShort)
-    if not reg.IsDeveloperSender(sender) then return end
+local function HandleNeedPacket(sender, hash, targetShort, isSelf)
+    if not (isSelf and reg.IsTrustedDeveloper()) and not reg.IsDeveloperSender(sender) then return end
     if type(hash) ~= "string" or #hash ~= 8 then return end
     hash = string.lower(hash)
     local ownLow = string.lower(GetOwnShortName())
@@ -1080,6 +1577,11 @@ local function HandleNeedPacket(sender, hash, targetShort)
         local chunk = chunks[idx]
         local delay = (idx - 1) * 0.35
         local function SendChunk()
+            if entry.sent or reg.sentHashes[hash] ~= nil or reg.byHash[hash] == nil then
+                reg.uploading[hash] = nil
+                return
+            end
+
             SendChannelPacket(string.format("D;%s;%d;%d;%s", hash, idx, total, chunk))
             if idx == total then reg.uploading[hash] = nil end
         end
@@ -1150,6 +1652,9 @@ local function HandleDataPacket(sender, hash, idxStr, totalStr, chunk)
     if msg == nil then return end
     local pending = reg.pendingNeeds[hash]
     reg.pendingNeeds[hash] = nil
+    if pending and reg.GetSetting("D4ERRORS_DEV_LATEST_ONLY") and not reg.IsCurrentAddonVersion(pending.addon, pending.version) then
+        return
+    end
     local senders = pending and pending.senders or { [senderShort] = 1 }
     if senders[senderShort] == nil then senders[senderShort] = 1 end
     local nowEpoch = time()
@@ -1175,22 +1680,25 @@ local function HandleDataPacket(sender, hash, idxStr, totalStr, chunk)
     SendAck(hash)
 end
 
-local function HandleAckPacket(sender, hash)
-    if not reg.IsDeveloperSender(sender) then return end
+local function HandleAckPacket(sender, hash, isSelf)
+    if not (isSelf and reg.IsTrustedDeveloper()) and not reg.IsDeveloperSender(sender) then return end
     if type(hash) ~= "string" or #hash ~= 8 then return end
     hash = string.lower(hash)
     reg.sentHashes[hash] = time()
     local entry = reg.byHash[hash]
     if entry then entry.sent = true end
+    DropQueuedForHash(hash)
     reg.ScheduleSaveDB()
-    reg.NotifyUI()
+    reg.NotifyUI(true)
     reg.UpdateChannelMembership()
 end
 
 function reg.OnAddonMessage(prefix, msg, channel, sender)
-    if prefix ~= PREFIX or channel ~= "CHANNEL" then return end
     local d4 = reg.d4
-    if d4 and d4.CanAccessValues and not d4:CanAccessValues(prefix, msg, channel, sender) then return end
+    if d4 and d4.CanAccessValue and not d4:CanAccessValue(prefix) then return end
+    if prefix ~= PREFIX then return end
+    if d4 and d4.CanAccessValues and not d4:CanAccessValues(msg, channel, sender) then return end
+    if channel ~= "CHANNEL" then return end
     if type(msg) ~= "string" or type(sender) ~= "string" then return end
     local now = GetTime and GetTime() or 0
     if now - reg.inSecWindow >= 1 then
@@ -1202,11 +1710,12 @@ function reg.OnAddonMessage(prefix, msg, channel, sender)
     reg.inSecCount = reg.inSecCount + 1
     local ownLow = string.lower(GetOwnShortName())
     local senderShort = SplitSenderName(sender)
-    if ownLow ~= "" and senderShort == ownLow then return end
+    local isSelf = ownLow ~= "" and senderShort == ownLow
+    if isSelf and not reg.IsTrustedDeveloper() then return end
     local kind = string.sub(msg, 1, 2)
     if kind == "Q;" then
         local _, knownCsv = msg:match("^Q;([^;]*);(.*)$")
-        HandlePullRequest(sender, knownCsv)
+        HandlePullRequest(sender, knownCsv, isSelf)
     elseif kind == "H;" then
         local hash, addon, ver, flavor, countStr = msg:match("^H;([^;]+);([^;]+);([^;]+);([^;]+);([^;]+)$")
         if type(hash) == "string" and #hash == 8 then
@@ -1217,17 +1726,17 @@ function reg.OnAddonMessage(prefix, msg, channel, sender)
         HandleHavePacket(sender, hash, addon, ver, flavor, countStr)
     elseif kind == "N;" then
         local hash, targetShort = msg:match("^N;([^;]+);([^;]+)$")
-        if type(hash) == "string" and #hash == 8 and reg.IsDeveloperSender(sender) then
+        if type(hash) == "string" and #hash == 8 and ((isSelf and reg.IsTrustedDeveloper()) or reg.IsDeveloperSender(sender)) then
             reg.heardNeed[string.lower(hash)] = true
         end
 
-        HandleNeedPacket(sender, hash, targetShort)
+        HandleNeedPacket(sender, hash, targetShort, isSelf)
     elseif kind == "D;" then
         local hash, idxStr, totalStr, chunk = msg:match("^D;([^;]+);([^;]+);([^;]+);(.*)$")
         HandleDataPacket(sender, hash, idxStr, totalStr, chunk)
     elseif kind == "A;" then
         local hash = msg:match("^A;([^;]+)$")
-        HandleAckPacket(sender, hash)
+        HandleAckPacket(sender, hash, isSelf)
     end
 end
 
@@ -1270,49 +1779,153 @@ function reg.PullErrors(manual)
     return ok, ok and "sent" or "restricted"
 end
 
-function reg.FormatErrorReport(entry, isDev)
-    if type(entry) ~= "table" then return "" end
-    local lines = {
-        "Addon: " .. tostring(entry.addon or "?") .. " v" .. tostring(entry.version or "0.0.0"),
-        "Client: " .. tostring(entry.flavor or "?") .. " " .. tostring(entry.build or "?") .. " (" .. tostring(entry.locale or "?") .. ")",
-        "Hash: " .. tostring(entry.hash or "?"),
-    }
-
-    if isDev then
-        tinsert(lines, "Players: " .. tostring(entry.players or 1) .. " | Total: " .. tostring(entry.totalCount or 1) .. "x")
-    else
-        tinsert(lines, "Count: " .. tostring(entry.count or 1) .. "x")
+function reg.FormatTimestamp(ts, full)
+    local n = tonumber(ts)
+    if n == nil or n <= 0 or type(date) ~= "function" then return nil end
+    if full then
+        local ok, s = pcall(date, "%Y-%m-%d %H:%M:%S", n)
+        if ok and type(s) == "string" and s ~= "" then return s end
+        return nil
     end
 
+    local okDay, day = pcall(date, "%Y-%m-%d", n)
+    local okNow, today = pcall(date, "%Y-%m-%d")
+    local fmt = (okDay and okNow and day == today) and "%H:%M:%S" or "%Y-%m-%d %H:%M"
+    local ok, s = pcall(date, fmt, n)
+    if ok and type(s) == "string" and s ~= "" then return s end
+
+    return nil
+end
+
+function reg.FormatEntryTimeRange(entry, full)
+    if type(entry) ~= "table" then return nil end
+    local firstTs = tonumber(entry.firstTime) or 0
+    local lastTs = tonumber(entry.lastTime) or 0
+    if lastTs <= 0 then lastTs = firstTs end
+    if firstTs <= 0 then firstTs = lastTs end
+    if lastTs <= 0 then return nil end
+    local lastStr = reg.FormatTimestamp(lastTs, full)
+    if lastStr == nil then return nil end
+    if full and firstTs > 0 and firstTs < lastTs then
+        local firstStr = reg.FormatTimestamp(firstTs, true)
+        if firstStr and firstStr ~= lastStr then return firstStr .. " -> " .. lastStr end
+    end
+
+    return lastStr
+end
+
+function reg.FormatErrorReport(entry, isDev)
+    if type(entry) ~= "table" then return "" end
+    local lines
+    if entry.isOther then
+        lines = {
+            "Source: " .. tostring(entry.source or "Other"),
+            "Client: " .. tostring(entry.flavor or "?") .. " " .. tostring(entry.build or "?") .. " (" .. tostring(entry.locale or "?") .. ")",
+            "Hash: " .. tostring(entry.hash or "?"),
+            "Count: " .. tostring(entry.count or 1) .. "x",
+        }
+    else
+        lines = {
+            "Addon: " .. tostring(entry.addon or "?") .. " v" .. tostring(entry.version or "0.0.0"),
+            "Client: " .. tostring(entry.flavor or "?") .. " " .. tostring(entry.build or "?") .. " (" .. tostring(entry.locale or "?") .. ")",
+            "Hash: " .. tostring(entry.hash or "?"),
+        }
+
+        if isDev then
+            tinsert(lines, "Players: " .. tostring(entry.players or 1) .. " | Total: " .. tostring(entry.totalCount or 1) .. "x")
+        else
+            tinsert(lines, "Count: " .. tostring(entry.count or 1) .. "x")
+        end
+    end
+
+    local timeStr = reg.FormatEntryTimeRange(entry, true)
+    if timeStr then tinsert(lines, "Time: " .. timeStr) end
     tinsert(lines, "Error: " .. tostring(entry.msg or ""))
     if type(entry.stack) == "string" and entry.stack ~= "" then
         tinsert(lines, "Stack:\n" .. entry.stack)
     end
 
+    if type(entry.locals) == "string" and entry.locals ~= "" then
+        tinsert(lines, "Locals:\n" .. entry.locals)
+    end
+
     return table.concat(lines, "\n")
+end
+
+function reg.GetLocalBadgeCounts()
+    local total = 0
+    local sessionTotal = 0
+    for _, entry in pairs(reg.byHash) do
+        total = total + 1
+        if entry.thisSession == true then sessionTotal = sessionTotal + 1 end
+    end
+
+    return total, sessionTotal
+end
+
+function reg.GetDevBadgeCounts()
+    local total = 0
+    local unread = 0
+    local latestOnly = reg.GetSetting("D4ERRORS_DEV_LATEST_ONLY")
+    for hash, entry in pairs(reg.devInbox) do
+        if not reg.devIgnored[hash] and (not latestOnly or reg.IsCurrentAddonVersion(entry.addon, entry.version)) then
+            total = total + 1
+            if entry.unread then unread = unread + 1 end
+        end
+    end
+
+    for _, entry in pairs(reg.devOther) do
+        total = total + 1
+        if entry.unread then unread = unread + 1 end
+    end
+
+    return total, unread
 end
 
 function reg.GetLocalAddonCounts()
     local list = {}
     local total = 0
+    local sessionTotal = 0
     for addonName, bucket in pairs(reg.byAddon) do
         local n = #bucket
         if n > 0 then
+            table.sort(bucket, function(a, b)
+                if (a.thisSession == true) ~= (b.thisSession == true) then
+                    return a.thisSession == true
+                end
+
+                return (a.lastTime or 0) > (b.lastTime or 0)
+            end)
+
+            local sCount = 0
+            for i = 1, n do
+                if bucket[i].thisSession == true then sCount = sCount + 1 end
+            end
+
             total = total + n
-            tinsert(list, { addon = addonName, count = n, entries = bucket })
+            sessionTotal = sessionTotal + sCount
+            tinsert(list, { addon = addonName, count = n, sessionCount = sCount, entries = bucket })
         end
     end
 
-    table.sort(list, function(a, b) return a.addon < b.addon end)
-    return list, total
+    table.sort(list, function(a, b)
+        if (a.sessionCount > 0) ~= (b.sessionCount > 0) then
+            return a.sessionCount > 0
+        end
+
+        return a.addon < b.addon
+    end)
+
+    return list, total, sessionTotal
 end
 
 function reg.GetDevAddonCounts()
     local grouped = {}
     local total = 0
     local unread = 0
+    local latestOnly = reg.GetSetting("D4ERRORS_DEV_LATEST_ONLY")
     for hash, entry in pairs(reg.devInbox) do
-        if not reg.devIgnored[hash] then
+        if not reg.devIgnored[hash] and (not latestOnly or reg.IsCurrentAddonVersion(entry.addon, entry.version)) then
             local addonName = entry.addon or "Unknown"
             grouped[addonName] = grouped[addonName] or {}
             tinsert(grouped[addonName], entry)
@@ -1328,6 +1941,27 @@ function reg.GetDevAddonCounts()
     end
 
     table.sort(list, function(a, b) return a.addon < b.addon end)
+    local otherList = {}
+    local otherSession = 0
+    for _, entry in pairs(reg.devOther) do
+        tinsert(otherList, entry)
+        total = total + 1
+        if entry.unread then unread = unread + 1 end
+        if entry.thisSession == true then otherSession = otherSession + 1 end
+    end
+
+    if #otherList > 0 then
+        table.sort(otherList, function(a, b)
+            if (a.thisSession == true) ~= (b.thisSession == true) then
+                return a.thisSession == true
+            end
+
+            return (a.lastTime or 0) > (b.lastTime or 0)
+        end)
+
+        tinsert(list, { addon = OTHER_TAB_ID, isOther = true, count = #otherList, sessionCount = otherSession, entries = otherList })
+    end
+
     return list, total, unread
 end
 
@@ -1336,16 +1970,24 @@ function reg.ClearLocalErrors(addonName)
         local bucket = reg.byAddon[addonName]
         if bucket then
             for i = 1, #bucket do
-                reg.byHash[bucket[i].hash] = nil
+                local h = bucket[i].hash
+                reg.byHash[h] = nil
+                DropQueuedForHash(h)
             end
 
             reg.byAddon[addonName] = nil
         end
 
+        local rawCount = 0
         for rawKey, entry in pairs(reg.rawToEntry) do
-            if entry.addon == addonName then reg.rawToEntry[rawKey] = nil end
+            if entry.addon == addonName then
+                reg.rawToEntry[rawKey] = nil
+            else
+                rawCount = rawCount + 1
+            end
         end
 
+        reg.rawToEntryCount = rawCount
         local total = 0
         for _ in pairs(reg.byHash) do
             total = total + 1
@@ -1353,18 +1995,46 @@ function reg.ClearLocalErrors(addonName)
 
         reg.totalUnique = total
     else
+        for h in pairs(reg.byHash) do
+            DropQueuedForHash(h)
+        end
+
         reg.byAddon = {}
         reg.byHash = {}
         reg.rawToEntry = {}
+        reg.rawToEntryCount = 0
         reg.totalUnique = 0
     end
 
-    reg.NotifyUI()
+    reg.SaveDB()
+    reg.NotifyUI(true)
     reg.UpdateChannelMembership()
+end
+
+function reg.RemoveDevOther(hash)
+    if type(hash) ~= "string" then return end
+    reg.devOther[hash] = nil
+    local rawCount = 0
+    for rawKey, entry in pairs(reg.devOtherRaw) do
+        if entry.hash == hash then
+            reg.devOtherRaw[rawKey] = nil
+        else
+            rawCount = rawCount + 1
+        end
+    end
+
+    reg.devOtherRawCount = rawCount
+    reg.SaveDB()
+    reg.NotifyUI()
 end
 
 function reg.IgnoreDevError(hash)
     if type(hash) ~= "string" then return end
+    if reg.devOther[hash] ~= nil then
+        reg.RemoveDevOther(hash)
+        return
+    end
+
     reg.devIgnored[hash] = time()
     reg.devInbox[hash] = nil
     reg.SaveDB()
@@ -1380,6 +2050,13 @@ function reg.MarkAllDevRead()
         end
     end
 
+    for _, entry in pairs(reg.devOther) do
+        if entry.unread then
+            entry.unread = false
+            changed = true
+        end
+    end
+
     if changed then
         reg.SaveDB()
         reg.NotifyUI()
@@ -1387,25 +2064,43 @@ function reg.MarkAllDevRead()
 end
 
 function reg.ClearDevInbox(addonName)
-    if addonName then
+    if addonName == OTHER_TAB_ID then
+        reg.devOther = {}
+        reg.devOtherRaw = {}
+        reg.devOtherRawCount = 0
+    elseif addonName then
         for h, entry in pairs(reg.devInbox) do
             if entry.addon == addonName then reg.devInbox[h] = nil end
         end
     else
         reg.devInbox = {}
+        reg.devOther = {}
+        reg.devOtherRaw = {}
+        reg.devOtherRawCount = 0
+        reg.sentHashes = {}
+        for _, entry in pairs(reg.byHash) do
+            entry.sent = false
+        end
     end
 
     reg.SaveDB()
     reg.NotifyUI()
+    reg.UpdateChannelMembership()
 end
 
 function reg.ResetDevIgnored()
     reg.devIgnored = {}
+    reg.sentHashes = {}
+    for _, entry in pairs(reg.byHash) do
+        entry.sent = false
+    end
+
     reg.SaveDB()
     reg.NotifyUI()
+    reg.UpdateChannelMembership()
 end
 
-function reg.CaptureError(rawMsg, preStack, kind, explicitAddon)
+function reg.CaptureError(rawMsg, preStack, kind, explicitAddon, preLocals)
     if reg.inCapture then return false end
     if rawMsg == nil then return false end
     local d4 = reg.d4
@@ -1414,9 +2109,27 @@ function reg.CaptureError(rawMsg, preStack, kind, explicitAddon)
     if rawKey == "" then return false end
     local existingRaw = reg.rawToEntry[rawKey]
     if existingRaw ~= nil then
+        local wasOld = existingRaw.thisSession ~= true
         existingRaw.count = existingRaw.count + 1
         existingRaw.lastTime = time()
+        existingRaw.thisSession = true
+        reg.ScheduleSaveDB()
+        if wasOld then reg.NotifyUI() end
         return true
+    end
+
+    if explicitAddon == nil and reg.IsDeveloperUnlocked() then
+        local existingOther = reg.devOtherRaw[rawKey]
+        if existingOther ~= nil then
+            local wasOld = existingOther.thisSession ~= true or not existingOther.unread
+            existingOther.count = (existingOther.count or 1) + 1
+            existingOther.lastTime = time()
+            existingOther.thisSession = true
+            existingOther.unread = true
+            reg.ScheduleSaveDB()
+            if wasOld then reg.NotifyUI() end
+            return true
+        end
     end
 
     if explicitAddon == nil and reg.ignoredRaw[rawKey] then return false end
@@ -1427,17 +2140,71 @@ function reg.CaptureError(rawMsg, preStack, kind, explicitAddon)
     end
 
     if reg.secCount >= LIMITS.maxPerSecond then return false end
-    if reg.totalUnique >= LIMITS.maxLocalUnique then return false end
     reg.inCapture = true
     local ok, captured = pcall(function()
         local info = explicitAddon and reg.addons[explicitAddon] or MatchAddonFromText(rawKey)
         local stack = preStack
+        local cleanedStack = nil
         if info == nil then
-            if stack == nil and debugstack then stack = debugstack(3, 6, 0) end
-            info = MatchAddonFromText(stack)
+            if stack == nil and debugstack then stack = debugstack(4, 12, 0) end
+            cleanedStack = CleanStack(stack)
+            info = MatchAddonFromText(cleanedStack)
         end
 
         if info == nil then
+            if reg.IsDeveloperUnlocked() then
+                local source = DetectOtherSource(rawKey, cleanedStack)
+                local otherHash = ComputeErrorHash(OTHER_TAB_ID, source, rawKey, cleanedStack)
+                local byOther = reg.devOther[otherHash]
+                if byOther ~= nil then
+                    local wasOld = byOther.thisSession ~= true or not byOther.unread
+                    byOther.count = (byOther.count or 1) + 1
+                    byOther.lastTime = time()
+                    byOther.thisSession = true
+                    byOther.unread = true
+                    if reg.devOtherRaw[rawKey] == nil and reg.devOtherRawCount < LIMITS.maxRawToEntry then
+                        reg.devOtherRaw[rawKey] = byOther
+                        reg.devOtherRawCount = reg.devOtherRawCount + 1
+                    end
+
+                    reg.ScheduleSaveDB()
+                    if wasOld then reg.NotifyUI() end
+                    return true
+                end
+
+                reg.secCount = reg.secCount + 1
+                local nowEpoch = time()
+                local otherEntry = {
+                    hash = otherHash,
+                    addon = OTHER_TAB_ID,
+                    source = source,
+                    kind = kind or "LUA",
+                    msg = Shorten(rawKey, 350),
+                    stack = Shorten(cleanedStack, 700),
+                    locals = CaptureLocals(preLocals),
+                    flavor = GetFlavorLabel(),
+                    build = GetBuildString(),
+                    locale = GetLocale and GetLocale() or "enUS",
+                    count = 1,
+                    firstTime = nowEpoch,
+                    lastTime = nowEpoch,
+                    unread = true,
+                    thisSession = true,
+                    isOther = true,
+                }
+
+                reg.devOther[otherHash] = otherEntry
+                if reg.devOtherRaw[rawKey] == nil and reg.devOtherRawCount < LIMITS.maxRawToEntry then
+                    reg.devOtherRaw[rawKey] = otherEntry
+                    reg.devOtherRawCount = reg.devOtherRawCount + 1
+                end
+
+                PruneDevOther()
+                reg.ScheduleSaveDB()
+                reg.NotifyUI()
+                return true
+            end
+
             if reg.ignoredRawCount < LIMITS.maxIgnoredRaw then
                 reg.ignoredRaw[rawKey] = true
                 reg.ignoredRawCount = reg.ignoredRawCount + 1
@@ -1446,8 +2213,10 @@ function reg.CaptureError(rawMsg, preStack, kind, explicitAddon)
             return false
         end
 
-        if stack == nil and debugstack then stack = debugstack(3, 10, 0) end
-        local cleanedStack = CleanStack(stack)
+        if cleanedStack == nil then
+            if stack == nil and debugstack then stack = debugstack(4, 12, 0) end
+            cleanedStack = CleanStack(stack)
+        end
         local version = info.version
         if info.d4 and info.d4.GetVersion then
             local v = info.d4:GetVersion(info.name)
@@ -1457,12 +2226,21 @@ function reg.CaptureError(rawMsg, preStack, kind, explicitAddon)
         local hash = ComputeErrorHash(info.name, version, rawKey, cleanedStack)
         local byHash = reg.byHash[hash]
         if byHash ~= nil then
+            local wasOld = byHash.thisSession ~= true
             byHash.count = byHash.count + 1
             byHash.lastTime = time()
-            reg.rawToEntry[rawKey] = byHash
+            byHash.thisSession = true
+            if reg.rawToEntry[rawKey] == nil and reg.rawToEntryCount < LIMITS.maxRawToEntry then
+                reg.rawToEntry[rawKey] = byHash
+                reg.rawToEntryCount = reg.rawToEntryCount + 1
+            end
+
+            reg.ScheduleSaveDB()
+            if wasOld then reg.NotifyUI() end
             return true
         end
 
+        if reg.totalUnique >= LIMITS.maxLocalUnique then return false end
         reg.secCount = reg.secCount + 1
         reg.totalUnique = reg.totalUnique + 1
         local nowEpoch = time()
@@ -1473,6 +2251,7 @@ function reg.CaptureError(rawMsg, preStack, kind, explicitAddon)
             kind = kind or "LUA",
             msg = Shorten(rawKey, 350),
             stack = Shorten(cleanedStack, 700),
+            locals = reg.IsDeveloperUnlocked() and CaptureLocals(preLocals) or nil,
             flavor = GetFlavorLabel(),
             build = GetBuildString(),
             locale = GetLocale and GetLocale() or "enUS",
@@ -1480,12 +2259,17 @@ function reg.CaptureError(rawMsg, preStack, kind, explicitAddon)
             firstTime = nowEpoch,
             lastTime = nowEpoch,
             sent = reg.sentHashes[hash] ~= nil,
+            thisSession = true,
         }
 
         reg.byHash[hash] = entry
-        reg.rawToEntry[rawKey] = entry
+        if reg.rawToEntry[rawKey] == nil and reg.rawToEntryCount < LIMITS.maxRawToEntry then
+            reg.rawToEntry[rawKey] = entry
+            reg.rawToEntryCount = reg.rawToEntryCount + 1
+        end
         reg.byAddon[info.name] = reg.byAddon[info.name] or {}
         tinsert(reg.byAddon[info.name], entry)
+        reg.ScheduleSaveDB()
         reg.NotifyUI()
         if not entry.sent then reg.UpdateChannelMembership() end
         return true
@@ -1495,17 +2279,69 @@ function reg.CaptureError(rawMsg, preStack, kind, explicitAddon)
     return ok and captured == true
 end
 
-local function HookBugGrabber()
-    if reg.bugGrabberHooked then return end
+local function ResolveBugGrabberObject(payload)
+    if type(payload) == "table" then return payload end
     local bg = _G["BugGrabber"]
-    if type(bg) ~= "table" or type(bg.RegisterCallback) ~= "function" then return end
-    reg.bugGrabberHooked = true
-    local target = {}
-    pcall(bg.RegisterCallback, target, "BugGrabber_BugGrabbed", function(_, errObj)
-        if type(errObj) == "table" and errObj.message then
-            reg.CaptureError(errObj.message, errObj.stack, "LUA", nil)
+    if type(bg) ~= "table" or type(payload) ~= "string" then return nil end
+    if type(bg.GetErrorByID) == "function" then
+        local ok, obj = pcall(bg.GetErrorByID, bg, payload)
+        if ok and type(obj) == "table" then return obj end
+        local okDot, objDot = pcall(bg.GetErrorByID, payload)
+        if okDot and type(objDot) == "table" then return objDot end
+    end
+
+    return nil
+end
+
+local function HandleBugGrabberPayload(payload)
+    if reg.inWrappedHandler and reg.lastWrappedCaptured then return end
+    local errObj = ResolveBugGrabberObject(payload)
+    if type(errObj) ~= "table" or type(errObj.message) ~= "string" then return end
+    local msg = errObj.message
+    local stack = errObj.stack
+    if type(stack) ~= "string" or stack == "" then
+        local first, rest = msg:match("^([^\r\n]+)\r?\n(.*)$")
+        if first then
+            msg = first
+            stack = rest
         end
-    end)
+    end
+
+    reg.CaptureError(msg, stack, "LUA", nil, errObj.locals)
+end
+
+local function HookBugGrabber()
+    local bg = _G["BugGrabber"]
+    if type(bg) == "table" then
+        reg.bugGrabberHooked = true
+        if type(bg.RegisterCallback) ~= "function" and type(bg.setupCallbacks) == "function" then
+            pcall(bg.setupCallbacks)
+        end
+
+        if not reg.bugGrabberCallbackHooked and type(bg.RegisterCallback) == "function" then
+            reg.bugGrabberCallbackHooked = true
+            local target = {}
+            pcall(bg.RegisterCallback, target, "BugGrabber_BugGrabbed", function(_, payload)
+                HandleBugGrabberPayload(payload)
+            end)
+        end
+    end
+
+    if not reg.bugGrabberEventHooked and EventRegistry and type(EventRegistry.RegisterCallback) == "function" then
+        reg.bugGrabberEventHooked = true
+        pcall(EventRegistry.RegisterCallback, EventRegistry, "BugGrabber.BugGrabbed", function(_, payload)
+            if reg.bugGrabberCallbackHooked then return end
+            HandleBugGrabberPayload(payload)
+        end, reg)
+    end
+end
+
+local function ShouldSuppressBlizzardPopup()
+    if not reg.IsDeveloperUnlocked() then return false end
+    if not reg.GetSetting("D4ERRORS_DEV_SUPPRESS_BLIZZ") then return false end
+    if reg.bugGrabberHooked or _G["BugGrabber"] ~= nil then return false end
+
+    return true
 end
 
 local function InstallErrorHandler()
@@ -1513,8 +2349,19 @@ local function InstallErrorHandler()
     local orig = geterrorhandler()
     if type(orig) ~= "function" then return end
     seterrorhandler(function(msg, ...)
-        pcall(reg.CaptureError, msg, nil, "LUA", nil)
-        return orig(msg, ...)
+        reg.inWrappedHandler = true
+        local okCap, captured = pcall(reg.CaptureError, msg, nil, "LUA", nil, nil)
+        reg.lastWrappedCaptured = okCap and captured == true
+        if ShouldSuppressBlizzardPopup() then
+            reg.inWrappedHandler = false
+            reg.lastWrappedCaptured = false
+            return
+        end
+
+        local okOrig, a, b, c = pcall(orig, msg, ...)
+        reg.inWrappedHandler = false
+        reg.lastWrappedCaptured = false
+        if okOrig then return a, b, c end
     end)
 end
 
@@ -1559,6 +2406,8 @@ evFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
     elseif event == "ADDON_LOADED" then
         if a1 == "!BugGrabber" or a1 == "BugGrabber" then HookBugGrabber() end
     elseif event == "PLAYER_LOGIN" then
+        reg.trustedDevCache = nil
+        pcall(evFrame.UnregisterEvent, evFrame, "ADDON_LOADED")
         HookBugGrabber()
         InstallChannelNoticeFilter()
         reg.LoadDB()
@@ -1572,6 +2421,7 @@ evFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
     elseif event == "PLAYER_ENTERING_WORLD" then
         if not loginPullScheduled then
             loginPullScheduled = true
+            pcall(evFrame.UnregisterEvent, evFrame, "PLAYER_ENTERING_WORLD")
             if C_Timer and C_Timer.After then C_Timer.After(12, RunLoginSync) end
         end
     elseif event == "PLAYER_LOGOUT" then

@@ -63,49 +63,252 @@ function D4:HasSecretApi()
     return secretApi.isSecret ~= nil
 end
 
-function D4:AnySecret(...)
+local function IsValueSecret(isSecret, value)
+    if value == nil then return false end
+    local ok, secret = pcall(isSecret, value)
+
+    return not ok or secret == true
+end
+
+function D4:AnySecret(a, b, c, d, ...)
     local isSecret = secretApi.isSecret
     if isSecret == nil then return false end
-    for i = 1, select("#", ...) do
-        local value = select(i, ...)
-        if value ~= nil then
-            local ok, secret = pcall(isSecret, value)
-            if not ok or secret == true then return true end
-        end
+    if IsValueSecret(isSecret, a) then return true end
+    if IsValueSecret(isSecret, b) then return true end
+    if IsValueSecret(isSecret, c) then return true end
+    if IsValueSecret(isSecret, d) then return true end
+    local extra = select("#", ...)
+    for i = 1, extra do
+        if IsValueSecret(isSecret, select(i, ...)) then return true end
     end
 
     return false
 end
 
-function D4:CanAccessValue(value)
-    local isSecret = secretApi.isSecret
-    if isSecret == nil or value == nil then return true end
+local function CanAccessOne(isSecret, canAccess, value)
+    if value == nil then return true end
     local ok, secret = pcall(isSecret, value)
     if ok and secret ~= true then return true end
-
-    local canAccess = secretApi.canAccess
     if canAccess == nil then return false end
     local okAccess, accessible = pcall(canAccess, value)
+
     return okAccess and accessible == true
 end
 
-function D4:CanAccessValues(...)
+function D4:CanAccessValue(value)
+    local isSecret = secretApi.isSecret
+    if isSecret == nil or value == nil then return true end
+
+    return CanAccessOne(isSecret, secretApi.canAccess, value)
+end
+
+function D4:CanAccessValues(a, b, c, d, ...)
     local isSecret = secretApi.isSecret
     if isSecret == nil then return true end
     local canAccess = secretApi.canAccess
-    for i = 1, select("#", ...) do
-        local value = select(i, ...)
-        if value ~= nil then
-            local ok, secret = pcall(isSecret, value)
-            if not ok or secret == true then
-                if canAccess == nil then return false end
-                local okAccess, accessible = pcall(canAccess, value)
-                if not okAccess or accessible ~= true then return false end
-            end
-        end
+    if not CanAccessOne(isSecret, canAccess, a) then return false end
+    if not CanAccessOne(isSecret, canAccess, b) then return false end
+    if not CanAccessOne(isSecret, canAccess, c) then return false end
+    if not CanAccessOne(isSecret, canAccess, d) then return false end
+    local extra = select("#", ...)
+    for i = 1, extra do
+        if not CanAccessOne(isSecret, canAccess, select(i, ...)) then return false end
     end
 
     return true
+end
+
+local sharedLibData = _G["D4LibSharedData"]
+if type(sharedLibData) ~= "table" then
+    local sharedUnits = {"player"}
+    for i = 1, 4 do
+        table.insert(sharedUnits, "party" .. i)
+    end
+
+    for i = 1, 40 do
+        table.insert(sharedUnits, "raid" .. i)
+    end
+
+    local sharedSpecRoless = {
+        ["DEATHKNIGHT"] = {
+            [1] = "TANK",
+            [2] = "DAMAGER",
+            [3] = "DAMAGER",
+        },
+        ["DEMONHUNTER"] = {
+            [1] = "DAMAGER",
+            [2] = "TANK",
+            [3] = "DAMAGER",
+        },
+        ["EVOKER"] = {
+            [1] = "DAMAGER",
+            [2] = "HEALER",
+            [3] = "HEALER",
+        },
+        ["HUNTER"] = {
+            [1] = "DAMAGER",
+            [2] = "DAMAGER",
+            [3] = "DAMAGER",
+        },
+        ["MAGE"] = {
+            [1] = "DAMAGER",
+            [2] = "DAMAGER",
+            [3] = "DAMAGER",
+        },
+        ["MONK"] = {
+            [1] = "TANK",
+            [2] = "HEALER",
+            [3] = "DAMAGER",
+        },
+        ["PALADIN"] = {
+            [1] = "HEALER",
+            [2] = "TANK",
+            [3] = "DAMAGER",
+        },
+        ["PRIEST"] = {
+            [1] = "HEALER",
+            [2] = "HEALER",
+            [3] = "DAMAGER",
+        },
+        ["ROGUE"] = {
+            [1] = "DAMAGER",
+            [2] = "DAMAGER",
+            [3] = "DAMAGER",
+        },
+        ["SHAMAN"] = {
+            [1] = "DAMAGER",
+            [2] = "DAMAGER",
+            [3] = "HEALER",
+        },
+        ["WARLOCK"] = {
+            [1] = "DAMAGER",
+            [2] = "DAMAGER",
+            [3] = "DAMAGER",
+        },
+        ["WARRIOR"] = {
+            [1] = "DAMAGER",
+            [2] = "DAMAGER",
+            [3] = "TANK",
+        },
+    }
+
+    if buildName == "RETAIL" then
+        sharedSpecRoless["DRUID"] = {
+            [1] = "DAMAGER",
+            [2] = "DAMAGER",
+            [3] = "TANK",
+            [4] = "HEALER",
+        }
+    else
+        sharedSpecRoless["DRUID"] = {
+            [1] = "DAMAGER",
+            [2] = "TANK",
+            [3] = "HEALER",
+        }
+    end
+
+    sharedLibData = {
+        playerCharKeyCache = {},
+        genderNames = {"", "male", "female"},
+        invalidAtlas = {},
+        raceAtlasFix = {
+            ["scourge"] = "undead",
+            ["highmountaintauren"] = "highmountain",
+            ["lightforgeddraenei"] = "lightforged",
+            ["zandalaritroll"] = "zandalari",
+            ["harronir"] = "haranir",
+            ["earthendwarf"] = "earthen",
+        },
+        units = sharedUnits,
+        specIcons = {
+            ["DEATHKNIGHT"] = {
+                [1] = 135770,
+                [2] = 135773,
+                [3] = 135775,
+            },
+            ["DEMONHUNTER"] = {
+                [1] = 1247264,
+                [2] = 1247265,
+            },
+            ["DRUID"] = {
+                [1] = 136096,
+                [2] = 132115,
+                [3] = 132276,
+                [4] = 136041,
+            },
+            ["EVOKER"] = {
+                [1] = 4511811,
+                [2] = 4511812,
+                [3] = 5198700,
+            },
+            ["HUNTER"] = {
+                [1] = 132164,
+                [2] = 132222,
+                [3] = 132215,
+            },
+            ["MAGE"] = {
+                [1] = 135932,
+                [2] = 135812,
+                [3] = 135846,
+            },
+            ["MONK"] = {
+                [1] = 608951,
+                [2] = 608952,
+                [3] = 608953,
+            },
+            ["PALADIN"] = {
+                [1] = 135920,
+                [2] = 135893,
+                [3] = 135873,
+            },
+            ["PRIEST"] = {
+                [1] = 135940,
+                [2] = 135920,
+                [3] = 136207,
+            },
+            ["ROGUE"] = {
+                [1] = 136189,
+                [2] = 132282,
+                [3] = 132320,
+            },
+            ["SHAMAN"] = {
+                [1] = 136048,
+                [2] = 132314,
+                [3] = 136043,
+            },
+            ["WARLOCK"] = {
+                [1] = 136145,
+                [2] = 136172,
+                [3] = 136186,
+            },
+            ["WARRIOR"] = {
+                [1] = 132292,
+                [2] = 132347,
+                [3] = 134952,
+            },
+        },
+        classIds = {
+            ["WARRIOR"] = 1,
+            ["PALADIN"] = 2,
+            ["HUNTER"] = 3,
+            ["ROGUE"] = 4,
+            ["PRIEST"] = 5,
+            ["DEATHKNIGHT"] = 6,
+            ["SHAMAN"] = 7,
+            ["MAGE"] = 8,
+            ["WARLOCK"] = 9,
+            ["MONK"] = 10,
+            ["DRUID"] = 11,
+            ["DEMONHUNTER"] = 12,
+            ["EVOKER"] = 13,
+        },
+        specRoless = sharedSpecRoless,
+        frameNameParts = {},
+        inspectSlots = {1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18},
+        mbtns = nil,
+    }
+
+    _G["D4LibSharedData"] = sharedLibData
 end
 
 local function GetPlayerRealmName()
@@ -120,7 +323,7 @@ local function GetPlayerRealmName()
     return nil
 end
 
-D4.playerCharKeyCache = {}
+D4.playerCharKeyCache = sharedLibData.playerCharKeyCache
 function D4:GetPlayerCharacterKey()
     local cache = self.playerCharKeyCache
     if cache.key and not cache.realmless then return cache.key, cache.name, cache.realm end
@@ -201,26 +404,44 @@ if _G["C_Timer"] == nil then
     D4.oldWow = true
 end
 
-local eaf = CreateFrame("Frame")
-eaf.tab = {}
-eaf:Hide()
-eaf:SetScript("OnUpdate", function(self, elapsed)
-    local currentTime = GetTime()
-    for i = #self.tab, 1, -1 do
-        local data = self.tab[i]
-        if data[1] <= currentTime then
-            local func = data[2]
-            table.remove(self.tab, i)
-            func()
+local afterState = _G["D4AfterState"]
+if type(afterState) ~= "table" then
+    local eaf = CreateFrame("Frame")
+    eaf.tab = {}
+    eaf:Hide()
+    eaf:SetScript("OnUpdate", function(self)
+        local currentTime = GetTime()
+        for i = #self.tab, 1, -1 do
+            local data = self.tab[i]
+            if data[1] <= currentTime then
+                local func = data[2]
+                table.remove(self.tab, i)
+                func()
+            end
         end
-    end
 
-    if #self.tab == 0 then self:Hide() end
-end)
+        if #self.tab == 0 then self:Hide() end
+    end)
+
+    local test = CreateFrame("frame")
+    afterState = {
+        ready = false,
+        eaf = eaf,
+        test = test,
+    }
+
+    test:RegisterEvent("PLAYER_ENTERING_WORLD")
+    test:SetScript("OnEvent", function()
+        afterState.ready = true
+        test:UnregisterEvent("PLAYER_ENTERING_WORLD")
+    end)
+
+    _G["D4AfterState"] = afterState
+end
 
 function D4:ExtraAfter(duration, callback, from)
-    table.insert(eaf.tab, {GetTime() + duration, callback, from})
-    eaf:Show()
+    table.insert(afterState.eaf.tab, {GetTime() + duration, callback, from})
+    afterState.eaf:Show()
 end
 
 if _G["C_Widget"] == nil then
@@ -238,14 +459,6 @@ function D4:SetDebug(bo)
     debug = bo
 end
 
-local ready = false
-local test = CreateFrame("frame")
-test:RegisterEvent("PLAYER_ENTERING_WORLD")
-test:SetScript("OnEvent", function(...)
-    ready = true
-    test:UnregisterEvent("PLAYER_ENTERING_WORLD")
-end)
-
 function D4:After(time, callback, from)
     if from == nil then
         D4:INFO("[AFTER] MISSING FROM", time)
@@ -262,7 +475,7 @@ function D4:After(time, callback, from)
         countAfter[from] = countAfter[from] + 1
     end
 
-    if not ready then
+    if not afterState.ready then
         D4:ExtraAfter(time, callback, from)
         return
     end
@@ -387,19 +600,35 @@ function D4:ForeachRegions(frame, callback, from)
     return ForeachVarArgs(callback, frame:GetRegions())
 end
 
--- QOL 
-local callbacks = {}
-local fSecure = CreateFrame("Frame")
-D4:RegisterEvent(fSecure, "PLAYER_REGEN_ENABLED")
-D4:OnEvent(fSecure, function()
-    xpcall(function(calls)
-        for i, func in pairs(calls) do
-            func()
-        end
+local safeExecState = _G["D4SafeExecState"]
+if type(safeExecState) ~= "table" then
+    local fSecure = CreateFrame("Frame")
+    safeExecState = {
+        callbacks = {},
+        frame = fSecure,
+        registered = false,
+    }
 
-        callbacks = {}
-    end, function(err) end, callbacks)
-end, "fSecure")
+    D4:OnEvent(fSecure, function()
+        safeExecState.registered = false
+        D4:UnregisterEvent(fSecure, "PLAYER_REGEN_ENABLED")
+        local pending = safeExecState.callbacks
+        safeExecState.callbacks = {}
+        for _, func in pairs(pending) do
+            pcall(func)
+        end
+    end, "fSecure")
+
+    _G["D4SafeExecState"] = safeExecState
+end
+
+local function QueueSafeExec(from, func)
+    safeExecState.callbacks[from] = func
+    if not safeExecState.registered then
+        safeExecState.registered = true
+        D4:RegisterEvent(safeExecState.frame, "PLAYER_REGEN_ENABLED")
+    end
+end
 
 function D4:SafeExec(sel, func, from)
     if sel == nil then
@@ -413,12 +642,12 @@ function D4:SafeExec(sel, func, from)
     end
 
     if InCombatLockdown() and sel:IsProtected() then
-        callbacks[from] = func
+        QueueSafeExec(from, func)
         return
     end
 
-    local ok = xpcall(function(fun) func() end, function(err) end, func)
-    if not ok then callbacks[from] = func end
+    local ok = pcall(func)
+    if not ok then QueueSafeExec(from, func) end
 end
 
 function D4:GetCVar(name)
@@ -582,54 +811,67 @@ function D4:AtlasExists(atlas)
     return false
 end
 
-local ICON_TAG_LIST_EN = {
-    ["star"] = 1,
-    ["yellow"] = 1,
-    ["cirlce"] = 2,
-    ["orange"] = 2,
-    ["diamond"] = 3,
-    ["triangle"] = 4,
-    ["moon"] = 5,
-    ["square"] = 6,
-    ["blue"] = 6,
-    ["cross"] = 7,
-    ["red"] = 7,
-    ["skull"] = 8,
-}
+local function InstallFixIconChat()
+    if _G["D4FixIconChatInstalled"] then return end
+    _G["D4FixIconChatInstalled"] = true
+    local ICON_TAG_LIST_EN = {
+        ["star"] = 1,
+        ["yellow"] = 1,
+        ["cirlce"] = 2,
+        ["orange"] = 2,
+        ["diamond"] = 3,
+        ["triangle"] = 4,
+        ["moon"] = 5,
+        ["square"] = 6,
+        ["blue"] = 6,
+        ["cross"] = 7,
+        ["red"] = 7,
+        ["skull"] = 8,
+    }
 
-local function FixIconChat(sel, event, message, author, ...)
-    if ICON_LIST then
-        for tag in string.gmatch(message, "%b{}") do
-            local term = strlower(string.gsub(tag, "[{}]", ""))
-            if ICON_TAG_LIST_EN[term] and ICON_LIST[ICON_TAG_LIST_EN[term]] then message = string.gsub(message, tag, ICON_LIST[ICON_TAG_LIST_EN[term]] .. "0|t") end
-        end
-    end
-    return false, message, author, ...
-end
-
-D4:After(2, function()
-    local chatChannels = {}
-    if type(ChatTypeGroup) == "table" then
-        for _, events in pairs(ChatTypeGroup) do
-            if type(events) == "table" then
-                for _, event in pairs(events) do
-                    if type(event) == "string" and string.find(event, "CHAT_MSG_", 1, true) == 1 then chatChannels[event] = true end
-                end
+    local function FixIconChat(sel, event, message, author, ...)
+        if ICON_LIST and type(message) == "string" and D4:CanAccessValue(message) and string.find(message, "{", 1, true) then
+            for tag in string.gmatch(message, "%b{}") do
+                local term = strlower(string.gsub(tag, "[{}]", ""))
+                if ICON_TAG_LIST_EN[term] and ICON_LIST[ICON_TAG_LIST_EN[term]] then message = string.gsub(message, tag, ICON_LIST[ICON_TAG_LIST_EN[term]] .. "0|t") end
             end
         end
-    else
-        for i in pairs(_G) do
-            if type(i) == "string" and string.find(i, "CHAT_MSG_", 1, true) then chatChannels[i] = true end
+        return false, message, author, ...
+    end
+
+    local ICON_CHAT_EVENTS = {
+        "CHAT_MSG_SAY",
+        "CHAT_MSG_YELL",
+        "CHAT_MSG_GUILD",
+        "CHAT_MSG_OFFICER",
+        "CHAT_MSG_PARTY",
+        "CHAT_MSG_PARTY_LEADER",
+        "CHAT_MSG_RAID",
+        "CHAT_MSG_RAID_LEADER",
+        "CHAT_MSG_RAID_WARNING",
+        "CHAT_MSG_INSTANCE_CHAT",
+        "CHAT_MSG_INSTANCE_CHAT_LEADER",
+        "CHAT_MSG_WHISPER",
+        "CHAT_MSG_WHISPER_INFORM",
+        "CHAT_MSG_BN_WHISPER",
+        "CHAT_MSG_BN_WHISPER_INFORM",
+        "CHAT_MSG_CHANNEL",
+        "CHAT_MSG_COMMUNITIES_CHANNEL",
+        "CHAT_MSG_EMOTE",
+        "CHAT_MSG_TEXT_EMOTE",
+    }
+
+    D4:After(2, function()
+        for i = 1, #ICON_CHAT_EVENTS do
+            ChatFrame_AddMessageEventFilter(ICON_CHAT_EVENTS[i], FixIconChat)
         end
-    end
+    end, "D4 1")
+end
 
-    chatChannels["CHAT_MSG_CHANNEL"] = true
-    for channelName in pairs(chatChannels) do
-        ChatFrame_AddMessageEventFilter(channelName, FixIconChat)
-    end
-end, "D4 1")
+InstallFixIconChat()
 
-if D4:GetWoWBuild() == "CLASSIC" then
+if D4:GetWoWBuild() == "CLASSIC" and not _G["D4ClassicHealthFixScheduled"] then
+    _G["D4ClassicHealthFixScheduled"] = true
     D4:After(2, function()
         -- FIX HEALTH
         TargetFrameTextureFrame.fixedHealth = TargetFrameTextureFrame.fixedHealth or false
@@ -871,7 +1113,7 @@ function D4:ReplaceStr(text, old, new)
     return table.concat(parts)
 end
 
-local genderNames = {"", "male", "female"}
+local genderNames = sharedLibData.genderNames
 function D4:GetClassAtlas(class)
     return ("classicon-%s"):format(class)
 end
@@ -888,19 +1130,8 @@ function D4:GetRaceAtlas(race, gender)
     return ("raceicon128-%s-%s"):format(race:lower(), gender:lower())
 end
 
-local invalidAtlas = {}
-local raceAtlasFix = {}
-raceAtlasFix["scourge"] = "undead"
-raceAtlasFix["highmountaintauren"] = "highmountain"
-raceAtlasFix["lightforgeddraenei"] = "lightforged"
-raceAtlasFix["zandalaritroll"] = "zandalari"
-raceAtlasFix["harronir"] = "haranir"
-raceAtlasFix["earthendwarf"] = "earthen"
-if false then
-    for i, v in ipairs(C_Texture.GetAtlasElements()) do
-        if v:lower():find("raceicon") and (v:lower():find("dwarf") or v:lower():find("dwarf")) then D4:MSG("Möglicher Key: " .. v) end
-    end
-end
+local invalidAtlas = sharedLibData.invalidAtlas
+local raceAtlasFix = sharedLibData.raceAtlasFix
 
 function D4:GetRaceIcon(race, gender)
     if race == nil then return end
@@ -934,176 +1165,10 @@ function D4:GetRaceIcon(race, gender)
     return atlas
 end
 
-local units = {"player"}
-for i = 1, 4 do
-    table.insert(units, "party" .. i)
-end
-
-for i = 1, 40 do
-    table.insert(units, "raid" .. i)
-end
-
-local specIcons = {
-    ["DEATHKNIGHT"] = {
-        [1] = 135770,
-        [2] = 135773,
-        [3] = 135775,
-    },
-    ["DEMONHUNTER"] = {
-        [1] = 1247264,
-        [2] = 1247265,
-    },
-    ["DRUID"] = {
-        [1] = 136096,
-        [2] = 132115,
-        [3] = 132276,
-        [4] = 136041,
-    },
-    ["EVOKER"] = {
-        [1] = 4511811,
-        [2] = 4511812,
-        [3] = 5198700,
-    },
-    ["HUNTER"] = {
-        [1] = 132164,
-        [2] = 132222,
-        [3] = 132215,
-    },
-    ["MAGE"] = {
-        [1] = 135932,
-        [2] = 135812,
-        [3] = 135846,
-    },
-    ["MONK"] = {
-        [1] = 608951,
-        [2] = 608952,
-        [3] = 608953,
-    },
-    ["PALADIN"] = {
-        [1] = 135920,
-        [2] = 135893,
-        [3] = 135873,
-    },
-    ["PRIEST"] = {
-        [1] = 135940,
-        [2] = 135920,
-        [3] = 136207,
-    },
-    ["ROGUE"] = {
-        [1] = 136189,
-        [2] = 132282,
-        [3] = 132320,
-    },
-    ["SHAMAN"] = {
-        [1] = 136048,
-        [2] = 132314,
-        [3] = 136043,
-    },
-    ["WARLOCK"] = {
-        [1] = 136145,
-        [2] = 136172,
-        [3] = 136186,
-    },
-    ["WARRIOR"] = {
-        [1] = 132292,
-        [2] = 132347,
-        [3] = 134952,
-    },
-}
-
-local classIds = {
-    ["WARRIOR"] = 1,
-    ["PALADIN"] = 2,
-    ["HUNTER"] = 3,
-    ["ROGUE"] = 4,
-    ["PRIEST"] = 5,
-    ["DEATHKNIGHT"] = 6,
-    ["SHAMAN"] = 7,
-    ["MAGE"] = 8,
-    ["WARLOCK"] = 9,
-    ["MONK"] = 10,
-    ["DRUID"] = 11,
-    ["DEMONHUNTER"] = 12,
-    ["EVOKER"] = 13,
-}
-
-local specRoless = {
-    ["DEATHKNIGHT"] = {
-        [1] = "TANK",
-        [2] = "DAMAGER",
-        [3] = "DAMAGER",
-    },
-    ["DEMONHUNTER"] = {
-        [1] = "DAMAGER",
-        [2] = "TANK",
-        [3] = "DAMAGER",
-    },
-    ["EVOKER"] = {
-        [1] = "DAMAGER",
-        [2] = "HEALER",
-        [3] = "HEALER",
-    },
-    ["HUNTER"] = {
-        [1] = "DAMAGER",
-        [2] = "DAMAGER",
-        [3] = "DAMAGER",
-    },
-    ["MAGE"] = {
-        [1] = "DAMAGER",
-        [2] = "DAMAGER",
-        [3] = "DAMAGER",
-    },
-    ["MONK"] = {
-        [1] = "TANK",
-        [2] = "HEALER",
-        [3] = "DAMAGER",
-    },
-    ["PALADIN"] = {
-        [1] = "HEALER",
-        [2] = "TANK",
-        [3] = "DAMAGER",
-    },
-    ["PRIEST"] = {
-        [1] = "HEALER",
-        [2] = "HEALER",
-        [3] = "DAMAGER",
-    },
-    ["ROGUE"] = {
-        [1] = "DAMAGER",
-        [2] = "DAMAGER",
-        [3] = "DAMAGER",
-    },
-    ["SHAMAN"] = {
-        [1] = "DAMAGER",
-        [2] = "DAMAGER",
-        [3] = "HEALER",
-    },
-    ["WARLOCK"] = {
-        [1] = "DAMAGER",
-        [2] = "DAMAGER",
-        [3] = "DAMAGER",
-    },
-    ["WARRIOR"] = {
-        [1] = "DAMAGER",
-        [2] = "DAMAGER",
-        [3] = "TANK",
-    },
-}
-
-if D4:GetWoWBuild() == "RETAIL" then
-    specRoless["DRUID"] = {
-        [1] = "DAMAGER",
-        [2] = "DAMAGER",
-        [3] = "TANK",
-        [4] = "HEALER",
-    }
-else
-    specRoless["DRUID"] = {
-        [1] = "DAMAGER",
-        [2] = "TANK",
-        [3] = "HEALER",
-    }
-end
+local units = sharedLibData.units
+local specIcons = sharedLibData.specIcons
+local classIds = sharedLibData.classIds
+local specRoless = sharedLibData.specRoless
 
 function D4:GetSpecTable()
     return specRoless
@@ -1361,7 +1426,7 @@ function D4:GetHeroSpecId()
     return heroSpecID
 end
 
-local frameNameParts = {}
+local frameNameParts = sharedLibData.frameNameParts
 function D4:GetFrameByName(name)
     local frame = _G[name]
     if type(frame) == "table" then return frame end
@@ -1398,22 +1463,26 @@ function D4:GetFrameByName(name)
     return type(frame) == "table" and frame or nil
 end
 
-local f = CreateFrame("Frame")
-D4:RegisterEvent(f, "PLAYER_LOGIN")
-D4:OnEvent(f, function(self, event, ...)
-    if GetTrackingTexture then
-        local trackingTexture = GetTrackingTexture()
-        if trackingTexture and MiniMapTracking and MiniMapTrackingIcon and not MiniMapTrackingIcon:GetTexture() then
-            MiniMapTrackingIcon:SetTexture(trackingTexture)
-            MiniMapTracking:Show()
+if not _G["D4LoginFixesInstalled"] then
+    _G["D4LoginFixesInstalled"] = true
+    local f = CreateFrame("Frame")
+    D4:RegisterEvent(f, "PLAYER_LOGIN")
+    D4:OnEvent(f, function(self)
+        D4:UnregisterEvent(self, "PLAYER_LOGIN")
+        if GetTrackingTexture then
+            local trackingTexture = GetTrackingTexture()
+            if trackingTexture and MiniMapTracking and MiniMapTrackingIcon and not MiniMapTrackingIcon:GetTexture() then
+                MiniMapTrackingIcon:SetTexture(trackingTexture)
+                MiniMapTracking:Show()
+            end
         end
-    end
 
-    if D4:IsForever() and C_CVar and C_CVar.GetCVar and C_CVar.GetCVar("showKeyring") == "0" then
-        C_CVar.SetCVar("showKeyring", "1")
-        if KeyRingButton and KeyRingButton.OnBagUpdate then KeyRingButton:OnBagUpdate() end
-    end
-end, "MiniMapTracking")
+        if D4:IsForever() and C_CVar and C_CVar.GetCVar and C_CVar.GetCVar("showKeyring") == "0" then
+            C_CVar.SetCVar("showKeyring", "1")
+            if KeyRingButton and KeyRingButton.OnBagUpdate then KeyRingButton:OnBagUpdate() end
+        end
+    end, "MiniMapTracking")
+end
 
 function D4:DrawDebug(name, callback, fontSize, sw, sh, p1, p2, p3, p4, p5)
     sw = sw or 100
@@ -1487,9 +1556,9 @@ function D4:FindInGlobal(name, exact, ...)
     end, "FindInGlobal")
 end
 
-D4:After(1, function()
-    if (D4:GetWoWBuild() == "TBC" or D4:GetWoWBuild() == "RETAIL") and PlayerFrame.RoleFix == nil then
-        PlayerFrame.RoleFix = true
+local function RunRoleFix()
+    if not PlayerFrame or PlayerFrame.RoleFix ~= nil then return end
+    PlayerFrame.RoleFix = true
         D4:AddTrans("enUS", "LID_CHOOSEROLE", "Select Role")
         D4:AddTrans("enUS", "LID_DAMAGER", "Damage")
         D4:AddTrans("enUS", "LID_HEALER", "Healer")
@@ -1628,20 +1697,37 @@ D4:After(1, function()
             roleMenu:CreateRadio(D4:Trans("LID_NOROLE"), function() return IsRole(unit, "NONE") end, function() UnitSetRole(unit, "NONE") end)
         end
 
-        local menuTypes = {"MENU_UNIT_SELF", "MENU_UNIT_TARGET", "MENU_UNIT_FOCUS", "MENU_UNIT_PARTY", "MENU_UNIT_RAID", "MENU_UNIT_PLAYER", "MENU_UNIT_RAID_PLAYER"}
-        for _, menuType in ipairs(menuTypes) do
-            Menu.ModifyMenu(menuType, function(ownerRegion, rootDescription, contextData) SetupRoleMenu(ownerRegion, rootDescription, contextData, "target") end)
-        end
+    local menuTypes = {"MENU_UNIT_SELF", "MENU_UNIT_TARGET", "MENU_UNIT_FOCUS", "MENU_UNIT_PARTY", "MENU_UNIT_RAID", "MENU_UNIT_PLAYER", "MENU_UNIT_RAID_PLAYER"}
+    for _, menuType in ipairs(menuTypes) do
+        Menu.ModifyMenu(menuType, function(ownerRegion, rootDescription, contextData) SetupRoleMenu(ownerRegion, rootDescription, contextData, "target") end)
     end
-end, "SetRole FIX")
+end
 
-local inspectCache = {}
-local itemLevelCache = {}
+if (D4:GetWoWBuild() == "TBC" or D4:GetWoWBuild() == "RETAIL") and not _G["D4RoleFixScheduled"] then
+    _G["D4RoleFixScheduled"] = true
+    D4:After(1, RunRoleFix, "SetRole FIX")
+end
+
+local inspectReg = _G["D4InspectCacheRegistry"]
+if type(inspectReg) ~= "table" then
+    inspectReg = {
+        inspect = {},
+        itemLevel = {},
+        inspectCount = 0,
+        itemLevelCount = 0,
+    }
+
+    _G["D4InspectCacheRegistry"] = inspectReg
+end
+
+local inspectCache = inspectReg.inspect
+local itemLevelCache = inspectReg.itemLevel
 local CACHE_DURATION = 3600
+local INSPECT_CACHE_MAX = 500
 function D4:GetInspectILvl(unit)
     local totalLevel = 0
     local itemCount = 0
-    local slots = {1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}
+    local slots = sharedLibData.inspectSlots
     for _, slotId in ipairs(slots) do
         local itemLink = GetInventoryItemLink(unit, slotId)
         if itemLink then
@@ -1664,12 +1750,22 @@ function D4:GetInspectCache(guid)
             return data
         else
             inspectCache[guid] = nil
+            inspectReg.inspectCount = math.max(0, inspectReg.inspectCount - 1)
         end
     end
     return nil
 end
 
 function D4:SaveToInspectCache(guid)
+    if inspectCache[guid] == nil then
+        if inspectReg.inspectCount >= INSPECT_CACHE_MAX then
+            wipe(inspectCache)
+            inspectReg.inspectCount = 0
+        end
+
+        inspectReg.inspectCount = inspectReg.inspectCount + 1
+    end
+
     inspectCache[guid] = GetTime() + 4
 end
 
@@ -1680,60 +1776,72 @@ function D4:GetCachedItemLevel(guid)
             return data.ilevel
         else
             itemLevelCache[guid] = nil
+            inspectReg.itemLevelCount = math.max(0, inspectReg.itemLevelCount - 1)
         end
     end
     return nil
 end
 
 function D4:SaveToItemLevelCache(guid, ilevel)
+    if itemLevelCache[guid] == nil then
+        if inspectReg.itemLevelCount >= INSPECT_CACHE_MAX then
+            wipe(itemLevelCache)
+            inspectReg.itemLevelCount = 0
+        end
+
+        inspectReg.itemLevelCount = inspectReg.itemLevelCount + 1
+    end
+
     itemLevelCache[guid] = {
         ilevel = ilevel,
         expires = GetTime() + CACHE_DURATION
     }
 end
 
-local MBTNS = nil
 function D4:GetMicroMenuButtons()
-    local function GetDynamicMicroButtons()
-        if not (MicroMenu and MicroMenu.GenerateButtonInfos) then return nil end
-        local infos = MicroMenu:GenerateButtonInfos()
-        if not infos or #infos == 0 then return nil end
-        local dynamic = {}
-        for _, info in ipairs(infos) do
-            local disabled = (info.gameRule and C_GameRules and C_GameRules.IsGameRuleActive(info.gameRule)) or (info.callback and info.callback())
-            local btnName = info.button and info.button.GetName and info.button:GetName()
-            if btnName and not disabled then tinsert(dynamic, btnName) end
+    if sharedLibData.mbtns == nil then
+        local function GetDynamicMicroButtons()
+            if not (MicroMenu and MicroMenu.GenerateButtonInfos) then return nil end
+            local infos = MicroMenu:GenerateButtonInfos()
+            if not infos or #infos == 0 then return nil end
+            local dynamic = {}
+            for _, info in ipairs(infos) do
+                local disabled = (info.gameRule and C_GameRules and C_GameRules.IsGameRuleActive(info.gameRule)) or (info.callback and info.callback())
+                local btnName = info.button and info.button.GetName and info.button:GetName()
+                if btnName and not disabled then tinsert(dynamic, btnName) end
+            end
+
+            if #dynamic > 0 then return dynamic end
+            return nil
         end
 
-        if #dynamic > 0 then return dynamic end
-        return nil
-    end
-
-    if MBTNS == nil then
-        MBTNS = {}
+        local mbtns = {}
         if MICRO_BUTTONS == nil then
-            MBTNS = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "GuildMicroButton", "LFDMicroButton", "CollectionsMicroButton", "EJMicroButton", "StoreMicroButton", "HelpMicroButton", "MainMenuMicroButton"}
+            mbtns = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "GuildMicroButton", "LFDMicroButton", "CollectionsMicroButton", "EJMicroButton", "StoreMicroButton", "HelpMicroButton", "MainMenuMicroButton"}
         else
-            for i, v in pairs(MICRO_BUTTONS) do
-                if v ~= "SocialsMicroButton" then tinsert(MBTNS, v) end
+            for _, v in pairs(MICRO_BUTTONS) do
+                if v ~= "SocialsMicroButton" then tinsert(mbtns, v) end
             end
         end
 
         if D4:GetWoWBuild() == "RETAIL" then
-            MBTNS = GetDynamicMicroButtons() or {"CharacterMicroButton", "ProfessionMicroButton", "PlayerSpellsMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "HousingMicroButton", "GuildMicroButton", "LFDMicroButton", "CollectionsMicroButton", "EJMicroButton", "StoreMicroButton", "HelpMicroButton", "MainMenuMicroButton"}
+            mbtns = GetDynamicMicroButtons() or {"CharacterMicroButton", "ProfessionMicroButton", "PlayerSpellsMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "HousingMicroButton", "GuildMicroButton", "LFDMicroButton", "CollectionsMicroButton", "EJMicroButton", "StoreMicroButton", "HelpMicroButton", "MainMenuMicroButton"}
         elseif D4:GetWoWBuild() == "CATA" then
-            MBTNS = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "GuildMicroButton", "LFDMicroButton", "CollectionsMicroButton", "PVPMicroButton", "LFGMicroButton", "EJMicroButton", "StoreMicroButton", "MainMenuMicroButton", "HelpMicroButton"}
+            mbtns = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "GuildMicroButton", "LFDMicroButton", "CollectionsMicroButton", "PVPMicroButton", "LFGMicroButton", "EJMicroButton", "StoreMicroButton", "MainMenuMicroButton", "HelpMicroButton"}
         elseif D4:GetWoWBuild() == "MISTS" then
-            MBTNS = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "GuildMicroButton", "PVPMicroButton", "LFGMicroButton", "CollectionsMicroButton", "EJMicroButton", "StoreMicroButton", "MainMenuMicroButton"}
+            mbtns = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "GuildMicroButton", "PVPMicroButton", "LFGMicroButton", "CollectionsMicroButton", "EJMicroButton", "StoreMicroButton", "MainMenuMicroButton"}
         elseif D4:GetWoWBuild() == "WRATH" then
-            MBTNS = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "GuildMicroButton", "CollectionsMicroButton", "PVPMicroButton", "LFGMicroButton", "MainMenuMicroButton", "HelpMicroButton"}
+            mbtns = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "GuildMicroButton", "CollectionsMicroButton", "PVPMicroButton", "LFGMicroButton", "MainMenuMicroButton", "HelpMicroButton"}
         elseif D4:GetWoWBuild() == "TBC" then
-            MBTNS = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "QuestLogMicroButton", "GuildMicroButton", "LFDMicroButton", "WorldMapMicroButton", "MainMenuMicroButton", "HelpMicroButton", "StoreMicroButton"}
+            mbtns = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "QuestLogMicroButton", "GuildMicroButton", "LFDMicroButton", "WorldMapMicroButton", "MainMenuMicroButton", "HelpMicroButton", "StoreMicroButton"}
         elseif D4:GetWoWBuild() == "CLASSIC" then
-            MBTNS = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "QuestLogMicroButton", "GuildMicroButton", "LFDMicroButton", "WorldMapMicroButton", "MainMenuMicroButton", "HelpMicroButton"}
+            mbtns = {"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "QuestLogMicroButton", "GuildMicroButton", "LFDMicroButton", "WorldMapMicroButton", "MainMenuMicroButton", "HelpMicroButton"}
         end
+
+        sharedLibData.mbtns = mbtns
     end
-    return MBTNS
+
+    return sharedLibData.mbtns
 end
 
 function D4:InstallForeverEmptySystemFilter()

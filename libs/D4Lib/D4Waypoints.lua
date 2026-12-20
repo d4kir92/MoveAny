@@ -1,5 +1,21 @@
 local addonName, D4 = ...
-local VERSION = 4
+local VERSION = 5
+local registry = _G["D4WaypointRegistry"]
+if type(registry) ~= "table" then
+    registry = {
+        ["version"] = 0,
+        ["callbacks"] = {},
+        ["markers"] = {},
+        ["dbs"] = {},
+        ["tracked"] = true,
+    }
+
+    _G["D4WaypointRegistry"] = registry
+end
+
+registry.markers = registry.markers or {}
+
+if registry.version < VERSION then
 local DB_KEY = "D4WAYPOINT"
 local ARRIVAL_DISTANCE = 10
 local UPDATE_INTERVAL = 0.02
@@ -27,22 +43,9 @@ local MAP_PIN = {
     ["untracked"] = "Waypoint-MapPin-Untracked",
     ["highlight"] = "Waypoint-MapPin-Highlight",
 }
-local registry = _G["D4WaypointRegistry"]
-if type(registry) ~= "table" then
-    registry = {
-        ["version"] = 0,
-        ["callbacks"] = {},
-        ["markers"] = {},
-        ["dbs"] = {},
-        ["tracked"] = true,
-    }
-
-    _G["D4WaypointRegistry"] = registry
-end
-
-registry.markers = registry.markers or {}
-
-local impl = {}
+local impl = {
+    FALLBACK_ATLASES = FALLBACK_ATLASES,
+}
 function impl.IsNative()
     return C_Map ~= nil and C_Map.SetUserWaypoint ~= nil and UiMapPoint ~= nil and UiMapPoint.CreateFromCoordinates ~= nil
 end
@@ -274,11 +277,19 @@ function impl.UpdateArrow()
     local frame = registry.arrow
     if frame == nil then return end
     if registry.waypoint == nil or not registry.tracked then
+        frame.lastOffset = nil
+        frame.lastClamped = nil
+        frame.lastYards = nil
+        frame.lastAlpha = nil
         frame:Hide()
 
         return
     end
 
+    frame.lastOffset = nil
+    frame.lastClamped = nil
+    frame.lastYards = nil
+    frame.lastAlpha = nil
     frame.elapsed = UPDATE_INTERVAL
     frame:Show()
 end
@@ -314,7 +325,10 @@ function impl.OnArrowUpdate(frame, elapsed)
     frame.elapsed = 0
     local distance, angle = impl.GetRelative()
     if distance == nil then
-        frame:SetAlpha(0)
+        if frame.lastAlpha ~= 0 then
+            frame.lastAlpha = 0
+            frame:SetAlpha(0)
+        end
 
         return
     end
@@ -326,19 +340,32 @@ function impl.OnArrowUpdate(frame, elapsed)
     end
 
     local offset, clamped = impl.GetScreenOffset(angle)
-    frame:SetAlpha(1)
-    frame:ClearAllPoints()
-    frame:SetPoint("CENTER", UIParent, "CENTER", offset, 0)
-    frame.Arrow:SetShown(clamped)
-    if clamped then
-        frame.Arrow:ClearAllPoints()
-        frame.Arrow:SetPoint("CENTER", frame.Icon, "CENTER", offset > 0 and 28 or -28, 0)
-        frame.Arrow:SetRotation(offset > 0 and -math.pi / 2 or math.pi / 2)
+    local roundedOffset = floor(offset * 2 + 0.5) * 0.5
+    if frame.lastAlpha ~= 1 then
+        frame.lastAlpha = 1
+        frame:SetAlpha(1)
     end
 
-    local yards = floor(distance)
-    if BreakUpLargeNumbers ~= nil then yards = BreakUpLargeNumbers(yards) end
-    frame.Distance:SetText(format(impl.GetDistanceFormat(), yards))
+    if frame.lastOffset ~= roundedOffset or frame.lastClamped ~= clamped then
+        frame.lastOffset = roundedOffset
+        frame.lastClamped = clamped
+        frame:ClearAllPoints()
+        frame:SetPoint("CENTER", UIParent, "CENTER", offset, 0)
+        frame.Arrow:SetShown(clamped)
+        if clamped then
+            frame.Arrow:ClearAllPoints()
+            frame.Arrow:SetPoint("CENTER", frame.Icon, "CENTER", offset > 0 and 28 or -28, 0)
+            frame.Arrow:SetRotation(offset > 0 and -math.pi / 2 or math.pi / 2)
+        end
+    end
+
+    local yardsNum = floor(distance)
+    if frame.lastYards ~= yardsNum then
+        frame.lastYards = yardsNum
+        local yards = yardsNum
+        if BreakUpLargeNumbers ~= nil then yards = BreakUpLargeNumbers(yards) end
+        frame.Distance:SetText(format(impl.GetDistanceFormat(), yards))
+    end
 end
 
 impl.atlasCache = {}
@@ -444,7 +471,6 @@ function impl.CreateEventFrame()
     registry.eventFrame = frame
 end
 
-if registry.version < VERSION then
     registry.version = VERSION
     registry.impl = impl
 end
@@ -498,7 +524,7 @@ function D4:RegisterWaypointMarker(marker)
 end
 
 function D4:HasAtlasOrFallback(name)
-    return name ~= nil and (registry.impl.IsClientAtlas(name) or FALLBACK_ATLASES[name] ~= nil)
+    return name ~= nil and (registry.impl.IsClientAtlas(name) or (registry.impl.FALLBACK_ATLASES and registry.impl.FALLBACK_ATLASES[name] ~= nil))
 end
 
 function D4:SetAtlasOrFallback(texture, name, useAtlasSize)

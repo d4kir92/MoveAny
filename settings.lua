@@ -32,6 +32,17 @@ local EMMapForced = {}
 local keybinds = {}
 local keybindChoices = {}
 local sptab = {}
+local function ApplySetPointNow(window, p1, p2, p3, p4, p5)
+	if p1 then
+		local ClearAllPoints = window.FClearAllPoints or window.ClearAllPointsBase or window.ClearAllPoints
+		local SetPoint = window.FSetPointBase or window.FSetPoint or window.SetPointBase or window.SetPoint
+		sptab[window] = true
+		ClearAllPoints(window)
+		SetPoint(window, p1, p2 or "UIParent", p3, p4, p5)
+		sptab[window] = false
+	end
+end
+
 function MoveAny:SetPoint(window, p1, p2, p3, p4, p5)
 	if window == nil then
 		MoveAny:INFO("[SetPoint] WINDOW IS NIL")
@@ -44,15 +55,15 @@ function MoveAny:SetPoint(window, p1, p2, p3, p4, p5)
 	end
 
 	sptab[window] = sptab[window] or false
+	local protected = InCombatLockdown() and window.IsProtected and window:IsProtected()
+	if not protected then
+		local ok = pcall(ApplySetPointNow, window, p1, p2, p3, p4, p5)
+		if ok then return true end
+		sptab[window] = false
+	end
+
 	MoveAny:SafeExec(window, function()
-		if p1 then
-			local ClearAllPoints = window.FClearAllPoints or window.ClearAllPointsBase or window.ClearAllPoints
-			local SetPoint = window.FSetPointBase or window.FSetPoint or window.SetPointBase or window.SetPoint
-			sptab[window] = true
-			ClearAllPoints(window)
-			SetPoint(window, p1, p2 or "UIParent", p3, p4, p5)
-			sptab[window] = false
-		end
+		ApplySetPointNow(window, p1, p2, p3, p4, p5)
 	end, "MoveAny:SetPoint " .. (MoveAny:GetName(window) or tostring(window)))
 	return true
 end
@@ -337,8 +348,51 @@ MoveAny:AddToEMMap("MAVehicleSeatIndicator", "ShowVehicleSeatIndicator")
 MoveAny:AddToEMMap("PartyFrame", "ShowPartyFrames")
 MoveAny:AddToEMMap("CompactRaidFrameContainer", "ShowRaidFrames")
 MoveAny:AddToEMMap("CompactArenaFrame", "ShowArenaFrames")
+local emCache = {
+	values = {},
+	dirty = true,
+	hooked = false,
+	blizEnabled = nil,
+}
+
+function MoveAny:InvalidateEditModeCache()
+	emCache.dirty = true
+end
+
+local function EnsureEditModeCacheHooks()
+	if emCache.hooked then return end
+	emCache.hooked = true
+	local f = CreateFrame("Frame")
+	MoveAny:RegisterEvent(f, "EDIT_MODE_LAYOUTS_UPDATED")
+	MoveAny:RegisterEvent(f, "PLAYER_LOGIN")
+	f:SetScript("OnEvent", function(sel, event)
+		emCache.dirty = true
+		if event == "PLAYER_LOGIN" then
+			MoveAny:UnregisterEvent(sel, "PLAYER_LOGIN")
+			if EditModeManagerFrame then
+				if EditModeManagerFrame.ExitEditMode then hooksecurefunc(EditModeManagerFrame, "ExitEditMode", MoveAny.InvalidateEditModeCache) end
+				if EditModeManagerFrame.OnAccountSettingChanged then hooksecurefunc(EditModeManagerFrame, "OnAccountSettingChanged", MoveAny.InvalidateEditModeCache) end
+				if EditModeManagerFrame.AccountSettings and EditModeManagerFrame.AccountSettings.SetAccountSetting then
+					hooksecurefunc(EditModeManagerFrame.AccountSettings, "SetAccountSetting", MoveAny.InvalidateEditModeCache)
+				end
+			end
+		end
+	end)
+end
+
 function MoveAny:IsBlizEditModeEnabled()
-	if (MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC" or MoveAny:GetWoWBuild() == "MISTS") or (C_Widget.IsWidget(EditModeManagerFrame) and EditModeManagerFrame.numLayouts) then return true end
+	if emCache.blizEnabled ~= nil then return emCache.blizEnabled end
+	local build = MoveAny:GetWoWBuild()
+	if build == "RETAIL" or build == "CLASSIC" or build == "TBC" or build == "MISTS" then
+		emCache.blizEnabled = true
+		return true
+	end
+
+	if C_Widget.IsWidget(EditModeManagerFrame) and EditModeManagerFrame.numLayouts then
+		emCache.blizEnabled = true
+		return true
+	end
+
 	return false
 end
 
@@ -363,12 +417,22 @@ function MoveAny:IsInEditModeEnabled(val)
 	end
 
 	if editModeEnum and C_EditMode and C_EditMode.GetAccountSettings then
-		for _, setting in ipairs(C_EditMode.GetAccountSettings() or {}) do
-			if setting.setting == editModeEnum then return setting.value == 1, false end
+		EnsureEditModeCacheHooks()
+		if emCache.dirty then
+			emCache.dirty = false
+			wipe(emCache.values)
+			local list = C_EditMode.GetAccountSettings()
+			if type(list) == "table" then
+				for i = 1, #list do
+					local setting = list[i]
+					if setting and setting.setting ~= nil then emCache.values[setting.setting] = setting.value == 1 end
+				end
+			end
 		end
+
+		return emCache.values[editModeEnum] == true, false
 	end
 
-	-- DEBUG EDITMODE
 	if false and onceDebug then
 		onceDebug = false
 		for i, v in pairs(Enum.EditModeAccountSetting) do
@@ -483,6 +547,7 @@ local function AddCheckBox(key, val, func, id, editModeEnum, showReload, require
 				MoveAny:ClearReloadFor(key)
 			end
 			if func then func(sel, value) end
+			if MoveAny.RefreshDependentCheckboxes then MoveAny:RefreshDependentCheckboxes() end
 		end,
 		["onClick"] = function(btn, sel)
 			local ele = MoveAny:GetSelectEleName("LID_" .. key)
@@ -521,23 +586,43 @@ local function AddCheckBox(key, val, func, id, editModeEnum, showReload, require
 	cbs[key] = cb
 	if requiresFor ~= nil or requiredFor ~= nil then
 		function cb:Think()
-			if requiresFor ~= nil and cb.rf1 ~= bRequiresFor then
-				bRequiresFor = MoveAny:IsEnabled(requiresFor)
-				cb.rf1 = bRequiresFor
-				cb:UpdateLabel()
+			local changed = false
+			if requiresFor ~= nil then
+				local nextReq = MoveAny:IsEnabled(requiresFor)
+				if nextReq ~= bRequiresFor or cb.rf1 ~= nextReq then
+					bRequiresFor = nextReq
+					cb.rf1 = nextReq
+					changed = true
+				end
 			end
 
-			if requiredFor ~= nil and cb.rf2 ~= bRequiredFor then
-				bRequiredFor = MoveAny:IsEnabled(requiredFor)
-				cb.rf2 = bRequiredFor
-				cb:UpdateLabel()
+			if requiredFor ~= nil then
+				local nextReq = MoveAny:IsEnabled(requiredFor)
+				if nextReq ~= bRequiredFor or cb.rf2 ~= nextReq then
+					bRequiredFor = nextReq
+					cb.rf2 = nextReq
+					changed = true
+				end
 			end
 
-			if MoveAny:IsEnabled("MALOCK", false) then
-				MoveAny:After(0.6, cb.Think, "cb.Think")
-			else
-				MoveAny:After(1.2, cb.Think, "cb.Think")
+			if changed then cb:UpdateLabel() end
+		end
+
+		MoveAny.dependentCbs = MoveAny.dependentCbs or {}
+		tinsert(MoveAny.dependentCbs, cb)
+		if MoveAny.RefreshDependentCheckboxes == nil then
+			function MoveAny:RefreshDependentCheckboxes()
+				local list = MoveAny.dependentCbs
+				if list == nil then return end
+				for idx = 1, #list do
+					if list[idx].Think then list[idx]:Think() end
+				end
 			end
+		end
+
+		if MALock and not MALock.maDependentHooked then
+			MALock.maDependentHooked = true
+			MALock:HookScript("OnShow", function() MoveAny:RefreshDependentCheckboxes() end)
 		end
 
 		cb:Think()
@@ -5487,35 +5572,37 @@ function MoveAny:LoadAddon()
 			return false
 		end
 
-		function MoveAny:GameTooltipOnDefaultPosition()
-			local ok, result = pcall(function()
-				local p1, p2, p3, p4, p5 = GameTooltip:GetPoint()
-				if p1 and p2 and p3 and p4 and p5 then
-					if p2 == _G["MAGameTooltip"] then
-						return true
-					elseif p2 == UIParent or p2 == UIParent then
-						if gtp4 == nil and gtp5 == nil then
-							_, _, _, gtp4, gtp5 = GameTooltip:GetPoint()
-							gtp4 = floor(gtp4)
-							gtp5 = floor(gtp5)
-						end
+		local function CheckGameTooltipOnDefaultPosition()
+			local p1, p2, p3, p4, p5 = GameTooltip:GetPoint()
+			if p1 and p2 and p3 and p4 and p5 then
+				if p2 == _G["MAGameTooltip"] then
+					return true
+				elseif p2 == UIParent then
+					if gtp4 == nil and gtp5 == nil then
+						_, _, _, gtp4, gtp5 = GameTooltip:GetPoint()
+						gtp4 = floor(gtp4)
+						gtp5 = floor(gtp5)
+					end
 
-						if p1 == "BOTTOMRIGHT" and p3 == "BOTTOMRIGHT" then
-							p4 = floor(p4)
-							p5 = floor(p5)
-							if MoveAny:NearNumber(p4, gtp4, 5) and MoveAny:NearNumber(p5, gtp5, 5) then return true end
-						end
-					elseif p2 == GameTooltipDefaultContainer then
-						if p1 == "BOTTOMRIGHT" and p3 == "BOTTOMRIGHT" then
-							p4 = floor(p4)
-							p5 = floor(p5)
-							if MoveAny:NearNumber(p4, 0, 5) and MoveAny:NearNumber(p5, 0, 5) then return true end
-						end
+					if p1 == "BOTTOMRIGHT" and p3 == "BOTTOMRIGHT" then
+						p4 = floor(p4)
+						p5 = floor(p5)
+						if MoveAny:NearNumber(p4, gtp4, 5) and MoveAny:NearNumber(p5, gtp5, 5) then return true end
+					end
+				elseif p2 == GameTooltipDefaultContainer then
+					if p1 == "BOTTOMRIGHT" and p3 == "BOTTOMRIGHT" then
+						p4 = floor(p4)
+						p5 = floor(p5)
+						if MoveAny:NearNumber(p4, 0, 5) and MoveAny:NearNumber(p5, 0, 5) then return true end
 					end
 				end
-				return false
-			end)
+			end
 
+			return false
+		end
+
+		function MoveAny:GameTooltipOnDefaultPosition()
+			local ok, result = pcall(CheckGameTooltipOnDefaultPosition)
 			if ok then return result end
 			return true
 		end
@@ -5600,49 +5687,67 @@ function MoveAny:LoadAddon()
 					end)
 				else
 					local CURSOR_OFFSET = 22
-					local defaultPosi = {}
-					hooksecurefunc(GameTooltip, "SetPoint", function(sel, ...)
-						if gtsetpoint then return end
-						gtsetpoint = true
-						pcall(function()
-							sel:SetMovable(true)
-							sel:SetUserPlaced(false)
-							if C_Widget.IsWidget(EditModeManagerFrame) and EditModeManagerFrame:IsShown() then return end
-							if MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR", false) and GameTooltip:IsShown() then
-								local owner = GameTooltip:GetOwner()
+					local defaultPosi = setmetatable({}, {__mode = "k"})
+					local function ApplyCursorTooltip(sel)
+						sel:SetMovable(true)
+						sel:SetUserPlaced(false)
+						if C_Widget.IsWidget(EditModeManagerFrame) and EditModeManagerFrame:IsShown() then return end
+						if MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR", false) and GameTooltip:IsShown() then
+							local owner = GameTooltip:GetOwner()
+							if owner ~= nil then
 								defaultPosi[owner] = defaultPosi[owner] or MoveAny:GameTooltipOnDefaultPosition()
-								if owner == UIParent or owner == MoveAny:GetMainPanel() or defaultPosi[owner] then
-									if InCombatLockdown() and MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR_NOTINCOMBAT", false) then
-										local point1, _, point3 = MAGameTooltip:GetPoint()
-										MoveAny:SetPoint(GameTooltip, point1, MAGameTooltip, point3, 0, 0)
-										return
-									end
+							end
 
-									local uiScale = GameTooltip:GetEffectiveScale()
-									local cursorX, cursorY = GetCursorPosition()
-									cursorX = cursorX / uiScale
-									cursorY = cursorY / uiScale
-									MoveAny:SetPoint(GameTooltip, "BOTTOMLEFT", MoveAny:GetMainPanel(), "BOTTOMLEFT", cursorX + CURSOR_OFFSET, cursorY + CURSOR_OFFSET)
+							if owner == UIParent or owner == MoveAny:GetMainPanel() or (owner ~= nil and defaultPosi[owner]) then
+								if InCombatLockdown() and MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR_NOTINCOMBAT", false) then
+									local point1, _, point3 = MAGameTooltip:GetPoint()
+									MoveAny:SetPoint(GameTooltip, point1, MAGameTooltip, point3, 0, 0)
 									return
 								end
+
+								local uiScale = GameTooltip:GetEffectiveScale()
+								local cursorX, cursorY = GetCursorPosition()
+								cursorX = cursorX / uiScale
+								cursorY = cursorY / uiScale
+								MoveAny:SetPoint(GameTooltip, "BOTTOMLEFT", MoveAny:GetMainPanel(), "BOTTOMLEFT", cursorX + CURSOR_OFFSET, cursorY + CURSOR_OFFSET)
+								return
 							end
-						end)
-
-						gtsetpoint = false
-					end)
-
-					function MoveAny:ThinkTooltip()
-						if GameTooltip:IsShown() then
-							pcall(function()
-								local p1, p2, p3, p4, p5 = GameTooltip:GetPoint()
-								if p1 and p3 then GameTooltip:SetPoint(p1, p2, p3, p4, p5) end
-							end)
-
-							MoveAny:After(0.01, function() MoveAny:ThinkTooltip() end, "ThinkTooltip 1")
 						end
 					end
 
-					GameTooltip:HookScript("OnShow", MoveAny.Profile("script GameTooltip OnShow", function() MoveAny:ThinkTooltip() end))
+					hooksecurefunc(GameTooltip, "SetPoint", function(sel)
+						if gtsetpoint then return end
+						gtsetpoint = true
+						pcall(ApplyCursorTooltip, sel)
+						gtsetpoint = false
+					end)
+
+					local function RepositionCursorTooltip()
+						local p1, p2, p3, p4, p5 = GameTooltip:GetPoint()
+						if p1 and p3 then GameTooltip:SetPoint(p1, p2, p3, p4, p5) end
+					end
+
+					local lastCursorX, lastCursorY, lastTooltipOwner
+					function MoveAny:ThinkTooltip()
+						if GameTooltip:IsShown() then
+							pcall(RepositionCursorTooltip)
+						end
+					end
+
+					local tooltipDriver = CreateFrame("Frame", nil, GameTooltip)
+					tooltipDriver:SetScript("OnUpdate", function()
+						if not MoveAny:GetEleOptionFast("GAMETOOLTIP_ONCURSOR", "ENABLED", false) then return end
+						local cx, cy = GetCursorPosition()
+						local owner = GameTooltip:GetOwner()
+						if cx == lastCursorX and cy == lastCursorY and owner == lastTooltipOwner then return end
+						lastCursorX, lastCursorY, lastTooltipOwner = cx, cy, owner
+						pcall(RepositionCursorTooltip)
+					end)
+
+					GameTooltip:HookScript("OnShow", MoveAny.Profile("script GameTooltip OnShow", function()
+						lastCursorX, lastCursorY, lastTooltipOwner = nil, nil, nil
+						MoveAny:ThinkTooltip()
+					end))
 					MoveAny:ThinkTooltip()
 				end
 			end
@@ -6173,24 +6278,53 @@ function MoveAny:LoadAddon()
 						cbf:SetPoint("BOTTOM", _G["ChatFrame" .. 1 .. "ButtonFrame"], "BOTTOM", 0, 0)
 					end
 
-					function MoveAny:UpdateActiveTab()
-						local selectedId = 1
-						if SELECTED_CHAT_FRAME then selectedId = SELECTED_CHAT_FRAME:GetID() end
+					if not MoveAny.activeTabInitialized then
+						MoveAny.activeTabInitialized = true
+						local chatButtonFrames = {}
 						for x = 1, 10 do
-							local cbff = _G["ChatFrame" .. x .. "ButtonFrame"]
-							if cbff then
-								if x == selectedId then
-									cbff:Show()
-								else
-									cbff:Hide()
+							chatButtonFrames[x] = _G["ChatFrame" .. x .. "ButtonFrame"]
+						end
+
+						function MoveAny:UpdateActiveTab()
+							local selectedId = 1
+							if SELECTED_CHAT_FRAME then selectedId = SELECTED_CHAT_FRAME:GetID() end
+							for x = 1, 10 do
+								local cbff = chatButtonFrames[x] or _G["ChatFrame" .. x .. "ButtonFrame"]
+								if cbff then
+									chatButtonFrames[x] = cbff
+									if x == selectedId then
+										cbff:Show()
+									else
+										cbff:Hide()
+									end
 								end
 							end
 						end
 
-						MoveAny:After(0.1, MoveAny.UpdateActiveTab, "UpdateActiveTab")
-					end
+						local hookedTab = false
+						if type(FCF_SelectDockFrame) == "function" then
+							hooksecurefunc("FCF_SelectDockFrame", MoveAny.UpdateActiveTab)
+							hookedTab = true
+						end
 
-					MoveAny:UpdateActiveTab()
+						if type(FCF_Tab_OnClick) == "function" then
+							hooksecurefunc("FCF_Tab_OnClick", MoveAny.UpdateActiveTab)
+							hookedTab = true
+						end
+
+						if not hookedTab then
+							local function PollActiveTab()
+								MoveAny:UpdateActiveTab()
+								MoveAny:After(0.25, PollActiveTab, "UpdateActiveTab")
+							end
+
+							PollActiveTab()
+						else
+							MoveAny:UpdateActiveTab()
+						end
+					else
+						MoveAny:UpdateActiveTab()
+					end
 				end
 			end)
 

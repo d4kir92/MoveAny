@@ -1,4 +1,19 @@
 local addonName, D4 = ...
+
+local noopMark = _G["D4ProfilerNoopLoadMark"]
+if type(noopMark) ~= "function" then
+	noopMark = function() end
+	_G["D4ProfilerNoopLoadMark"] = noopMark
+end
+
+local traceOpt = _G["D4_LOAD_TRACE"]
+local traceEnabled = traceOpt == true or (type(traceOpt) == "table" and traceOpt[addonName] == true)
+if not traceEnabled then
+	D4.LoadMark = noopMark
+
+	return
+end
+
 local debugprofilestop = debugprofilestop
 local collectgarbage = collectgarbage
 local rawset = rawset

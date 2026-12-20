@@ -10,15 +10,26 @@ for i, strata in ipairs(STRATA) do
     STRATA_INDEX[strata] = i
 end
 
-local function GetStrataIndex(region, index, skip)
-    if region == skip or index >= #STRATA then return index end
-    index = max(index, STRATA_INDEX[region:GetFrameStrata()] or 1)
-    if region.GetNumChildren ~= nil and region:GetNumChildren() == 0 then return index end
-    for _, child in ipairs({region:GetChildren()}) do
-        if child:IsShown() then index = GetStrataIndex(child, index, skip) end
+local GetStrataIndex
+local function GetStrataIndexChildren(index, skip, ...)
+    local count = select("#", ...)
+    for i = 1, count do
+        local child = select(i, ...)
+        if child ~= nil and child:IsShown() then
+            index = GetStrataIndex(child, index, skip)
+            if index >= #STRATA then return index end
+        end
     end
 
     return index
+end
+
+GetStrataIndex = function(region, index, skip)
+    if region == skip or index >= #STRATA then return index end
+    index = max(index, STRATA_INDEX[region:GetFrameStrata()] or 1)
+    if region.GetNumChildren ~= nil and region:GetNumChildren() == 0 then return index end
+
+    return GetStrataIndexChildren(index, skip, region:GetChildren())
 end
 
 function D4:CreateSizeGrip(parent, size)
@@ -101,19 +112,46 @@ function D4:CreateMoveFader(target, options)
         settingAlpha = false
     end
 
+    local FADE_IDLE_INTERVAL = 0.2
+    local FADE_ACTIVE_INTERVAL = 0.05
+    local driverElapsed = 0
+    local animating = false
     local function OnUpdate(_, elapsed)
-        local wanted = GetTarget()
+        driverElapsed = driverElapsed + (elapsed or 0)
+        if not animating then
+            local enabled = Enabled()
+            local moving = enabled and IsMoving()
+            local interval = (moving or fadeAlpha < 1) and FADE_ACTIVE_INTERVAL or FADE_IDLE_INTERVAL
+            if driverElapsed < interval then return end
+        end
+
+        local stepElapsed = driverElapsed
+        driverElapsed = 0
+        local enabled = Enabled()
+        local moving = enabled and IsMoving()
+        local wanted = 1
+        if moving and not IsBusy() and not IsHovered() then
+            local percent = options.getOpacity ~= nil and tonumber(options.getOpacity()) or FADE_DEFAULT
+            wanted = max(0, min(percent, 100)) / 100
+        end
+
         if wanted ~= fadeAlpha then
-            local alpha = fadeAlpha + (wanted - fadeAlpha) * min(1, elapsed * FADE_SPEED)
+            local alpha = fadeAlpha + (wanted - fadeAlpha) * min(1, stepElapsed * FADE_SPEED)
             if math.abs(wanted - alpha) < FADE_SNAP then alpha = wanted end
             fadeAlpha = alpha
+            animating = fadeAlpha ~= wanted
             SetAlpha()
-        elseif (Enabled() or fadeAlpha < 1) and math.abs(target:GetAlpha() - baseAlpha * fadeAlpha) > FADE_SNAP then
-            SetAlpha()
+        else
+            animating = false
+            if (enabled or fadeAlpha < 1) and math.abs(target:GetAlpha() - baseAlpha * fadeAlpha) > FADE_SNAP then
+                SetAlpha()
+            end
         end
     end
 
     function fader:Reset()
+        driverElapsed = FADE_IDLE_INTERVAL
+        animating = false
         local faded = fadeAlpha < 1
         fadeAlpha = GetTarget()
         if Enabled() or faded then SetAlpha() end
@@ -141,6 +179,11 @@ function D4:CreateMoveFader(target, options)
     target:HookScript("OnShow", function() fader:OnShow() end)
     local driver = CreateFrame("FRAME", nil, target)
     driver:SetScript("OnUpdate", OnUpdate)
+    D4:RegisterEvent(driver, "PLAYER_STARTED_MOVING")
+    D4:RegisterEvent(driver, "PLAYER_STOPPED_MOVING")
+    driver:SetScript("OnEvent", function()
+        driverElapsed = FADE_IDLE_INTERVAL
+    end)
 
     return fader
 end

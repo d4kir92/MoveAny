@@ -81,6 +81,7 @@ function D4:CreateGuildMap(options)
         moveEpsilon = 0.005,
         expireOwn = 75,
         checkInterval = 0.1,
+        memberInterval = 0.5,
         settleDelay = 0.25,
         pruneInterval = 2,
         dotSize = 12,
@@ -135,10 +136,13 @@ function D4:CreateGuildMap(options)
         selfNames = {},
         selfSenderCache = {},
         selfSenderCacheSize = 0,
+        projVisited = {},
         kinship = {},
         elapsed = 0,
         sincePrune = 0,
+        lastPinUpdate = 0,
         dirty = true,
+        memberDirty = false,
         lastSent = {},
         sources = {
             MapUtils = 75,
@@ -318,11 +322,11 @@ function D4:CreateGuildMap(options)
         local own = Guild.ownRosterName
         if own == nil and type(sender) == "string" then own = Guild.GetOwnRosterName() end
         if type(sender) == "string" and (key ~= nil or own ~= nil or Guild.ownUnitName ~= nil) then
-            local sig = (key or "") .. "|" .. (own or "")
-            if Guild.selfSenderSig ~= sig then
+            if Guild.selfSenderKey ~= key or Guild.selfSenderOwn ~= own then
                 wipe(Guild.selfSenderCache)
                 Guild.selfSenderCacheSize = 0
-                Guild.selfSenderSig = sig
+                Guild.selfSenderKey = key
+                Guild.selfSenderOwn = own
             end
             local cached = Guild.selfSenderCache[sender]
             if cached ~= nil then return cached end
@@ -436,21 +440,46 @@ function D4:CreateGuildMap(options)
 
     function Guild.RefreshTicker()
         local isActive = Guild.IsActive()
+        local inGuild = IsInGuild and IsInGuild() or false
+        if Guild.updater ~= nil then Guild.updater:SetShown(isActive) end
         if Guild.frame ~= nil then
-            if isActive and not Guild.addonRegistered then
+            local wantAddon = isActive and inGuild
+            if wantAddon and not Guild.addonRegistered then
                 Guild.addonRegistered = true
                 Guild.frame:RegisterEvent("CHAT_MSG_ADDON")
-            elseif not isActive and Guild.addonRegistered then
+            elseif not wantAddon and Guild.addonRegistered then
                 Guild.addonRegistered = false
                 Guild.frame:UnregisterEvent("CHAT_MSG_ADDON")
             end
+
+            if isActive and not Guild.rosterEventsRegistered then
+                Guild.rosterEventsRegistered = true
+                Guild.frame:RegisterEvent("PLAYER_GUILD_UPDATE")
+                Guild.frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+                Guild.frame:RegisterEvent("GUILD_ROSTER_UPDATE")
+            elseif not isActive and Guild.rosterEventsRegistered then
+                Guild.rosterEventsRegistered = false
+                Guild.frame:UnregisterEvent("PLAYER_GUILD_UPDATE")
+                Guild.frame:UnregisterEvent("GROUP_ROSTER_UPDATE")
+                Guild.frame:UnregisterEvent("GUILD_ROSTER_UPDATE")
+            end
         end
 
-        local active = isActive and Guild.IsSharing() and IsInGuild()
+        local active = isActive and Guild.IsSharing() and inGuild
         if active and Guild.ticker == nil then
-            Guild.lastSent.time = nil
+            local now = GetTime and GetTime() or 0
+            if Guild.lastSent.time ~= nil and now - Guild.lastSent.time >= Guild.sendInterval then
+                Guild.lastSent.time = nil
+            end
+
             Guild.ticker = C_Timer.NewTicker(Guild.sendInterval, Guild.Broadcast)
-            C_Timer.After(1, Guild.Broadcast)
+            if not Guild.initialBroadcastPending then
+                Guild.initialBroadcastPending = true
+                C_Timer.After(1, function()
+                    Guild.initialBroadcastPending = false
+                    Guild.Broadcast()
+                end)
+            end
         elseif not active and Guild.ticker ~= nil then
             Guild.ticker:Cancel()
             Guild.ticker = nil
@@ -483,7 +512,7 @@ function D4:CreateGuildMap(options)
         if type(level) == "number" and level > 0 then member.level = level end
         member.time = now
         member.expire = now + (Guild.sources[source] or Guild.expireOwn)
-        Guild.dirty = true
+        Guild.memberDirty = true
     end
 
     function Guild.Remove(sender, source)
@@ -491,7 +520,7 @@ function D4:CreateGuildMap(options)
         local member = name and Guild.members[name]
         if member ~= nil and member.source == source then
             Guild.members[name] = nil
-            Guild.dirty = true
+            Guild.memberDirty = true
         end
     end
 
@@ -594,31 +623,34 @@ function D4:CreateGuildMap(options)
         local leader
         local selfNames = Guild.selfNames
         local stable = D4:GetPlayerCharacterKey() ~= nil
+        local hasSecret = D4.HasSecretApi ~= nil and D4:HasSecretApi()
+        local function RecordRosterZone(name, zone, class)
+            local isSelf = selfNames[name]
+            if isSelf == nil then
+                isSelf = Guild.IsSelf(name, name)
+                if stable then selfNames[name] = isSelf end
+            end
+
+            if isSelf then return end
+            local entry = Guild.rosterZones[name] or {guild = true}
+            entry.name = name
+            entry.zone = zone
+            entry.class = class
+            Guild.rosterZones[name] = entry
+            Guild.rosterSeen[name] = true
+        end
+
         for index = 1, count do
             local name, rank, rankIndex, level, _, zone, _, _, online, status, class, _, _, mobile = GetGuildRosterInfo(index)
-            local clean = not D4:AnySecret(name, rank, rankIndex, online, level, zone, class, mobile)
-            if (clean or not D4:AnySecret(name, rank, rankIndex, online)) and type(name) == "string" then
+            if (not hasSecret or not D4:AnySecret(name, rank, rankIndex, online)) and type(name) == "string" then
                 name = Guild.GetName(name)
                 Guild.online[name] = online and true or false
                 Guild.ranks[name] = type(rank) == "string" and rank or nil
-                if (clean or not D4:AnySecret(level)) and type(level) == "number" and level > 0 then Guild.rosterLevels[name] = level end
-                if online and not D4:AnySecret(status) then Guild.statuses[name] = Guild.ParseStatus(status) end
+                if (not hasSecret or not D4:IsSecret(level)) and type(level) == "number" and level > 0 then Guild.rosterLevels[name] = level end
                 if rankIndex == 0 then leader = name end
-                if online and (clean or not D4:AnySecret(zone, class, mobile)) and not mobile and type(zone) == "string" and zone ~= "" then
-                    local isSelf = selfNames[name]
-                    if isSelf == nil then
-                        isSelf = Guild.IsSelf(name, name)
-                        if stable then selfNames[name] = isSelf end
-                    end
-
-                    if not isSelf then
-                        local entry = Guild.rosterZones[name] or {guild = true}
-                        entry.name = name
-                        entry.zone = zone
-                        entry.class = class
-                        Guild.rosterZones[name] = entry
-                        Guild.rosterSeen[name] = true
-                    end
+                if online and (not hasSecret or not D4:IsSecret(status)) then Guild.statuses[name] = Guild.ParseStatus(status) end
+                if online and (not hasSecret or not D4:AnySecret(zone, class, mobile)) and not mobile and type(zone) == "string" and zone ~= "" then
+                    RecordRosterZone(name, zone, class)
                 end
             end
         end
@@ -689,14 +721,19 @@ function D4:CreateGuildMap(options)
         for name, member in pairs(Guild.members) do
             if now > member.expire then
                 Guild.members[name] = nil
-                Guild.dirty = true
+                Guild.memberDirty = true
             end
         end
     end
 
     function Guild.GetRect(sourceID, targetID)
-        local key = sourceID * 100000 + targetID
-        local rect = Guild.rects[key]
+        local bySource = Guild.rects[sourceID]
+        if bySource == nil then
+            bySource = {}
+            Guild.rects[sourceID] = bySource
+        end
+
+        local rect = bySource[targetID]
         if rect == nil then
             local minX, maxX, minY, maxY = C_Map.GetMapRectOnMap(sourceID, targetID)
             if minX ~= nil and maxX ~= nil and minY ~= nil and maxY ~= nil and minX < maxX and minY < maxY then
@@ -705,14 +742,14 @@ function D4:CreateGuildMap(options)
                 rect = false
             end
 
-            Guild.rects[key] = rect
+            bySource[targetID] = rect
         end
 
         return rect or nil
     end
 
     function Guild.Project(sourceID, targetID, x, y)
-        local visited = {}
+        local visited = wipe(Guild.projVisited)
         while sourceID ~= targetID do
             if visited[sourceID] then return nil end
             visited[sourceID] = true
@@ -879,19 +916,23 @@ function D4:CreateGuildMap(options)
 
     Guild.debug = {enabled = false, taxi = false, crown = false, y = 0}
     Guild.debugArrows = {}
-    Guild.debugLabels = {
-        deDE = {flying = "Auf einem Taxiflug", crown = "Gildenleiter-Krone", enabled = "Eigenen Gildenmarker testen", taxi = "Taxiflug", title = "Gildenmarker-Test", y = "Y-Versatz"},
-        enUS = {flying = "On a taxi flight", crown = "Guild leader crown", enabled = "Test own guild marker", taxi = "Taxi flight", title = "Guild marker test", y = "Y offset"},
-        esES = {flying = "En un vuelo de transporte", crown = "Corona de maestro de hermandad", enabled = "Probar mi marcador de hermandad", taxi = "Vuelo de transporte", title = "Prueba de marcador", y = "Desplazamiento Y"},
-        esMX = {flying = "En un vuelo de transporte", crown = "Corona de maestro de hermandad", enabled = "Probar mi marcador de hermandad", taxi = "Vuelo de transporte", title = "Prueba de marcador", y = "Desplazamiento Y"},
-        frFR = {flying = "Sur un trajet aérien", crown = "Couronne de chef de guilde", enabled = "Tester mon marqueur de guilde", taxi = "Trajet aérien", title = "Test du marqueur de guilde", y = "Décalage Y"},
-        itIT = {flying = "Su un volo di trasporto", crown = "Corona del capogilda", enabled = "Prova il mio indicatore di gilda", taxi = "Volo di trasporto", title = "Prova indicatore di gilda", y = "Scostamento Y"},
-        koKR = {flying = "비행 경로로 이동 중", crown = "길드장 왕관", enabled = "내 길드 지도 표시 테스트", taxi = "비행 경로 이동", title = "길드 지도 표시 테스트", y = "Y 오프셋"},
-        ptBR = {flying = "Em um voo de transporte", crown = "Coroa do mestre da guilda", enabled = "Testar meu marcador de guilda", taxi = "Voo de transporte", title = "Teste de marcador da guilda", y = "Deslocamento Y"},
-        ruRU = {flying = "В полёте на такси", crown = "Корона главы гильдии", enabled = "Проверить свой маркер гильдии", taxi = "Полёт на такси", title = "Проверка маркера гильдии", y = "Смещение Y"},
-        zhCN = {flying = "正在乘坐飞行坐骑", crown = "公会会长皇冠", enabled = "测试自己的公会标记", taxi = "飞行路线", title = "公会标记测试", y = "Y轴偏移"},
-        zhTW = {flying = "正在搭乘飛行坐騎", crown = "公會會長皇冠", enabled = "測試自己的公會標記", taxi = "飛行路線", title = "公會標記測試", y = "Y軸偏移"}
-    }
+    if type(_G["D4GuildMapDebugLabels"]) ~= "table" then
+        _G["D4GuildMapDebugLabels"] = {
+            deDE = {flying = "Auf einem Taxiflug", crown = "Gildenleiter-Krone", enabled = "Eigenen Gildenmarker testen", taxi = "Taxiflug", title = "Gildenmarker-Test", y = "Y-Versatz"},
+            enUS = {flying = "On a taxi flight", crown = "Guild leader crown", enabled = "Test own guild marker", taxi = "Taxi flight", title = "Guild marker test", y = "Y offset"},
+            esES = {flying = "En un vuelo de transporte", crown = "Corona de maestro de hermandad", enabled = "Probar mi marcador de hermandad", taxi = "Vuelo de transporte", title = "Prueba de marcador", y = "Desplazamiento Y"},
+            esMX = {flying = "En un vuelo de transporte", crown = "Corona de maestro de hermandad", enabled = "Probar mi marcador de hermandad", taxi = "Vuelo de transporte", title = "Prueba de marcador", y = "Desplazamiento Y"},
+            frFR = {flying = "Sur un trajet aérien", crown = "Couronne de chef de guilde", enabled = "Tester mon marqueur de guilde", taxi = "Trajet aérien", title = "Test du marqueur de guilde", y = "Décalage Y"},
+            itIT = {flying = "Su un volo di trasporto", crown = "Corona del capogilda", enabled = "Prova il mio indicatore di gilda", taxi = "Volo di trasporto", title = "Prova indicatore di gilda", y = "Scostamento Y"},
+            koKR = {flying = "비행 경로로 이동 중", crown = "길드장 왕관", enabled = "내 길드 지도 표시 테스트", taxi = "비행 경로 이동", title = "길드 지도 표시 테스트", y = "Y 오프셋"},
+            ptBR = {flying = "Em um voo de transporte", crown = "Coroa do mestre da guilda", enabled = "Testar meu marcador de guilda", taxi = "Voo de transporte", title = "Teste de marcador da guilda", y = "Deslocamento Y"},
+            ruRU = {flying = "В полёте на такси", crown = "Корона главы гильдии", enabled = "Проверить свой маркер гильдии", taxi = "Полёт на такси", title = "Проверка маркера гильдии", y = "Смещение Y"},
+            zhCN = {flying = "正在乘坐飞行坐骑", crown = "公会会长皇冠", enabled = "测试自己的公会标记", taxi = "飞行路线", title = "公会标记测试", y = "Y轴偏移"},
+            zhTW = {flying = "正在搭乘飛行坐騎", crown = "公會會長皇冠", enabled = "測試自己的公會標記", taxi = "飛行路線", title = "公會標記測試", y = "Y軸偏移"}
+        }
+    end
+
+    Guild.debugLabels = _G["D4GuildMapDebugLabels"]
 
     function Guild.SetDebugArrowHidden(hidden)
         if not hidden and not Guild.debugArrowHidden then return end
@@ -1052,8 +1093,14 @@ function D4:CreateGuildMap(options)
     Guild.pieColors = {}
     Guild.pieSig = {}
     Guild.zoneOrder = {}
+    Guild.zoneGroups = {}
+    Guild.zoneAdded = {}
+    Guild.zoneGroupPool = {}
     Guild.mergePoints = {}
+    Guild.mergePointPool = {}
     Guild.mergeGroups = {}
+    Guild.mergeGroupPool = {}
+    Guild.mergeMemberPool = {}
 
     function Guild.DrawZonePie(pin, members, size, inset, fontSize)
         local classes = wipe(Guild.pieClasses)
@@ -1163,8 +1210,25 @@ function D4:CreateGuildMap(options)
         Guild.DrawZonePie(pin, members, size, Guild.border / scale, Guild.levelFontSize / scale)
     end
 
+    local function CompareMergePoints(a, b)
+        if a.x == b.x then return a.index < b.index end
+
+        return a.x < b.x
+    end
+
+    local function GetMergeRoot(point)
+        while point.root ~= point do
+            point.root = point.root.root
+            point = point.root
+        end
+
+        return point
+    end
+
     function Guild.MergeOverlappingPins(canvas, count, size, scale)
         local points = wipe(Guild.mergePoints)
+        local pointPool = Guild.mergePointPool
+        local pCount = 0
         local maxSize = size
         for index = 1, count do
             local pin = Guild.pins[index]
@@ -1173,25 +1237,18 @@ function D4:CreateGuildMap(options)
                 local pinSize = pin:GetWidth()
                 if pinSize == nil or pinSize <= 0 then pinSize = size end
                 if pinSize > maxSize then maxSize = pinSize end
-                local point = {pin = pin, x = x, y = y, size = pinSize, index = index}
-                point.root = point
+                pCount = pCount + 1
+                local point = pointPool[pCount]
+                if point == nil then
+                    point = {}
+                    pointPool[pCount] = point
+                end
+
+                point.pin, point.x, point.y, point.size, point.index, point.root = pin, x, y, pinSize, index, point
                 points[#points + 1] = point
             end
         end
-        table.sort(points, function(a, b)
-            if a.x == b.x then return a.index < b.index end
-
-            return a.x < b.x
-        end)
-
-        local function GetRoot(point)
-            while point.root ~= point do
-                point.root = point.root.root
-                point = point.root
-            end
-
-            return point
-        end
+        table.sort(points, CompareMergePoints)
 
         for index, point in ipairs(points) do
             for otherIndex = index + 1, #points do
@@ -1200,24 +1257,44 @@ function D4:CreateGuildMap(options)
                 if dx >= maxSize then break end
                 local limit = (point.size + other.size) * 0.5
                 local dy = other.y - point.y
-                if dx * dx + dy * dy < limit * limit then GetRoot(other).root = GetRoot(point) end
+                if dx * dx + dy * dy < limit * limit then GetMergeRoot(other).root = GetMergeRoot(point) end
             end
         end
 
         local groups = wipe(Guild.mergeGroups)
+        local groupPool = Guild.mergeGroupPool
+        local gCount = 0
         for _, point in ipairs(points) do
-            local root = GetRoot(point)
+            local root = GetMergeRoot(point)
             local group = groups[root]
             if group == nil then
-                group = {}
+                gCount = gCount + 1
+                group = groupPool[gCount]
+                if group == nil then
+                    group = {}
+                    groupPool[gCount] = group
+                else
+                    wipe(group)
+                end
+
                 groups[root] = group
             end
             group[#group + 1] = point
         end
 
+        local memberPool = Guild.mergeMemberPool
+        local mCount = 0
         for _, group in pairs(groups) do
             if #group > 1 then
-                local members = {}
+                mCount = mCount + 1
+                local members = memberPool[mCount]
+                if members == nil then
+                    members = {}
+                    memberPool[mCount] = members
+                else
+                    wipe(members)
+                end
+
                 local x, y, groupSize = 0, 0, 0
                 local pin = group[1].pin
                 for _, point in ipairs(group) do
@@ -1250,8 +1327,26 @@ function D4:CreateGuildMap(options)
         local showCommunityZones = communityZones ~= nil
         if not showGuildZones and not showCommunityZones then return count end
         local now = GetTime()
-        local groups = {}
-        local zoneAdded = {}
+        local groups = wipe(Guild.zoneGroups)
+        local zoneAdded = wipe(Guild.zoneAdded)
+        local groupPool = Guild.zoneGroupPool
+        local gCount = 0
+        local function AcquireZoneGroup(zone)
+            local group = groups[zone]
+            if group ~= nil then return group end
+            gCount = gCount + 1
+            group = groupPool[gCount]
+            if group == nil then
+                group = {}
+                groupPool[gCount] = group
+            else
+                wipe(group)
+            end
+
+            groups[zone] = group
+            return group
+        end
+
         local function IsTracked(name)
             local tracked = Guild.members[name]
             local friend = friends and friends[name]
@@ -1266,11 +1361,7 @@ function D4:CreateGuildMap(options)
                     member.guild = true
                     member.friend = Guild.IsFriend(name) or nil
                     member.community = Guild.IsCommunity(name) or nil
-                    local group = groups[member.zone]
-                    if group == nil then
-                        group = {}
-                        groups[member.zone] = group
-                    end
+                    local group = AcquireZoneGroup(member.zone)
                     group[#group + 1] = member
                     zoneAdded[name] = member
                 end
@@ -1286,11 +1377,7 @@ function D4:CreateGuildMap(options)
                     member.guild = Guild.online[name] ~= nil or nil
                     member.friend = Guild.IsFriend(name) or nil
                     member.community = member.clubName or member.community or true
-                    local group = groups[member.zone]
-                    if group == nil then
-                        group = {}
-                        groups[member.zone] = group
-                    end
+                    local group = AcquireZoneGroup(member.zone)
                     group[#group + 1] = member
                     zoneAdded[name] = member
                 end
@@ -1562,10 +1649,11 @@ function D4:CreateGuildMap(options)
         local width = canvas and canvas:GetWidth()
         local zoneSpace = Guild.GetZoneSpace(mapID)
         Guild.UpdateDebugMember()
-        local onlyScale = not Guild.debug.enabled and not Guild.dirty and mapID == Guild.lastMapID and width == Guild.lastWidth and zoneSpace == Guild.lastZoneSpace
+        local now = GetTime()
+        local memberDue = Guild.memberDirty and (now - Guild.lastPinUpdate >= Guild.memberInterval)
+        local onlyScale = not Guild.debug.enabled and not Guild.dirty and not memberDue and mapID == Guild.lastMapID and width == Guild.lastWidth and zoneSpace == Guild.lastZoneSpace
         if onlyScale and scale == Guild.lastScale then return end
         if onlyScale then
-            local now = GetTime()
             if Guild.settleScale ~= scale then
                 Guild.settleScale, Guild.settleAt = scale, now
 
@@ -1575,6 +1663,8 @@ function D4:CreateGuildMap(options)
             if now - Guild.settleAt < Guild.settleDelay then return end
         end
         Guild.dirty = false
+        Guild.memberDirty = false
+        Guild.lastPinUpdate = now
         Guild.lastMapID, Guild.lastScale, Guild.lastWidth, Guild.lastZoneSpace = mapID, scale, width, zoneSpace
         Guild.UpdatePins()
     end
@@ -1623,7 +1713,8 @@ function D4:CreateGuildMap(options)
             wipe(Guild.selfNames)
             wipe(Guild.selfSenderCache)
             Guild.selfSenderCacheSize = 0
-            Guild.selfSenderSig = nil
+            Guild.selfSenderKey = nil
+            Guild.selfSenderOwn = nil
             Guild.ownRosterName = nil
             wipe(Guild.rosterZones)
             wipe(Guild.rosterLevels)
@@ -1640,21 +1731,25 @@ function D4:CreateGuildMap(options)
     end
 
     if C_ChatInfo ~= nil and C_ChatInfo.RegisterAddonMessagePrefix ~= nil then
+        _G["D4GuildMapRegisteredPrefixes"] = _G["D4GuildMapRegisteredPrefixes"] or {}
+        local regPrefixes = _G["D4GuildMapRegisteredPrefixes"]
         for prefix in pairs(Guild.parsers) do
-            C_ChatInfo.RegisterAddonMessagePrefix(prefix)
+            if not regPrefixes[prefix] then
+                regPrefixes[prefix] = true
+                C_ChatInfo.RegisterAddonMessagePrefix(prefix)
+            end
         end
     end
 
     Guild.frame = CreateFrame("Frame")
     Guild.frame:RegisterEvent("PLAYER_LOGIN")
-    Guild.frame:RegisterEvent("PLAYER_GUILD_UPDATE")
-    Guild.frame:RegisterEvent("GROUP_ROSTER_UPDATE")
-    Guild.frame:RegisterEvent("GUILD_ROSTER_UPDATE")
     Guild.addonRegistered = false
+    Guild.rosterEventsRegistered = false
     Guild.RefreshTicker()
     Guild.frame:SetScript("OnEvent", D4.ProfileEvent ~= nil and D4.ProfileEvent("guildmap OnEvent", Guild.OnEvent) or Guild.OnEvent)
     Guild.updater = CreateFrame("Frame", nil, WorldMapFrame)
     Guild.updater:SetScript("OnUpdate", D4.Profile ~= nil and D4.Profile("guildmap OnUpdate", Guild.OnUpdate) or Guild.OnUpdate)
+    Guild.updater:SetShown(Guild.IsActive())
     WorldMapFrame:HookScript("OnShow", function()
         if not Guild.IsActive() then return end
         Guild.dirty = true
@@ -1678,6 +1773,12 @@ function D4:CreateGuildMap(options)
     end
 
     _G[GUILDMAP_MAPS][owner] = Guild
+    for _, other in pairs(_G[GUILDMAP_MAPS]) do
+        if other ~= Guild then
+            other.RefreshTicker()
+            if not other.IsActive() then other.HidePins() end
+        end
+    end
     D4:AttachGuildMapHooks()
 
     return Guild

@@ -52,6 +52,7 @@ end
 function MoveAny:SetCP(name)
 	MoveAny:CheckDB("SetCP")
 	MATABPC["CURRENTPROFILE"] = name
+	MoveAny.eleOptionGen = (MoveAny.eleOptionGen or 0) + 1
 	framePointCache = {}
 	frameScaleCache = {}
 	elePointCache = {}
@@ -269,6 +270,7 @@ function MoveAny:IImportOptionValue(profileName, n, t, key, dbKey)
 		MATAB["PROFILES"][profileName]["ELES"]["OPTIONS"] = MATAB["PROFILES"][profileName]["ELES"]["OPTIONS"] or {}
 		MATAB["PROFILES"][profileName]["ELES"]["OPTIONS"][eleName] = MATAB["PROFILES"][profileName]["ELES"]["OPTIONS"][eleName] or {}
 		MATAB["PROFILES"][profileName]["ELES"]["OPTIONS"][eleName][dbKey] = value
+		MoveAny.eleOptionGen = (MoveAny.eleOptionGen or 0) + 1
 	end
 end
 
@@ -340,6 +342,7 @@ function MoveAny:SetEnabled(element, value)
 	MoveAny:GetTab()["ELES"]["OPTIONS"][element] = MoveAny:GetTab()["ELES"]["OPTIONS"][element] or {}
 	local oldVal = MoveAny:GetTab()["ELES"]["OPTIONS"][element]["ENABLED"]
 	MoveAny:GetTab()["ELES"]["OPTIONS"][element]["ENABLED"] = value
+	MoveAny.eleOptionGen = (MoveAny.eleOptionGen or 0) + 1
 	if element ~= "MALOCK" and element ~= "HIDEHIDDENFRAMES" and element ~= "SNAPTOELEMENTS" then MoveAny:EnableSave("SetEnabled", element, value, oldVal, false) end
 	if element == "SAVEFRAMEPOSITION" then framePointCache = {} end
 	if element == "SAVEFRAMESCALE" then frameScaleCache = {} end
@@ -351,7 +354,7 @@ function MoveAny:IsEnabled(element, value, settings)
 		return false
 	end
 
-	MoveAny:CheckDB("IsEnabled: " .. element)
+	if not dbChecked then MoveAny:CheckDB("IsEnabled: " .. element) end
 	local enabled, forced = MoveAny:IsInEditModeEnabled(element)
 	if value and enabled and not forced and not settings then
 		if MoveAny.AddEditModeConflict then
@@ -403,14 +406,16 @@ function MoveAny:GetEleOption(element, key, value, from)
 end
 
 local fastOptCache = {}
-local fastOptStamp = nil
+local fastOptGen = -1
 local fastOptNil = {}
 function MoveAny:GetEleOptionFast(element, key, value)
 	if element == nil then return value end
-	local now = GetTime()
-	if now ~= fastOptStamp then
-		fastOptStamp = now
-		wipe(fastOptCache)
+	local gen = MoveAny.eleOptionGen or 0
+	if gen ~= fastOptGen then
+		fastOptGen = gen
+		for _, sub in pairs(fastOptCache) do
+			wipe(sub)
+		end
 	end
 
 	local eleCache = fastOptCache[element]
@@ -432,7 +437,7 @@ function MoveAny:GetEleOptionFast(element, key, value)
 end
 
 function MoveAny:SetEleOption(element, key, value)
-	fastOptStamp = nil
+	fastOptGen = -1
 	MoveAny.eleOptionGen = (MoveAny.eleOptionGen or 0) + 1
 	if element == nil then
 		MoveAny:MSG("SetEleOption(): element is nil")
@@ -549,6 +554,7 @@ function MoveAny:ResetElement(name)
 	elePointCache[name] = nil
 	eleScaleCache[name] = nil
 	eleLayerCache[name] = nil
+	MoveAny.eleOptionGen = (MoveAny.eleOptionGen or 0) + 1
 	MoveAny:CheckDB("ResetElement")
 	if MoveAny:GetTab() and MoveAny:GetTab()["ELES"] then
 		MoveAny:GetTab()["ELES"]["OPTIONS"] = MoveAny:GetTab()["ELES"]["OPTIONS"] or {}

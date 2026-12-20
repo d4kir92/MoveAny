@@ -1,4 +1,4 @@
-local _, D4 = ...
+local AddonName, D4 = ...
 local reg = D4.GetErrorsRegistry and D4:GetErrorsRegistry() or _G["D4ErrorsRegistry"]
 if type(reg) ~= "table" then return end
 
@@ -17,6 +17,7 @@ local CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local CHECK_TEX = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local USER_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 local DEV_ICON = 132115
+local CLOSE_TEX = "Interface\\AddOns\\" .. tostring(AddonName or "D4Lib") .. "\\libs\\D4Lib\\media\\close"
 
 local PAL = {
     bg = { 0.07, 0.08, 0.11, 1.0 },
@@ -43,6 +44,7 @@ local PAL = {
     accentUser = { 0.90, 0.26, 0.28, 1.0 },
     accentDev = { 0.22, 0.68, 0.98, 1.0 },
     accentWarn = { 0.95, 0.65, 0.20, 1.0 },
+    accentOld = { 0.42, 0.47, 0.56, 1.0 },
 }
 
 local ui = {
@@ -57,6 +59,7 @@ local ui = {
     lastUserMM = nil,
     lastUserComp = nil,
     lastUserCount = nil,
+    lastUserHasSession = nil,
     lastDevMM = nil,
     lastDevComp = nil,
     lastDevBadge = nil,
@@ -175,18 +178,19 @@ local function CreateCloseButton(parent, onClick)
     bg:SetAllPoints(btn)
     SetRGBA(bg, 0, 0, 0, 0)
 
-    local txt = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    txt:SetPoint("CENTER", btn, "CENTER", 0, 0)
-    txt:SetText("X")
-    txt:SetTextColor(0.70, 0.74, 0.80)
+    local icon = btn:CreateTexture(nil, "OVERLAY")
+    icon:SetSize(20, 20)
+    icon:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    icon:SetTexture(CLOSE_TEX)
+    icon:SetVertexColor(0.62, 0.66, 0.72, 1)
 
     btn:SetScript("OnEnter", function()
-        SetRGBA(bg, 0.75, 0.18, 0.22, 0.9)
-        txt:SetTextColor(1, 1, 1)
+        SetRGBA(bg, 0.17, 0.18, 0.21, 0.9)
+        icon:SetVertexColor(1, 0.4, 0.4, 1)
     end)
     btn:SetScript("OnLeave", function()
         SetRGBA(bg, 0, 0, 0, 0)
-        txt:SetTextColor(0.70, 0.74, 0.80)
+        icon:SetVertexColor(0.62, 0.66, 0.72, 1)
     end)
     btn:SetScript("OnClick", onClick)
 
@@ -291,11 +295,43 @@ local function CreateBadgeCircle(parent, size, r, g, b)
         self:Show()
     end
 
+    function badge:SetColor(col)
+        if col then self.fill:SetVertexColor(col[1], col[2], col[3], col[4] or 1) end
+    end
+
     badge:Hide()
     return badge
 end
 
-local function CreateModernWindow(width, height, strata, iconTex, titleText, accent, resizable, minW, minH)
+local function SaveWindowLayout(frame, layoutKey)
+    if frame == nil or type(layoutKey) ~= "string" or not reg.SetWindowLayout then return end
+    local point, _, relPoint, x, y = frame:GetPoint(1)
+    local w, h = frame:GetWidth(), frame:GetHeight()
+    if type(point) ~= "string" or type(x) ~= "number" or type(y) ~= "number" or type(w) ~= "number" or type(h) ~= "number" then return end
+    reg.SetWindowLayout(layoutKey, {
+        point = point,
+        relPoint = type(relPoint) == "string" and relPoint or point,
+        x = x,
+        y = y,
+        width = w,
+        height = h,
+    })
+end
+
+local function ApplyWindowLayout(frame, layoutKey, minW, minH)
+    if frame == nil or type(layoutKey) ~= "string" or not reg.GetWindowLayout then return false end
+    local saved = reg.GetWindowLayout(layoutKey)
+    if type(saved) ~= "table" then return false end
+    local w = math.max(minW or 580, math.min(1200, tonumber(saved.width) or 0))
+    local h = math.max(minH or 340, math.min(820, tonumber(saved.height) or 0))
+    frame:SetSize(w, h)
+    frame:ClearAllPoints()
+    frame:SetPoint(saved.point or "CENTER", UIParent, saved.relPoint or saved.point or "CENTER", tonumber(saved.x) or 0, tonumber(saved.y) or 0)
+    frame.layoutApplied = true
+    return true
+end
+
+local function CreateModernWindow(width, height, strata, iconTex, titleText, accent, resizable, minW, minH, layoutKey)
     local frame = CreateFrame("Frame", nil, UIParent)
     frame:SetSize(width, height)
     frame:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
@@ -305,12 +341,24 @@ local function CreateModernWindow(width, height, strata, iconTex, titleText, acc
     frame:EnableMouse(true)
     frame:SetMovable(true)
     frame:RegisterForDrag("LeftButton")
+    frame.layoutKey = layoutKey
+    frame.minLayoutW = minW or 580
+    frame.minLayoutH = minH or 340
     frame:SetScript("OnDragStart", function(sel)
         sel:Raise()
         sel:StartMoving()
     end)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-    frame:SetScript("OnShow", function(sel) sel:Raise() end)
+    frame:SetScript("OnDragStop", function(sel)
+        sel:StopMovingOrSizing()
+        if layoutKey then SaveWindowLayout(sel, layoutKey) end
+    end)
+    frame:SetScript("OnShow", function(sel)
+        if layoutKey and not sel.layoutApplied then
+            ApplyWindowLayout(sel, layoutKey, sel.minLayoutW, sel.minLayoutH)
+        end
+
+        sel:Raise()
+    end)
 
     local bg = frame:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(frame)
@@ -382,10 +430,14 @@ local function CreateModernWindow(width, height, strata, iconTex, titleText, acc
         g2:SetPoint("BOTTOMRIGHT", grip, "BOTTOMRIGHT", -2, 2)
         SetRGBA(g2, 0.45, 0.50, 0.60, 0.7)
         grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
-        grip:SetScript("OnMouseUp", function() frame:StopMovingOrSizing() end)
+        grip:SetScript("OnMouseUp", function()
+            frame:StopMovingOrSizing()
+            if layoutKey then SaveWindowLayout(frame, layoutKey) end
+        end)
         frame.resizeGrip = grip
     end
 
+    if layoutKey then ApplyWindowLayout(frame, layoutKey, minW, minH) end
     frame:Hide()
     return frame
 end
@@ -462,6 +514,52 @@ local function CreateModernScrollArea(parent)
     return box
 end
 
+local function CreateCopyUrlBox(parent, width, height)
+    local wrap = CreateFrame("Frame", nil, parent)
+    wrap:SetSize(width or 240, height or 22)
+    local bg = wrap:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(wrap)
+    SetColor(bg, PAL.inset)
+    local border = AddBorder(wrap, PAL.btnBorder, 1)
+
+    local eb = CreateFrame("EditBox", nil, wrap)
+    eb:SetPoint("LEFT", wrap, "LEFT", 7, 0)
+    eb:SetPoint("RIGHT", wrap, "RIGHT", -7, 0)
+    eb:SetHeight(height or 22)
+    eb:SetFontObject("GameFontHighlightSmall")
+    eb:SetTextColor(0.56, 0.72, 1.0)
+    eb:SetAutoFocus(false)
+    eb.urlValue = ""
+    eb:SetScript("OnEscapePressed", function(sel) sel:ClearFocus() end)
+    eb:SetScript("OnEnterPressed", function(sel) sel:ClearFocus() end)
+    eb:SetScript("OnEditFocusGained", function(sel)
+        border:SetBorderColor(PAL.accentDev)
+        sel:HighlightText()
+    end)
+    eb:SetScript("OnEditFocusLost", function(sel)
+        border:SetBorderColor(PAL.btnBorder)
+        sel:HighlightText(0, 0)
+    end)
+    eb:SetScript("OnMouseUp", function(sel)
+        sel:SetFocus()
+        sel:HighlightText()
+    end)
+    eb:SetScript("OnTextChanged", function(sel, userInput)
+        if userInput and sel:GetText() ~= sel.urlValue then
+            sel:SetText(sel.urlValue)
+            sel:HighlightText()
+        end
+    end)
+
+    function wrap:SetUrl(url)
+        eb.urlValue = tostring(url or "")
+        eb:SetText(eb.urlValue)
+    end
+
+    wrap.editBox = eb
+    return wrap
+end
+
 local function EnsureCopyPopup()
     if ui.copyWin ~= nil then return ui.copyWin end
     local frame = CreateModernWindow(600, 390, "FULLSCREEN_DIALOG", USER_ICON, T("LID_D4ERR_COPYTITLE"), PAL.accentDev, true, 460, 280)
@@ -522,6 +620,17 @@ local function EnsureCopyPopup()
     local closeBtn = CreateFlatButton(footer, 104, 26, T("LID_D4ERR_CLOSE"), function() frame:Hide() end, "primary")
     closeBtn:SetPoint("RIGHT", footer, "RIGHT", -12, 0)
 
+    local discordLabel = footer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    discordLabel:SetPoint("LEFT", footer, "LEFT", 14, 0)
+    discordLabel:SetText(T("LID_D4ERR_DISCORD"))
+    discordLabel:SetTextColor(0.56, 0.68, 0.96)
+    frame.discordLabel = discordLabel
+
+    local discordBox = CreateCopyUrlBox(footer, 230, 24)
+    discordBox:SetPoint("LEFT", discordLabel, "RIGHT", 8, 0)
+    discordBox:SetPoint("RIGHT", closeBtn, "LEFT", -12, 0)
+    frame.discordBox = discordBox
+
     frame:SetScript("OnSizeChanged", function()
         if frame.editBox and area.scroll then
             frame.editBox:SetWidth(math.max(200, (area.scroll:GetWidth() or 544) - 8))
@@ -531,18 +640,29 @@ local function EnsureCopyPopup()
 
     frame:SetScript("OnHide", function()
         if frame.editBox then frame.editBox:ClearFocus() end
+        if frame.discordBox and frame.discordBox.editBox then frame.discordBox.editBox:ClearFocus() end
     end)
 
     ui.copyWin = frame
     return frame
 end
 
-local function ShowCopyPopup(text)
+local function ShowCopyPopup(text, discordUrl)
     local frame = EnsureCopyPopup()
     frame.rawText = tostring(text or "")
     frame.title:SetText(T("LID_D4ERR_COPYTITLE"))
     frame.hint:SetText(T("LID_D4ERR_COPYHINT"))
     frame.editBox:SetText(frame.rawText)
+    if type(discordUrl) == "string" and discordUrl ~= "" then
+        frame.discordLabel:SetText(T("LID_D4ERR_DISCORD"))
+        frame.discordBox:SetUrl(discordUrl)
+        frame.discordLabel:Show()
+        frame.discordBox:Show()
+    else
+        frame.discordLabel:Hide()
+        frame.discordBox:Hide()
+    end
+
     frame:Show()
     frame:Raise()
     frame.area.UpdateScrollBar()
@@ -570,27 +690,54 @@ local function ShowEntryTooltip(owner, entry, isDev)
     if not GameTooltip then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:ClearLines()
-    GameTooltip:AddLine((entry.addon or "?") .. " v" .. (entry.version or "0.0.0"), 1, 0.85, 0.3)
-    if isDev then
+    if entry.isOther then
+        GameTooltip:AddLine(tostring(entry.source or T("LID_D4ERR_OTHER")), 1, 0.85, 0.3)
         GameTooltip:AddLine(
-            string.format("%s  |  %s  |  #%s  |  %dx", T("LID_D4ERR_PLAYERS", entry.players or 1), tostring(entry.flavor or "?"), tostring(entry.hash or "?"), entry.totalCount or 1),
-            0.55,
-            0.82,
-            1
+            string.format(
+                "%s  |  %s  |  #%s  |  %dx",
+                entry.thisSession == true and T("LID_D4ERR_SESSION_CUR") or T("LID_D4ERR_SESSION_OLD"),
+                tostring(entry.flavor or "?"),
+                tostring(entry.hash or "?"),
+                entry.count or 1
+            ),
+            0.95,
+            0.75,
+            0.35
         )
     else
-        GameTooltip:AddLine(
-            string.format("%s  |  #%s  |  %dx", tostring(entry.flavor or "?"), tostring(entry.hash or "?"), entry.count or 1),
-            0.55,
-            0.82,
-            1
-        )
+        GameTooltip:AddLine((entry.addon or "?") .. " v" .. (entry.version or "0.0.0"), 1, 0.85, 0.3)
+        if isDev then
+            GameTooltip:AddLine(
+                string.format("%s  |  %s  |  #%s  |  %dx", T("LID_D4ERR_PLAYERS", entry.players or 1), tostring(entry.flavor or "?"), tostring(entry.hash or "?"), entry.totalCount or 1),
+                0.55,
+                0.82,
+                1
+            )
+        else
+            GameTooltip:AddLine(
+                string.format("%s  |  #%s  |  %dx", tostring(entry.flavor or "?"), tostring(entry.hash or "?"), entry.count or 1),
+                0.55,
+                0.82,
+                1
+            )
+        end
+    end
+
+    local timeStr = reg.FormatEntryTimeRange and reg.FormatEntryTimeRange(entry, true) or nil
+    if timeStr then
+        GameTooltip:AddLine(T("LID_D4ERR_TIME") .. ": " .. timeStr, 0.72, 0.78, 0.88)
     end
 
     GameTooltip:AddLine(tostring(entry.msg or ""), 1, 0.42, 0.42, true)
     if type(entry.stack) == "string" and entry.stack ~= "" then
         GameTooltip:AddLine(" ", 1, 1, 1)
         GameTooltip:AddLine(entry.stack, 0.82, 0.85, 0.90, true)
+    end
+
+    if type(entry.locals) == "string" and entry.locals ~= "" then
+        GameTooltip:AddLine(" ", 1, 1, 1)
+        GameTooltip:AddLine("Locals:", 0.95, 0.78, 0.35)
+        GameTooltip:AddLine(entry.locals, 0.72, 0.80, 0.88, true)
     end
 
     GameTooltip:Show()
@@ -660,8 +807,10 @@ local function LayoutTabs(win, groups, selectedAddon, accent, onSelect)
             win.tabButtons[i] = tab
         end
 
-        tab.label:SetText(g.addon)
-        local textW = tab.label:GetStringWidth() or (#g.addon * 7)
+        local tabLabel = g.isOther and T("LID_D4ERR_OTHER") or g.addon
+        local tabAccent = g.isOther and PAL.accentWarn or accent
+        tab.label:SetText(tabLabel)
+        local textW = tab.label:GetStringWidth() or (#tabLabel * 7)
         local tabW = math.max(96, math.floor(textW + 44))
         if x > 0 and x + tabW > maxW then
             x = 0
@@ -675,9 +824,10 @@ local function LayoutTabs(win, groups, selectedAddon, accent, onSelect)
 
         local isSelected = g.addon == active
         tab.isSelected = isSelected
+        SetColor(tab.activeBar, tabAccent)
         if isSelected then
             SetColor(tab.bg, PAL.tabActive)
-            tab.border:SetBorderColor(accent)
+            tab.border:SetBorderColor(tabAccent)
             tab.activeBar:Show()
             tab.label:SetTextColor(1, 1, 1)
         else
@@ -688,6 +838,11 @@ local function LayoutTabs(win, groups, selectedAddon, accent, onSelect)
         end
 
         tab.badge:SetCount(g.count)
+        if g.sessionCount ~= nil then
+            tab.badge:SetColor(g.sessionCount > 0 and tabAccent or PAL.accentOld)
+        else
+            tab.badge:SetColor(tabAccent)
+        end
         tab:SetScript("OnClick", function() onSelect(g.addon) end)
         tab:Show()
     end
@@ -768,8 +923,8 @@ local RefreshUserWindow
 local RefreshDevWindow
 local RefreshButtons
 
-local function BuildListWindowBase(width, height, iconTex, titleKey, accent)
-    local win = CreateModernWindow(width, height, "HIGH", iconTex, T(titleKey), accent, true, 580, 340)
+local function BuildListWindowBase(width, height, iconTex, titleKey, accent, layoutKey)
+    local win = CreateModernWindow(width, height, "HIGH", iconTex, T(titleKey), accent, true, 580, 340, layoutKey)
 
     local tabArea = CreateFrame("Frame", nil, win)
     tabArea:SetPoint("TOPLEFT", win.header, "BOTTOMLEFT", 12, -10)
@@ -824,7 +979,7 @@ end
 
 local function EnsureUserWindow()
     if ui.userWin ~= nil then return ui.userWin end
-    local win = BuildListWindowBase(700, 450, USER_ICON, "LID_D4ERR_TITLE", PAL.accentUser)
+    local win = BuildListWindowBase(700, 450, USER_ICON, "LID_D4ERR_TITLE", PAL.accentUser, "user")
 
     local mmCb = CreateModernToggle(win.footer, T("LID_D4ERR_MMBTN"), PAL.accentUser, function(on)
         reg.SetSetting("D4ERRORS_MMBTN", on)
@@ -851,10 +1006,32 @@ local function EnsureUserWindow()
             tinsert(parts, reg.FormatErrorReport(bucket[i], false))
         end
 
-        ShowCopyPopup(table.concat(parts, "\n\n---\n\n"))
+        ShowCopyPopup(table.concat(parts, "\n\n---\n\n"), reg.GetAddonDiscord(ui.userTab))
     end, "primary")
     copyAllBtn:SetPoint("RIGHT", clearBtn, "LEFT", -8, 0)
     win.copyAllBtn = copyAllBtn
+
+    local discordBar = CreateFrame("Frame", nil, win)
+    discordBar:SetPoint("BOTTOMLEFT", win.footer, "TOPLEFT", 12, 6)
+    discordBar:SetPoint("BOTTOMRIGHT", win.footer, "TOPRIGHT", -12, 6)
+    discordBar:SetHeight(30)
+    local dbBg = discordBar:CreateTexture(nil, "BACKGROUND")
+    dbBg:SetAllPoints(discordBar)
+    SetColor(dbBg, PAL.header)
+    AddBorder(discordBar, PAL.divider, 1)
+
+    local dbLabel = discordBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    dbLabel:SetPoint("LEFT", discordBar, "LEFT", 10, 0)
+    dbLabel:SetText(T("LID_D4ERR_DISCORD"))
+    dbLabel:SetTextColor(0.56, 0.68, 0.96)
+    discordBar.label = dbLabel
+
+    local dbBox = CreateCopyUrlBox(discordBar, 260, 22)
+    dbBox:SetPoint("LEFT", dbLabel, "RIGHT", 8, 0)
+    dbBox:SetPoint("RIGHT", discordBar, "RIGHT", -8, 0)
+    discordBar.box = dbBox
+    discordBar:Hide()
+    win.discordBar = discordBar
 
     win:SetScript("OnSizeChanged", function() RefreshUserWindow() end)
 
@@ -882,6 +1059,13 @@ RefreshUserWindow = function()
     end
 
     if total == 0 or entries == nil or #entries == 0 then
+        if win.discordBar then
+            win.discordBar:Hide()
+            win.listArea:ClearAllPoints()
+            win.listArea:SetPoint("TOPLEFT", win.tabArea, "BOTTOMLEFT", 0, -6)
+            win.listArea:SetPoint("BOTTOMRIGHT", win.footer, "TOPRIGHT", -12, 10)
+        end
+
         win.emptyCard:Show()
         for i = 1, #win.rows do
             win.rows[i]:Hide()
@@ -890,6 +1074,21 @@ RefreshUserWindow = function()
         win.content:SetHeight(1)
         win.listArea.UpdateScrollBar()
         return
+    end
+
+    local discordUrl = reg.GetAddonDiscord and reg.GetAddonDiscord(ui.userTab) or nil
+    if win.discordBar then
+        win.listArea:ClearAllPoints()
+        win.listArea:SetPoint("TOPLEFT", win.tabArea, "BOTTOMLEFT", 0, -6)
+        if type(discordUrl) == "string" and discordUrl ~= "" then
+            win.discordBar.label:SetText(T("LID_D4ERR_DISCORD"))
+            win.discordBar.box:SetUrl(discordUrl)
+            win.discordBar:Show()
+            win.listArea:SetPoint("BOTTOMRIGHT", win.discordBar, "TOPRIGHT", 0, 6)
+        else
+            win.discordBar:Hide()
+            win.listArea:SetPoint("BOTTOMRIGHT", win.footer, "TOPRIGHT", -12, 10)
+        end
     end
 
     win.emptyCard:Hide()
@@ -907,14 +1106,24 @@ RefreshUserWindow = function()
         row:SetPoint("TOPLEFT", win.content, "TOPLEFT", 0, -((i - 1) * 44))
         row:SetWidth(rowW)
         local baseCol = (i % 2 == 1) and PAL.rowOdd or PAL.rowEven
+        local isCur = entry.thisSession == true
         SetColor(row.bg, baseCol)
-        SetColor(row.strip, entry.kind == "LUA" and PAL.accentUser or PAL.accentWarn)
+        if isCur then
+            SetColor(row.strip, entry.kind == "LUA" and PAL.accentUser or PAL.accentWarn)
+            row.msgText:SetTextColor(0.95, 0.96, 0.98)
+        else
+            SetColor(row.strip, PAL.accentOld)
+            row.msgText:SetTextColor(0.66, 0.70, 0.78)
+        end
 
         row.msgText:SetText(FormatShortLine(entry.msg))
+        local sessionTag = isCur and ("|cfff87171" .. T("LID_D4ERR_SESSION_CUR") .. "|r") or ("|cff94a3b8" .. T("LID_D4ERR_SESSION_OLD") .. "|r")
+        local rowTime = reg.FormatEntryTimeRange and reg.FormatEntryTimeRange(entry, false) or nil
+        local timeTag = rowTime and ("  |cff475569/|r  |cffcbd5e1" .. rowTime .. "|r") or ""
         local sentTag = entry.sent and ("  |cff475569/|r  |cff4ade80" .. T("LID_D4ERR_SENT") .. "|r") or ""
-        row.metaText:SetText(string.format("v%s  |cff475569/|r  %dx  |cff475569/|r  #%s%s", tostring(entry.version or "0.0.0"), entry.count or 1, tostring(entry.hash or "?"), sentTag))
+        row.metaText:SetText(string.format("%s%s  |cff475569/|r  v%s  |cff475569/|r  %dx  |cff475569/|r  #%s%s", sessionTag, timeTag, tostring(entry.version or "0.0.0"), entry.count or 1, tostring(entry.hash or "?"), sentTag))
         row.copyBtn:SetScript("OnClick", function()
-            ShowCopyPopup(reg.FormatErrorReport(entry, false))
+            ShowCopyPopup(reg.FormatErrorReport(entry, false), reg.GetAddonDiscord(entry.addon))
         end)
         row:SetScript("OnEnter", function(self)
             SetColor(self.bg, PAL.rowHover)
@@ -996,7 +1205,7 @@ end
 
 local function EnsureDevWindow()
     if ui.devWin ~= nil then return ui.devWin end
-    local win = BuildListWindowBase(760, 480, DEV_ICON, "LID_D4ERR_DEVTITLE", PAL.accentDev)
+    local win = BuildListWindowBase(760, 480, DEV_ICON, "LID_D4ERR_DEVTITLE", PAL.accentDev, "dev")
 
     local pullBtn = CreateFlatButton(win.header, 110, 24, T("LID_D4ERR_PULL"), function()
         local ok, reason, extra = reg.PullErrors(true)
@@ -1015,11 +1224,37 @@ local function EnsureDevWindow()
 
     local statusText = win.header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     statusText:SetPoint("LEFT", pullBtn, "RIGHT", 10, 0)
-    statusText:SetPoint("RIGHT", win.closeBtn, "LEFT", -8, 0)
+    statusText:SetPoint("RIGHT", win.closeBtn, "LEFT", -10, 0)
     statusText:SetJustifyH("LEFT")
     statusText:SetWordWrap(false)
     statusText:SetText("")
     win.statusText = statusText
+
+    local optBar = CreateFrame("Frame", nil, win)
+    optBar:SetPoint("BOTTOMLEFT", win.footer, "TOPLEFT", 12, 6)
+    optBar:SetPoint("BOTTOMRIGHT", win.footer, "TOPRIGHT", -12, 6)
+    optBar:SetHeight(30)
+    local obBg = optBar:CreateTexture(nil, "BACKGROUND")
+    obBg:SetAllPoints(optBar)
+    SetColor(obBg, PAL.header)
+    AddBorder(optBar, PAL.divider, 1)
+    win.optBar = optBar
+
+    local latestCb = CreateModernToggle(optBar, T("LID_D4ERR_LATESTONLY"), PAL.accentDev, function(on)
+        reg.SetSetting("D4ERRORS_DEV_LATEST_ONLY", on)
+    end)
+    latestCb:SetPoint("LEFT", optBar, "LEFT", 10, 0)
+    win.latestCb = latestCb
+
+    local suppressCb = CreateModernToggle(optBar, T("LID_D4ERR_SUPPRESSBLIZZ"), PAL.accentDev, function(on)
+        reg.SetSetting("D4ERRORS_DEV_SUPPRESS_BLIZZ", on)
+    end)
+    suppressCb:SetPoint("LEFT", latestCb, "RIGHT", 18, 0)
+    win.suppressCb = suppressCb
+
+    win.listArea:ClearAllPoints()
+    win.listArea:SetPoint("TOPLEFT", win.tabArea, "BOTTOMLEFT", 0, -6)
+    win.listArea:SetPoint("BOTTOMRIGHT", optBar, "TOPRIGHT", 0, 6)
 
     local mmCb = CreateModernToggle(win.footer, T("LID_D4ERR_DEVMMBTN"), PAL.accentDev, function(on)
         reg.SetSetting("D4ERRORS_DEV_MMBTN", on)
@@ -1070,6 +1305,8 @@ RefreshDevWindow = function()
     if win == nil or not win:IsShown() then return end
     win.mmCb:SetChecked(reg.GetSetting("D4ERRORS_DEV_MMBTN"))
     win.compCb:SetChecked(reg.GetSetting("D4ERRORS_DEV_COMP"))
+    if win.latestCb then win.latestCb:SetChecked(reg.GetSetting("D4ERRORS_DEV_LATEST_ONLY")) end
+    if win.suppressCb then win.suppressCb:SetChecked(reg.GetSetting("D4ERRORS_DEV_SUPPRESS_BLIZZ")) end
     local groups, total = reg.GetDevAddonCounts()
     ui.devTab = LayoutTabs(win, groups, ui.devTab, PAL.accentDev, function(addonName)
         ui.devTab = addonName
@@ -1113,16 +1350,45 @@ RefreshDevWindow = function()
         SetColor(row.bg, baseCol)
 
         row.msgText:SetText(FormatShortLine(entry.msg))
-        row.metaText:SetText(
-            string.format(
-                "|cff60a5fa%s|r  |cff475569/|r  %dx  |cff475569/|r  v%s  |cff475569/|r  %s  |cff475569/|r  #%s",
-                T("LID_D4ERR_PLAYERS", entry.players or 1),
-                entry.totalCount or 1,
-                tostring(entry.version or "0.0.0"),
-                tostring(entry.flavor or "?"),
-                tostring(entry.hash or "?")
+        local rowTime = reg.FormatEntryTimeRange and reg.FormatEntryTimeRange(entry, false) or nil
+        local timeTag = rowTime and ("  |cff475569/|r  |cffcbd5e1" .. rowTime .. "|r") or ""
+        if entry.isOther then
+            local isCur = entry.thisSession == true
+            if isCur then
+                SetColor(row.strip, PAL.accentWarn)
+                row.msgText:SetTextColor(0.95, 0.96, 0.98)
+            else
+                SetColor(row.strip, PAL.accentOld)
+                row.msgText:SetTextColor(0.66, 0.70, 0.78)
+            end
+
+            local sessionTag = isCur and ("|cfffbbf24" .. T("LID_D4ERR_SESSION_CUR") .. "|r") or ("|cff94a3b8" .. T("LID_D4ERR_SESSION_OLD") .. "|r")
+            row.metaText:SetText(
+                string.format(
+                    "%s%s  |cff475569/|r  |cfffbbf24%s|r  |cff475569/|r  %dx  |cff475569/|r  %s  |cff475569/|r  #%s",
+                    sessionTag,
+                    timeTag,
+                    tostring(entry.source or T("LID_D4ERR_OTHER")),
+                    entry.count or 1,
+                    tostring(entry.flavor or "?"),
+                    tostring(entry.hash or "?")
+                )
             )
-        )
+        else
+            SetColor(row.strip, PAL.accentDev)
+            row.msgText:SetTextColor(0.95, 0.96, 0.98)
+            row.metaText:SetText(
+                string.format(
+                    "|cff60a5fa%s|r%s  |cff475569/|r  %dx  |cff475569/|r  v%s  |cff475569/|r  %s  |cff475569/|r  #%s",
+                    T("LID_D4ERR_PLAYERS", entry.players or 1),
+                    timeTag,
+                    entry.totalCount or 1,
+                    tostring(entry.version or "0.0.0"),
+                    tostring(entry.flavor or "?"),
+                    tostring(entry.hash or "?")
+                )
+            )
+        end
         row.copyBtn:SetScript("OnClick", function()
             ShowCopyPopup(reg.FormatErrorReport(entry, true))
         end)
@@ -1154,6 +1420,7 @@ local function EnsureUserMinimapButton()
     if not d4 or not d4.CreateMinimapButton then return nil end
     local btn = d4:CreateMinimapButton({
         name = "D4Bugs",
+        label = "D4KiR Error Log",
         icon = USER_ICON,
         dbtab = reg.mmUserDB,
         dbkey = "",
@@ -1210,7 +1477,12 @@ end
 RefreshButtons = function()
     local d4 = reg.d4 or D4
     if not d4 then return end
-    local _, totalLocal = reg.GetLocalAddonCounts()
+    local totalLocal, sessionLocal
+    if reg.GetLocalBadgeCounts then
+        totalLocal, sessionLocal = reg.GetLocalBadgeCounts()
+    else
+        _, totalLocal, sessionLocal = reg.GetLocalAddonCounts()
+    end
     local uBtn = EnsureUserMinimapButton()
     if uBtn then
         local showUserMM = totalLocal > 0 and reg.GetSetting("D4ERRORS_MMBTN")
@@ -1223,11 +1495,17 @@ RefreshButtons = function()
             end
         end
 
-        if ui.lastUserCount ~= totalLocal then
+        local hasSession = (sessionLocal or 0) > 0
+        if ui.lastUserCount ~= totalLocal or ui.lastUserHasSession ~= hasSession then
             ui.lastUserCount = totalLocal
-            if uBtn.d4ErrBadge then uBtn.d4ErrBadge:SetCount(totalLocal) end
+            ui.lastUserHasSession = hasSession
+            if uBtn.d4ErrBadge then
+                uBtn.d4ErrBadge:SetColor(hasSession and PAL.accentUser or PAL.accentOld)
+                uBtn.d4ErrBadge:SetCount(totalLocal)
+            end
+
             if uBtn.d4CompartmentEntry then
-                uBtn.d4CompartmentEntry.text = totalLocal > 0 and ("D4Bugs (" .. totalLocal .. ")") or "D4Bugs"
+                uBtn.d4CompartmentEntry.text = totalLocal > 0 and ("D4KiR Error Log (" .. totalLocal .. ")") or "D4KiR Error Log"
             end
         end
 
@@ -1239,7 +1517,12 @@ RefreshButtons = function()
     end
 
     if reg.IsDeveloperUnlocked() then
-        local _, totalDev, unreadDev = reg.GetDevAddonCounts()
+        local totalDev, unreadDev
+        if reg.GetDevBadgeCounts then
+            totalDev, unreadDev = reg.GetDevBadgeCounts()
+        else
+            _, totalDev, unreadDev = reg.GetDevAddonCounts()
+        end
         local dBtn = EnsureDevMinimapButton()
         if dBtn then
             local showDevMM = reg.GetSetting("D4ERRORS_DEV_MMBTN")
@@ -1358,6 +1641,14 @@ SlashCmdList["D4ERRDEV"] = function(msg)
         local nextVal = not reg.GetSetting("D4ERRORS_DEV_COMP")
         reg.SetSetting("D4ERRORS_DEV_COMP", nextVal)
         if d4 and d4.MSG then d4:MSG(T("LID_D4ERR_DEVCOMP") .. ": " .. (nextVal and "ON" or "OFF")) end
+    elseif cmd == "latest" then
+        local nextVal = not reg.GetSetting("D4ERRORS_DEV_LATEST_ONLY")
+        reg.SetSetting("D4ERRORS_DEV_LATEST_ONLY", nextVal)
+        if d4 and d4.MSG then d4:MSG(T("LID_D4ERR_LATESTONLY") .. ": " .. (nextVal and "ON" or "OFF")) end
+    elseif cmd == "suppress" then
+        local nextVal = not reg.GetSetting("D4ERRORS_DEV_SUPPRESS_BLIZZ")
+        reg.SetSetting("D4ERRORS_DEV_SUPPRESS_BLIZZ", nextVal)
+        if d4 and d4.MSG then d4:MSG(T("LID_D4ERR_SUPPRESSBLIZZ") .. ": " .. (nextVal and "ON" or "OFF")) end
     else
         D4:OpenDevErrorsWindow()
     end

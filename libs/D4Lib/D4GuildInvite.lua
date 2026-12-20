@@ -4,12 +4,16 @@ local GUILDINVITE_INSTANCES = "D4GuildInviteInstances"
 local GUILDINVITE_POPUP = "D4GuildInviteCopyPopup"
 local GUILDINVITE_EVENTS = {"CHAT_MSG_WHISPER", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_CHANNEL", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER"}
 function D4:GetGuildInviteOwner()
+    local cached = _G.D4GuildInviteBestOwner
+    if cached ~= nil then return cached end
     local owners = _G[GUILDINVITE_OWNERS]
     if owners == nil then return nil end
     local best, bestPriority
     for name, priority in pairs(owners) do
         if best == nil or priority > bestPriority or (priority == bestPriority and name < best) then best, bestPriority = name, priority end
     end
+
+    _G.D4GuildInviteBestOwner = best
 
     return best
 end
@@ -177,6 +181,7 @@ function D4:CreateGuildInvite(options)
     local owner = options.owner or "D4"
     _G[GUILDINVITE_OWNERS] = _G[GUILDINVITE_OWNERS] or {}
     _G[GUILDINVITE_OWNERS][owner] = options.priority or 0
+    _G.D4GuildInviteBestOwner = nil
     _G[GUILDINVITE_INSTANCES] = _G[GUILDINVITE_INSTANCES] or {}
     local Invite = {
         owner = owner
@@ -264,9 +269,10 @@ function D4:CreateGuildInvite(options)
 
     function Invite:OnChat(msg, name, guid)
         if not self:IsActive() or not self:Get("KEYWORD") then return end
-        if not D4:CanAccessValues(msg, name, guid) or type(msg) ~= "string" or type(name) ~= "string" or name == "" then return end
-        if self:IsOwnMessage(name, guid) or not self:IsRequest(msg) then return end
         if not IsInGuild() or (CanGuildInvite and not CanGuildInvite()) then return end
+        if not D4:CanAccessValue(msg) or type(msg) ~= "string" or not msg:find("[gG][iI][nN][vV]") then return end
+        if not D4:CanAccessValues(name, guid) or type(name) ~= "string" or name == "" then return end
+        if self:IsOwnMessage(name, guid) or not self:IsRequest(msg) then return end
         self:ShowPopup(name)
     end
 

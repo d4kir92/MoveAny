@@ -1,4 +1,14 @@
 local _, D4 = ...
+local sharedState = _G["D4SharedTransState"]
+local sharedTrans = _G["D4SharedTranslations"]
+local prevTrans
+if type(sharedState) == "table" and type(sharedTrans) == "table" then
+    if sharedState.uiLoaded then return end
+    sharedState.uiLoaded = true
+    prevTrans = D4.trans
+    D4.trans = sharedTrans
+end
+
 D4:AddTrans("enUS", "LID_HIDEWHATSNEW", "Don't show this window again")
 D4:AddTrans("deDE", "LID_HIDEWHATSNEW", "Dieses Fenster nicht mehr anzeigen")
 D4:AddTrans("esES", "LID_HIDEWHATSNEW", "No volver a mostrar esta ventana")
@@ -164,3 +174,6 @@ D4:AddTrans("ptBR", "LID_STEPOF", "Passo %d de %d")
 D4:AddTrans("ruRU", "LID_STEPOF", "Шаг %d из %d")
 D4:AddTrans("zhCN", "LID_STEPOF", "第 %d / %d 步")
 D4:AddTrans("zhTW", "LID_STEPOF", "第 %d / %d 步")
+if type(sharedState) == "table" and type(sharedTrans) == "table" then
+    D4.trans = prevTrans
+end

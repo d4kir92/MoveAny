@@ -1,7 +1,21 @@
 local _, D4 = ...
-local cmds = {}
-local hooked = {}
-local lastText = {}
+local REGISTRY_KEY = "D4SlashCmdsRegistry"
+local reg = _G[REGISTRY_KEY]
+if type(reg) ~= "table" then
+    reg = {
+        cmds = {},
+        hooked = {},
+        lastText = {},
+        watcher = nil,
+        fcfHooked = false,
+    }
+
+    _G[REGISTRY_KEY] = reg
+end
+
+local cmds = reg.cmds
+local hooked = reg.hooked
+local lastText = reg.lastText
 
 local function GetEditBoxText(editBox)
     if type(editBox) ~= "table" then return nil end
@@ -82,13 +96,20 @@ local function HookChatEditBoxes()
     end
 end
 
-local watcher = CreateFrame("FRAME")
-watcher:SetScript("OnEvent", HookChatEditBoxes)
-for _, ev in ipairs({"PLAYER_LOGIN", "UPDATE_CHAT_WINDOWS", "UPDATE_FLOATING_CHAT_WINDOWS"}) do
-    pcall(watcher.RegisterEvent, watcher, ev)
+if reg.watcher == nil then
+    local watcher = CreateFrame("FRAME")
+    watcher:SetScript("OnEvent", HookChatEditBoxes)
+    for _, ev in ipairs({"PLAYER_LOGIN", "UPDATE_CHAT_WINDOWS", "UPDATE_FLOATING_CHAT_WINDOWS"}) do
+        pcall(watcher.RegisterEvent, watcher, ev)
+    end
+
+    reg.watcher = watcher
 end
 
-if type(_G["FCF_OpenTemporaryWindow"]) == "function" then hooksecurefunc("FCF_OpenTemporaryWindow", HookChatEditBoxes) end
+if not reg.fcfHooked and type(_G["FCF_OpenTemporaryWindow"]) == "function" then
+    reg.fcfHooked = true
+    hooksecurefunc("FCF_OpenTemporaryWindow", HookChatEditBoxes)
+end
 
 function D4:AddSlash(name, func)
     if type(name) ~= "string" then return end

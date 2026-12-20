@@ -57,9 +57,12 @@ local function IsKoreanLetters(str)
     return str:match("[\234-\237]") ~= nil
 end
 
+function D4:ShouldLoadRealmData()
+    return not D4:IsForever() and shared.ownerAddon == D4 and not shared.fallbackRealmsLoaded
+end
+
 function D4:AddRealmData(func)
-    if D4:IsForever() then return end
-    if shared.ownerAddon ~= D4 or shared.fallbackRealmsLoaded then return end
+    if not D4:ShouldLoadRealmData() then return end
     table.insert(realmData, func)
 end
 

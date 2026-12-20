@@ -315,11 +315,20 @@ function MoveAny:RunElementLoader(loader)
 	MoveAny.currentElementLoader = prev
 end
 
+local guardedWrappers = setmetatable({}, {__mode = "k"})
 function MoveAny:GuardElementCallback(callback)
 	local loader = MoveAny.currentElementLoader
 	if loader == nil or type(callback) ~= "function" then return callback end
+	if guardedWrappers[callback] then return callback end
 	local gen = loader.gen
-	return function(...)
+	if loader.guardedGen ~= gen or loader.guarded == nil then
+		loader.guardedGen = gen
+		loader.guarded = setmetatable({}, {__mode = "k"})
+	end
+
+	local cached = loader.guarded[callback]
+	if cached ~= nil then return cached end
+	local wrapped = function(...)
 		if loader.gen ~= gen then return end
 		local prev = MoveAny.currentElementLoader
 		MoveAny.currentElementLoader = loader
@@ -327,6 +336,10 @@ function MoveAny:GuardElementCallback(callback)
 		MoveAny.currentElementLoader = prev
 		return a, b, c, d
 	end
+
+	guardedWrappers[wrapped] = true
+	loader.guarded[callback] = wrapped
+	return wrapped
 end
 
 function MoveAny:RecordElementKey(key, result)

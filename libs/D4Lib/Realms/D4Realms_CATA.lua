@@ -1,7 +1,7 @@
 -- By D4KiR
 -- REALMS FROZEN: the cata status page no longer exists, this data is kept as it was
 local _, D4 = ...
-if D4:GetWoWBuild() ~= "CATA" then return end
+if D4:GetWoWBuild() ~= "CATA" or (D4.ShouldLoadRealmData and not D4:ShouldLoadRealmData()) then return end
 D4:AddRealmData(
     function(realms, region, regions, locale)
         if region == regions["US"] then

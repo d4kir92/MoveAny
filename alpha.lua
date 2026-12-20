@@ -447,22 +447,38 @@ end
 
 local timeStampAlpha = 0
 local retryAlpha = false
+local retryScheduled = false
 local delayAlpha = 0.08
+local pendingAlphaFrom, pendingMouseEle, pendingLastMouseEle
+local function RunRetryAlpha()
+    retryScheduled = false
+    if retryAlpha then
+        retryAlpha = false
+        local from, mouseEle, lastMouseEle = pendingAlphaFrom, pendingMouseEle, pendingLastMouseEle
+        pendingAlphaFrom, pendingMouseEle, pendingLastMouseEle = nil, nil, nil
+        MoveAny:SafeUpdateAlphas(from, mouseEle, lastMouseEle)
+    end
+end
+
 function MoveAny:SafeUpdateAlphas(from, mouseEle, lastMouseEle)
     if timeStampAlpha >= GetTime() then
         retryAlpha = true
+        pendingAlphaFrom, pendingMouseEle, pendingLastMouseEle = from, mouseEle, lastMouseEle
+        if not retryScheduled then
+            retryScheduled = true
+            MoveAny:After(delayAlpha + 0.02, RunRetryAlpha, "retryAlpha")
+        end
+
         return
     end
 
     retryAlpha = false
     timeStampAlpha = GetTime() + delayAlpha
     MoveAny:UpdateAlphas(from, mouseEle, lastMouseEle)
-    MoveAny:After(delayAlpha + 0.02, function()
-        if retryAlpha then
-            retryAlpha = false
-            MoveAny:SafeUpdateAlphas(from, mouseEle, lastMouseEle)
-        end
-    end, "retryAlpha")
+    if not retryScheduled then
+        retryScheduled = true
+        MoveAny:After(delayAlpha + 0.02, RunRetryAlpha, "retryAlpha")
+    end
 end
 
 function MoveAny:UpdateAlphas(from, mouseEle, lastMouseEle)

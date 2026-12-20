@@ -149,9 +149,13 @@ local function GetIconRegion(btn)
 	return icon
 end
 
+local function CalcDurationLeft(leftVal, stampVal)
+	return leftVal - (GetTime() - stampVal)
+end
+
 local function GetTimeLeft(btn)
 	if type(btn.maDurationLeft) == "number" and type(btn.maDurationStamp) == "number" then
-		local ok, left = pcall(function() return btn.maDurationLeft - (GetTime() - btn.maDurationStamp) end)
+		local ok, left = pcall(CalcDurationLeft, btn.maDurationLeft, btn.maDurationStamp)
 		if ok and type(left) == "number" then return left end
 		btn.maDurationLeft = nil
 		btn.maDurationStamp = nil
@@ -183,9 +187,39 @@ function MoveAny:GetDigitalDuration(seconds)
 	return format("%d:%02d", m, s)
 end
 
+local prefixKeys = {}
+local function GetPrefixKeys(prefix)
+	local keys = prefixKeys[prefix]
+	if keys == nil then
+		keys = {
+			FORMAT = prefix .. "FORMAT",
+			COLOR_R = prefix .. "COLOR_R",
+			COLOR_G = prefix .. "COLOR_G",
+			COLOR_B = prefix .. "COLOR_B",
+			COLOR_A = prefix .. "COLOR_A",
+		}
+
+		prefixKeys[prefix] = keys
+	end
+
+	return keys
+end
+
+local compactFmtCache = {}
+local shortFmtCache = {}
+local function GetCompactFmt(fmt)
+	local cached = compactFmtCache[fmt]
+	if cached == nil then
+		cached = string.gsub(fmt, "%s+", "")
+		compactFmtCache[fmt] = cached
+	end
+
+	return cached
+end
+
 local function GetFormat(fs)
 	if fs.maDurationEle == nil or fs.maDurationKey == nil then return 0 end
-	return Opt(fs.maDurationEle, fs.maDurationKey .. "FORMAT", 0)
+	return Opt(fs.maDurationEle, GetPrefixKeys(fs.maDurationKey).FORMAT, 0)
 end
 
 local unitFactors = nil
@@ -223,6 +257,17 @@ local function ShortenSpaced(str)
 	if head == nil or tail == nil then return nil end
 	if string.find(tail, "|", 1, true) then return nil end
 	return head .. FirstChar(tail)
+end
+
+local function GetShortFmt(fmt)
+	local cached = shortFmtCache[fmt]
+	if cached == nil then
+		cached = ShortenSpaced(fmt)
+		if cached == nil then cached = GetCompactFmt(fmt) end
+		shortFmtCache[fmt] = cached
+	end
+
+	return cached
 end
 
 local secondSuffix = nil
@@ -309,6 +354,18 @@ local function TakeRefresh(btn, now)
 	return true
 end
 
+local function MultiplyNumbers(a, b)
+	return a * b
+end
+
+local function ComputeRefreshBump(btn, value, factor, now, fresh)
+	if fresh then return value * factor end
+	local lower = (value - 1) * factor
+	if btn.maDurationLeft - (now - btn.maDurationStamp) < lower - 1 then return value * factor end
+
+	return nil
+end
+
 local function TrackDigital(btn, fmt, value)
 	local factor = GetUnitFactor(fmt)
 	if factor == nil then return end
@@ -322,7 +379,7 @@ local function TrackDigital(btn, fmt, value)
 		btn.maDurationLeft = value
 		btn.maDurationStamp = now
 	elseif gap or btn.maDurationUnit ~= factor or type(btn.maDurationRaw) ~= "number" or value ~= btn.maDurationRaw then
-		local okMath, left = pcall(function() return value * factor end)
+		local okMath, left = pcall(MultiplyNumbers, value, factor)
 		if okMath and type(left) == "number" then
 			btn.maDurationLeft = left
 			btn.maDurationStamp = now
@@ -333,13 +390,7 @@ local function TrackDigital(btn, fmt, value)
 		end
 	elseif type(btn.maDurationLeft) == "number" and type(btn.maDurationStamp) == "number" then
 		local fresh = TakeRefresh(btn, now)
-		local okBump, higher = pcall(function()
-			if fresh then return value * factor end
-			local lower = (value - 1) * factor
-			if btn.maDurationLeft - (now - btn.maDurationStamp) < lower - 1 then return value * factor end
-
-			return nil
-		end)
+		local okBump, higher = pcall(ComputeRefreshBump, btn, value, factor, now, fresh)
 
 		if okBump and type(higher) == "number" then
 			btn.maDurationLeft = higher
@@ -353,9 +404,10 @@ end
 
 local function GetColor(fs)
 	if fs.maDurationEle == nil or fs.maDurationKey == nil then return nil end
-	local r = Opt(fs.maDurationEle, fs.maDurationKey .. "COLOR_R", nil, "GetColor")
+	local keys = GetPrefixKeys(fs.maDurationKey)
+	local r = Opt(fs.maDurationEle, keys.COLOR_R, nil, "GetColor")
 	if r == nil then return nil end
-	return r, Opt(fs.maDurationEle, fs.maDurationKey .. "COLOR_G", 1), Opt(fs.maDurationEle, fs.maDurationKey .. "COLOR_B", 1), Opt(fs.maDurationEle, fs.maDurationKey .. "COLOR_A", 1)
+	return r, Opt(fs.maDurationEle, keys.COLOR_G, 1), Opt(fs.maDurationEle, keys.COLOR_B, 1), Opt(fs.maDurationEle, keys.COLOR_A, 1)
 end
 
 local function ApplyColor(fs)
@@ -432,16 +484,20 @@ local function ApplyLook(fs)
 	ApplyColor(fs)
 end
 
+local function RenderBtnTime(btn, mode)
+	local left = GetTimeLeft(btn)
+	if left == nil then return nil end
+	return RenderTime(mode, left)
+end
+
 local function TryTimeFromBase(fs, mode)
 	local btn = fs.maDurationBtn
 	if btn == nil then return false end
-	local ok, text = pcall(function()
-		local left = GetTimeLeft(btn)
-		if left == nil then return nil end
-		return RenderTime(mode, left)
-	end)
+	local ok, text = pcall(RenderBtnTime, btn, mode)
 
 	if not ok or type(text) ~= "string" then return false end
+	if fs.maDurationLastText == text then return true end
+	fs.maDurationLastText = text
 	applying[fs] = true
 	fs:SetText(text)
 	applying[fs] = false
@@ -455,7 +511,7 @@ local function WriteTimeFromFormat(fs, fmt, value, mode)
 		if type(value) ~= "number" then return false end
 		local btn = fs.maDurationBtn
 		if btn and btn.maDurationNoMath then return false end
-		local okMath, seconds = pcall(function() return value * factor end)
+		local okMath, seconds = pcall(MultiplyNumbers, value, factor)
 		if not okMath then
 			if btn then btn.maDurationNoMath = true end
 			return false
@@ -515,7 +571,7 @@ end
 local function WriteCompactFormat(fs, fmt, value)
 	if type(fmt) ~= "string" then return end
 
-	local new = string.gsub(fmt, "%s+", "")
+	local new = GetCompactFmt(fmt)
 	if new == fmt then return end
 
 	applying[fs] = true
@@ -526,8 +582,7 @@ end
 local function WriteShortFormat(fs, fmt, value)
 	if type(fmt) ~= "string" then return end
 
-	local new = ShortenSpaced(fmt)
-	if new == nil then new = (string.gsub(fmt, "%s+", "")) end
+	local new = GetShortFmt(fmt)
 	if new == fmt then return end
 
 	applying[fs] = true
@@ -538,6 +593,7 @@ end
 local function OnDurationText(fs)
 	if applying[fs] then return end
 	if fs.maDurationBtn == nil then return end
+	fs.maDurationLastText = nil
 	if not pcall(ApplyColor, fs) then coloring[fs] = false end
 	SafeApplyFormat(fs)
 end
@@ -545,15 +601,17 @@ end
 local function OnDurationFormatted(fs, fmt, value)
 	if applying[fs] then return end
 	if fs.maDurationBtn == nil then return end
+	fs.maDurationLastText = nil
 	fs.maDurationBtn.maDurationSeen = GetTime()
-	pcall(TrackDigital, fs.maDurationBtn, fmt, value)
 	if not pcall(ApplyColor, fs) then coloring[fs] = false end
 	local mode = GetFormat(fs)
+	if mode == 0 then return end
 	if mode == 1 then
 		if not pcall(WriteCompactFormat, fs, fmt, value) then applying[fs] = false end
 	elseif mode == 3 then
 		if not pcall(WriteShortFormat, fs, fmt, value) then applying[fs] = false end
 	elseif IsTimeMode(mode) then
+		pcall(TrackDigital, fs.maDurationBtn, fmt, value)
 		if not TryTimeFromBase(fs, mode) then
 			applying[fs] = false
 			if not pcall(WriteTimeFromFormat, fs, fmt, value, mode) then applying[fs] = false end
@@ -581,7 +639,16 @@ local function OnUpdateDuration(btn, elapsed)
 	if btn.maDurationElapsed < 0.2 then return end
 	btn.maDurationElapsed = 0
 	if type(btn.maDurationSeen) ~= "number" or GetTime() - btn.maDurationSeen > 3 then return end
-	if not IsTimeMode(GetFormat(fs)) then return end
+	local mode = GetFormat(fs)
+	if not IsTimeMode(mode) then return end
+	local left = GetTimeLeft(btn)
+	if type(left) == "number" then
+		local sec = math.floor(left + 0.5)
+		if btn.maLastShownSec == sec and btn.maLastShownMode == mode then return end
+		btn.maLastShownSec = sec
+		btn.maLastShownMode = mode
+	end
+
 	SafeApplyFormat(fs)
 end
 
@@ -1014,19 +1081,25 @@ local function OnAuraButtonUpdateDuration(btn, timeLeft)
 	btn.maDurationStamp = GetTime()
 	local ele, prefix = GetFormatTarget(btn)
 	if ele == nil then return end
-	local mode = Opt(ele, prefix .. "FORMAT", 0)
+	local mode = Opt(ele, GetPrefixKeys(prefix).FORMAT, 0)
 	if mode == 0 then return end
 	if mode == 1 or mode == 3 then
 		local formatString, value = SecondsToTimeAbbrev(timeLeft)
 		if type(formatString) == "string" then
-			local new = nil
-			if mode == 3 then new = ShortenSpaced(formatString) end
-			if new == nil then new = (string.gsub(formatString, "%s+", "")) end
-			fs:SetFormattedText(new, value)
+			local new = mode == 3 and GetShortFmt(formatString) or GetCompactFmt(formatString)
+			applying[fs] = true
+			local ok = pcall(fs.SetFormattedText, fs, new, value)
+			applying[fs] = false
+			if not ok then return end
 		end
 	else
 		local new = RenderTime(mode, timeLeft)
-		if new then fs:SetText(new) end
+		if new and fs.maDurationLastText ~= new then
+			fs.maDurationLastText = new
+			applying[fs] = true
+			pcall(fs.SetText, fs, new)
+			applying[fs] = false
+		end
 	end
 end
 

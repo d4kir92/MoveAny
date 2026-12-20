@@ -769,7 +769,17 @@ function MoveAny:CollectMinimapButton(button)
 	end
 end
 
-function MoveAny:CollectMinimapButtons()
+local function TryCollectMinimapButton(button)
+	local before = buttonBag.buttons[button]
+	if not pcall(MoveAny.CollectMinimapButton, MoveAny, button) then
+		MoveAny:DropMinimapButton(button)
+		if before then buttonBag.collectChanged = true end
+	elseif not before and buttonBag.buttons[button] then
+		buttonBag.collectChanged = true
+	end
+end
+
+function MoveAny:CollectMinimapButtons(onlyIfChanged)
 	if not buttonBag.enabled or InCombatLockdown() then return end
 	if MoveAny:GetExternalMinimapButtonCollector() then
 		MoveAny:UpdateMinimapButtonBag()
@@ -777,22 +787,29 @@ function MoveAny:CollectMinimapButtons()
 		return
 	end
 
+	buttonBag.collectChanged = false
 	for button in pairs(buttonBag.buttons) do
 		if MoveAny:IsMinimapButtonOwnedExternally(button) then
 			MoveAny:ReleaseExternalMinimapButton(button)
+			buttonBag.collectChanged = true
 		else
 			local ok, collect = pcall(MoveAny.ShouldCollectMinimapButton, MoveAny, button)
-			if (not ok or not collect) and not pcall(MoveAny.ReleaseMinimapButton, MoveAny, button) then MoveAny:DropMinimapButton(button) end
+			if not ok or not collect then
+				if not pcall(MoveAny.ReleaseMinimapButton, MoveAny, button) then MoveAny:DropMinimapButton(button) end
+				buttonBag.collectChanged = true
+			end
 		end
 	end
 
-	for _, button in ipairs({Minimap:GetChildren()}) do
-		if not pcall(MoveAny.CollectMinimapButton, MoveAny, button) then MoveAny:DropMinimapButton(button) end
-	end
+	MoveAny:ForeachChildren(Minimap, TryCollectMinimapButton, "CollectMinimapButtons")
+
+	local curChildren = Minimap:GetNumChildren()
+	local countChanged = curChildren ~= buttonBag.childCount
+	buttonBag.childCount = curChildren
+	if onlyIfChanged and not buttonBag.collectChanged and not countChanged then return end
 
 	pcall(MoveAny.SyncMinimapBagOrder, MoveAny)
 	MoveAny:LayoutMinimapButtons()
-	buttonBag.childCount = Minimap:GetNumChildren()
 	pcall(MoveAny.RefreshMinimapButtonSettings, MoveAny)
 end
 
@@ -845,13 +862,17 @@ function MoveAny:UpdateMinimapButtonBag()
 		MoveAny:CollectMinimapButtons()
 		if not buttonBag.watcher then
 			buttonBag.watcher = CreateFrame("Frame")
-			buttonBag.watcher:SetScript("OnUpdate", function()
+			buttonBag.watcher.elapsed = 0
+			buttonBag.watcher:SetScript("OnUpdate", function(sel, elapsed)
+				sel.elapsed = sel.elapsed + (elapsed or 0)
+				if sel.elapsed < 0.5 then return end
+				sel.elapsed = 0
 				if Minimap:GetNumChildren() ~= buttonBag.childCount then MoveAny:CollectMinimapButtons() end
 			end)
 		end
 
 		buttonBag.watcher:Show()
-		if not buttonBag.ticker then buttonBag.ticker = C_Timer.NewTicker(5, function() MoveAny:CollectMinimapButtons() end) end
+		if not buttonBag.ticker then buttonBag.ticker = C_Timer.NewTicker(5, function() MoveAny:CollectMinimapButtons(true) end) end
 	else
 		buttonBag.layoutPending = false
 		if buttonBag.watcher then buttonBag.watcher:Hide() end

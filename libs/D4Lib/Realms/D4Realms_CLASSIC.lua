@@ -1,7 +1,7 @@
 -- By D4KiR
 -- REALMS FROM: 17.09.2026
 local _, D4 = ...
-if D4:GetWoWBuild() ~= "CLASSIC" then return end
+if D4:GetWoWBuild() ~= "CLASSIC" or (D4.ShouldLoadRealmData and not D4:ShouldLoadRealmData()) then return end
 D4:AddRealmData(
     function(realms, region, regions, locale)
         if region == regions["US"] then
