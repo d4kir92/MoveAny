@@ -33,6 +33,10 @@
 
 <Script file="D4Versions.lua"/>
 
+<Script file="D4Errors.lua"/>
+
+<Script file="D4ErrorsUI.lua"/>
+
 <Script file="D4Realms.lua"/>
 
 <Script file="Realms\D4Realms_RETAIL.lua"/>

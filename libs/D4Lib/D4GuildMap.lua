@@ -1405,6 +1405,12 @@ function D4:CreateGuildMap(options)
     end
 
     function Guild.UpdatePins()
+        if not Guild.IsActive() then
+            Guild.HidePins()
+
+            return
+        end
+
         local canvas = WorldMapFrame:GetCanvas()
         local mapID = WorldMapFrame:GetMapID()
         local guildShown = mapID ~= nil and Guild.IsShown() and not Guild.IsHiddenOn(mapID, "guild")
