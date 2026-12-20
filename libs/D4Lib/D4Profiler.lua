@@ -2181,17 +2181,18 @@ registry[curAddonName] = {
 
 local function OnAutoLogin()
 	for _, entry in pairs(registry) do
-		local st = entry.stub
-		if st ~= nil then
+		local st = type(entry) == "table" and entry.stub or nil
+		if type(st) == "table" then
 			if st.deferAuto then
 				st.deferAuto = false
-				entry.CheckAutoStart()
+				if type(entry.CheckAutoStart) == "function" then entry.CheckAutoStart() end
 			end
 
 			if st.autoStarted then
 				st.autoStarted = false
 				if st.d4 and st.d4.INFO then
-					st.d4:INFO("Profiler auto-started after reload. Use " .. entry.GetCommand() .. " stop to finish and copy the report.")
+					local cmd = type(entry.GetCommand) == "function" and entry.GetCommand() or "/d4profile"
+					st.d4:INFO("Profiler auto-started after reload. Use " .. cmd .. " stop to finish and copy the report.")
 				end
 			end
 		end
@@ -2205,9 +2206,10 @@ if _G["D4ProfilerAutoFrame"] == nil then
 	autoFrame:RegisterEvent("PLAYER_LOGIN")
 	autoFrame:SetScript("OnEvent", function(sel, event, loadedName)
 		if event == "ADDON_LOADED" then
+			if loadedName == nil then return end
 			local entry = registry[loadedName]
-			if entry == nil then return end
-			if not entry.CheckAutoStart() then entry.stub.deferAuto = true end
+			if type(entry) ~= "table" or type(entry.CheckAutoStart) ~= "function" then return end
+			if not entry.CheckAutoStart() and type(entry.stub) == "table" then entry.stub.deferAuto = true end
 		elseif event == "PLAYER_LOGIN" then
 			sel:UnregisterEvent("PLAYER_LOGIN")
 			OnAutoLogin()
