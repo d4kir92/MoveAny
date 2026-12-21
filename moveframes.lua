@@ -61,6 +61,31 @@ local function MAFSCheckWrongBuild()
 	return added
 end
 
+local function MACanChangeProtectedState(frame)
+	if not C_Widget.IsWidget(frame) then return false end
+	if frame.IsForbidden and frame:IsForbidden() then return false end
+	if frame.CanChangeProtectedState and not frame:CanChangeProtectedState() then return false end
+	if InCombatLockdown() and frame.IsProtected and frame:IsProtected() then return false end
+	return true
+end
+
+local function MASetEnableMouse(frame, enable, deferKey, syncShownAfterCombat)
+	if not C_Widget.IsWidget(frame) or not frame.EnableMouse then return end
+	local want = enable == true
+	if frame.IsMouseEnabled and frame:IsMouseEnabled() == want then return end
+	if MACanChangeProtectedState(frame) then
+		frame:EnableMouse(want)
+	elseif deferKey then
+		MoveAny:SafeExec(frame, function()
+			if not MACanChangeProtectedState(frame) then return end
+			local desired = want
+			if syncShownAfterCombat and frame.IsShown then desired = frame:IsShown() == true end
+			if frame.IsMouseEnabled and frame:IsMouseEnabled() == desired then return end
+			frame:EnableMouse(desired)
+		end, deferKey)
+	end
+end
+
 local function MAIsGamepadUI()
 	return InputUtil ~= nil and InputUtil.IsGamepadUIEnabled ~= nil and InputUtil.IsGamepadUIEnabled() == true
 end
@@ -304,8 +329,10 @@ end
 function MoveAny:CheckSave(frameObj, name)
 	if not MoveAny:IsEnabled("SAVEFRAMEPOSITION", true) then
 		MoveAny:SaveFramePointToDB(name, nil, nil, nil, nil, nil)
-		frameObj:SetMovable(true)
-		if frameObj.SetUserPlaced then frameObj:SetUserPlaced(false) end
+		if MACanChangeProtectedState(frameObj) then
+			frameObj:SetMovable(true)
+			if frameObj.SetUserPlaced then frameObj:SetUserPlaced(false) end
+		end
 	end
 
 	if not InCombatLockdown() and not MoveAny:IsEnabled("SAVEFRAMESCALE", true) then
@@ -347,36 +374,42 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 						hookedWorldMap = true
 						hooksecurefunc(WorldMapFrame, "EnableMouse", function(sel)
 							if enableMouseWorldMap then return end
+							if not MACanChangeProtectedState(sel) then return end
+							if sel.IsMouseEnabled and sel:IsMouseEnabled() then return end
 							enableMouseWorldMap = true
 							sel:EnableMouse(true)
 							enableMouseWorldMap = false
 						end)
 
-						WorldMapFrame:EnableMouse(true)
+						MASetEnableMouse(WorldMapFrame, true, "MoveFrames EnableMouse WorldMapFrame")
 					end
 
 					if WorldMapTitleButton and not hookedWorldMapTitle then
 						hookedWorldMapTitle = true
 						hooksecurefunc(WorldMapTitleButton, "EnableMouse", function(sel)
 							if enableMouseWorldMapTitle then return end
+							if not MACanChangeProtectedState(sel) then return end
+							if sel.IsMouseEnabled and not sel:IsMouseEnabled() then return end
 							enableMouseWorldMapTitle = true
 							sel:EnableMouse(false)
 							enableMouseWorldMapTitle = false
 						end)
 
-						WorldMapTitleButton:EnableMouse(false)
+						MASetEnableMouse(WorldMapTitleButton, false, "MoveFrames EnableMouse WorldMapTitleButton")
 					end
 
 					if WorldMapFrame.MiniBorderFrame and not hookedWorldMapMiniBorder then
 						hookedWorldMapMiniBorder = true
 						hooksecurefunc(WorldMapFrame.MiniBorderFrame, "EnableMouse", function(sel)
 							if enableMouseWorldMapMiniBorder then return end
+							if not MACanChangeProtectedState(sel) then return end
+							if sel.IsMouseEnabled and not sel:IsMouseEnabled() then return end
 							enableMouseWorldMapMiniBorder = true
 							sel:EnableMouse(false)
 							enableMouseWorldMapMiniBorder = false
 						end)
 
-						WorldMapFrame.MiniBorderFrame:EnableMouse(false)
+						MASetEnableMouse(WorldMapFrame.MiniBorderFrame, false, "MoveFrames EnableMouse WorldMapFrame.MiniBorderFrame")
 					end
 				end)
 			end
@@ -392,27 +425,38 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 		for i, name in pairs(EnableMouseFrames) do
 			local frame = MoveAny:GetFrameByName(name)
 			if C_Widget.IsWidget(frame) and HookedEnableMouseFrames[name] == nil then
-				EnableMouseFrames[name] = nil
+				EnableMouseFrames[i] = nil
 				HookedEnableMouseFrames[name] = true
 				if name == "RemixArtifactFrame" then
 					for x, raf in pairs({"RemixArtifactFrame.BorderContainer", "RemixArtifactFrame.FxModelScene", "RemixArtifactFrame.ButtonsParent"}) do
 						local borderFrame = MoveAny:GetFrameByName(raf)
-						local enableMouse = false
-						hooksecurefunc(borderFrame, "EnableMouse", function(sel)
-							if enableMouse then return end
-							enableMouse = true
-							sel:EnableMouse(false)
-							enableMouse = false
-						end)
+						if C_Widget.IsWidget(borderFrame) then
+							local enableMouse = false
+							hooksecurefunc(borderFrame, "EnableMouse", function(sel)
+								if enableMouse then return end
+								if not MACanChangeProtectedState(sel) then return end
+								if sel.IsMouseEnabled and not sel:IsMouseEnabled() then return end
+								enableMouse = true
+								sel:EnableMouse(false)
+								enableMouse = false
+							end)
 
-						borderFrame:EnableMouse(false)
+							MASetEnableMouse(borderFrame, false, "MoveFrames EnableMouse " .. raf)
+						end
+					end
+
+					if MACanChangeProtectedState(frame) then
 						frame:SetClampRectInsets(0, 0, 0, 0)
+					else
+						MoveAny:SafeExec(frame, function()
+							if MACanChangeProtectedState(frame) then frame:SetClampRectInsets(0, 0, 0, 0) end
+						end, "MoveFrames ClampRect " .. name)
 					end
 				end
 
-				hooksecurefunc(frame, "Show", function(sel) sel:EnableMouse(true) end)
-				hooksecurefunc(frame, "Hide", function(sel) sel:EnableMouse(false) end)
-				frame:EnableMouse(true)
+				hooksecurefunc(frame, "Show", function(sel) MASetEnableMouse(sel, true, "MoveFrames EnableMouse " .. name, true) end)
+				hooksecurefunc(frame, "Hide", function(sel) MASetEnableMouse(sel, false, "MoveFrames EnableMouse " .. name, true) end)
+				MASetEnableMouse(frame, true, "MoveFrames EnableMouse " .. name, false)
 			end
 		end
 
@@ -441,12 +485,14 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 						local enableMouse = false
 						hooksecurefunc(frame, "EnableMouse", function(sel, enable)
 							if enableMouse then return end
+							if not MACanChangeProtectedState(sel) then return end
+							if sel.IsMouseEnabled and not sel:IsMouseEnabled() then return end
 							enableMouse = true
 							sel:EnableMouse(false)
 							enableMouse = false
 						end)
 
-						frame:EnableMouse(false)
+						MASetEnableMouse(frame, false, "MoveFrames EnableMouse " .. name)
 						return
 					end
 
@@ -492,7 +538,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 								local multiPoint = sel:GetNumPoints() > 1
 								maframesetpoint[sel] = true
 								pcall(MoveAny.SetPoint, MoveAny, sel, dbp1, nil, dbp3, dbp4, dbp5)
-								if multiPoint then pcall(sel.SetSize, sel, w, h) end
+								if multiPoint and MACanChangeProtectedState(sel) then pcall(sel.SetSize, sel, w, h) end
 								maframesetpoint[sel] = false
 							end
 						end)
@@ -649,7 +695,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 						if dbp1 and dbp3 then
 							local w, h = sel:GetSize()
 							MoveAny:SetPoint(sel, dbp1, nil, dbp3, dbp4, dbp5)
-							if sel:GetNumPoints() > 1 then sel:SetSize(w, h) end
+							if sel:GetNumPoints() > 1 and MACanChangeProtectedState(sel) then sel:SetSize(w, h) end
 						end
 
 						maframesetpoint[sel] = false
