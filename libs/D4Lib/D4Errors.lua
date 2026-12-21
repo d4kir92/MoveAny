@@ -17,6 +17,7 @@ if type(reg) ~= "table" then
         addons = {},
         addonsLower = {},
         addonList = {},
+        highestVersions = {},
         rawToEntry = {},
         rawToEntryCount = 0,
         ignoredRaw = {},
@@ -203,12 +204,14 @@ local DEV_PW_HASH = "9d328d6db951cbe4"
 
 local DEV_GUIDS = {
     ["Player-6855-0014A410"] = "Dakir Klaue",
+    ["Player-6855-0BBEADAA"] = "Dakir Durstig",
     ["Player-6944-001833C7"] = "Dakir Flitzhuf",
     ["Player-6938-011B4142"] = "Xira Mondwächter",
 }
 
 local DEV_NAMES = {
     "Dakir Klaue-CAMWOWEURealmPvE",
+    "Dakir Durstig-CAMWOWEURealmPvE",
     "Dakir Flitzhuf-CAMWOWEURealmRP",
     "Xira Mondwächter-CAMWOWEURealmPvP",
 }
@@ -266,9 +269,12 @@ function reg.GetAddonDiscord(addonName)
     return nil
 end
 
+reg.highestVersions = reg.highestVersions or {}
+
 local function ParseVersionTuple(ver)
     if type(ver) ~= "string" then return nil end
-    local a, b, c = ver:match("^(%d+)%.(%d+)%.?(%d*)$")
+    local clean = ver:gsub("^%s+", ""):gsub("%s+$", ""):gsub("^[vV]", "")
+    local a, b, c = clean:match("^(%d+)%.(%d+)%.?(%d*)$")
     if a == nil then return nil end
 
     return tonumber(a) or 0, tonumber(b) or 0, tonumber(c) or 0
@@ -283,6 +289,40 @@ local function IsVersionOlder(ver, ownVer)
     if v2 ~= o2 then return v2 < o2 end
 
     return v3 < o3
+end
+
+local function PickHigherVersion(a, b)
+    if ParseVersionTuple(b) == nil then return a end
+    if a == nil or ParseVersionTuple(a) == nil then return b end
+    if IsVersionOlder(a, b) then return b end
+
+    return a
+end
+
+local function RecordKnownVersion(addonName, ver)
+    if type(addonName) ~= "string" or addonName == "" then return false end
+    if ParseVersionTuple(ver) == nil then return false end
+    local low = string.lower(addonName)
+    local cur = reg.highestVersions[low]
+    if cur == nil or IsVersionOlder(cur, ver) then
+        reg.highestVersions[low] = ver
+        return cur ~= nil
+    end
+
+    return false
+end
+
+local function GetMetadataVersion(addonName)
+    if type(addonName) ~= "string" or addonName == "" then return nil end
+    if C_AddOns and C_AddOns.GetAddOnMetadata then
+        local ok, v = pcall(C_AddOns.GetAddOnMetadata, addonName, "Version")
+        if ok and type(v) == "string" and v ~= "" then return v end
+    elseif GetAddOnMetadata then
+        local ok, v = pcall(GetAddOnMetadata, addonName, "Version")
+        if ok and type(v) == "string" and v ~= "" then return v end
+    end
+
+    return nil
 end
 
 function reg.GetOwnAddonVersion(addonName)
@@ -304,15 +344,41 @@ function reg.GetOwnAddonVersion(addonName)
         if type(info.version) == "string" and info.version ~= "" and info.version ~= "0.0.0" then return info.version end
     end
 
+    local metaVer = GetMetadataVersion(addonName)
+    if metaVer ~= nil and metaVer ~= "0.0.0" then return metaVer end
+
     return nil
 end
 
+function reg.GetLatestAddonVersion(addonName)
+    if type(addonName) ~= "string" or addonName == "" then return nil end
+    local low = string.lower(addonName)
+    local best = PickHigherVersion(nil, reg.GetOwnAddonVersion(addonName))
+    local vReg = _G["D4VersionsRegistry"]
+    if type(vReg) == "table" and type(vReg.byLower) == "table" then
+        local vEntry = vReg.byLower[low]
+        if vEntry then
+            best = PickHigherVersion(best, vEntry.highestVersion)
+            best = PickHigherVersion(best, vEntry.version)
+        end
+    end
+
+    best = PickHigherVersion(best, reg.highestVersions[low])
+    for _, entry in pairs(reg.devInbox) do
+        if type(entry.addon) == "string" and string.lower(entry.addon) == low then
+            best = PickHigherVersion(best, entry.version)
+        end
+    end
+
+    return best
+end
+
 function reg.IsCurrentAddonVersion(addonName, ver)
-    local ownVer = reg.GetOwnAddonVersion(addonName)
-    if ownVer == nil then return true end
+    local latestVer = reg.GetLatestAddonVersion(addonName)
+    if latestVer == nil then return true end
     if type(ver) ~= "string" or ver == "" or ver == "0.0.0" then return false end
 
-    return not IsVersionOlder(ver, ownVer)
+    return not IsVersionOlder(ver, latestVer)
 end
 
 local function Hash32(str, seed, mult)
@@ -975,6 +1041,7 @@ local function MergeStoreInbox(store)
     if type(store.inbox) ~= "table" then return end
     for h, entry in pairs(store.inbox) do
         if type(h) == "string" and type(entry) == "table" and not reg.devIgnored[h] then
+            RecordKnownVersion(entry.addon, entry.version)
             local cur = reg.devInbox[h]
             if cur == nil or (entry.lastTime or 0) > (cur.lastTime or 0) then
                 reg.devInbox[h] = CopyInboxEntry(entry)
@@ -1686,6 +1753,8 @@ local function HandleHavePacket(sender, hash, addon, ver, flavor, countStr)
         return
     end
 
+    local raised = RecordKnownVersion(addon, ver)
+    if raised then reg.NotifyUI() end
     if reg.GetSetting("D4ERRORS_DEV_LATEST_ONLY") and not reg.IsCurrentAddonVersion(addon, ver) then
         return
     end
@@ -1840,6 +1909,7 @@ local function HandleDataPacket(sender, hash, idxStr, totalStr, chunk)
     if msg == nil then return end
     local pending = reg.pendingNeeds[hash]
     reg.pendingNeeds[hash] = nil
+    if pending then RecordKnownVersion(pending.addon, pending.version) end
     if pending and reg.GetSetting("D4ERRORS_DEV_LATEST_ONLY") and not reg.IsCurrentAddonVersion(pending.addon, pending.version) then
         return
     end

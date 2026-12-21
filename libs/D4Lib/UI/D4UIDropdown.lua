@@ -214,7 +214,8 @@ local function CreateStepper(holder, name, tab, choices, width, Pick)
         control.Dropdown:SetScript(
             "OnMouseDown",
             function(sel, button)
-                if not D4:IsGamepadUI() then
+                if sel.IsEnabled ~= nil and not sel:IsEnabled() then return end
+                if not D4:IsGamepadUI() and not (D4.IsForever ~= nil and D4:IsForever()) then
                     if origMouseDown then origMouseDown(sel, button) end
 
                     return

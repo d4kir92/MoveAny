@@ -74,6 +74,7 @@ function D4:SetVersion(icon, ver)
     local entry = {
         name = AddonName,
         version = ver,
+        highestVersion = ver,
         icon = icon,
         foundHigher = false,
         prefix = pre,
@@ -140,15 +141,19 @@ function D4:CheckVersion(name, ver)
     if not IsPlainVersion(ver) then return false end
     local key = string.lower(name)
     local entry = D4.VersionTab[key] or reg.byLower[key]
-    if entry == nil or entry.foundHigher then return false end
-    if ver == entry.version then return false end
+    if entry == nil then return false end
+    local baseVer = entry.highestVersion or entry.version
+    if ver == baseVer then return false end
     local ov1, ov2, ov3 = string.split(".", ver)
-    local cv1, cv2, cv3 = string.split(".", entry.version or "0.0.0")
+    local cv1, cv2, cv3 = string.split(".", baseVer or "0.0.0")
     local higher = D4:IsHigherVersion(ov1, ov2, ov3, cv1, cv2, cv3)
     if higher then
-        entry.foundHigher = true
-        local ownerD4 = entry.d4 or D4
-        ownerD4:MSG(string.format("New Version available (v%s -> v%s)", entry.version, ver))
+        entry.highestVersion = ver
+        if not entry.foundHigher then
+            entry.foundHigher = true
+            local ownerD4 = entry.d4 or D4
+            ownerD4:MSG(string.format("New Version available (v%s -> v%s)", entry.version, ver))
+        end
     end
 end
 

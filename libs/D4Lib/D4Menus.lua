@@ -4,7 +4,7 @@ local customLevels = {}
 local customWatcher = nil
 local customOwner = nil
 local customOpenTime = 0
-local hookedOwners = {}
+local hookedOwners = setmetatable({}, {__mode = "k"})
 local ROW_HEIGHT = 20
 local DIVIDER_HEIGHT = 8
 local MENU_PAD = 6
@@ -149,8 +149,10 @@ local function AcquireCustomRow(frame, index)
     row:SetScript("OnClick", function(sel, button)
         local entry = sel.entry
         if entry == nil or entry.disabled or entry.divider or entry.title then return end
-        if entry.func ~= nil then entry.func(button) end
-        if entry.keepOpen or entry.dual then
+        local res = nil
+        if entry.func ~= nil then res = entry.func(button) end
+        local keep = entry.keepOpen or entry.dual or (MenuResponse ~= nil and res == MenuResponse.Refresh)
+        if keep then
             RefreshCustomLevels()
         elseif entry.children ~= nil and #entry.children > 0 then
             ShowCustomLevel(sel.level + 1, entry.children, sel, true)
@@ -272,9 +274,16 @@ function D4:ShowCustomContextMenu(owner, entries, anchor)
     return true
 end
 
+function D4:ShouldUseCustomContextMenu()
+    if D4.IsGamepadUI ~= nil and D4:IsGamepadUI() then return true end
+    if D4.IsForever ~= nil and D4:IsForever() then return true end
+
+    return false
+end
+
 function D4:ShowContextMenu(owner, entries, anchor)
     if entries == nil or #entries == 0 then return false end
-    if D4:IsGamepadUI() then return D4:ShowCustomContextMenu(owner, entries, anchor) end
+    if D4:ShouldUseCustomContextMenu() then return D4:ShowCustomContextMenu(owner, entries, anchor) end
     if MenuUtil ~= nil and MenuUtil.CreateContextMenu ~= nil then
         MenuUtil.CreateContextMenu(owner, function(_, rootDescription)
             for _, entry in ipairs(entries) do
