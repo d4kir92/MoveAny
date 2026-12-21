@@ -79,17 +79,47 @@ if type(reg) ~= "table" then
         ownServerCache = nil,
         defaultDiscord = "https://discord.gg/UeBsafs",
         addonDiscord = {
+            ["achievementsutils"] = "https://discord.gg/TZX4MkbKAe",
+            ["armoryutils"] = "https://discord.gg/wg8QrPfuyT",
+            ["autoqueue"] = "https://discord.gg/ANzs7J9ZpA",
+            ["azerothcompendium"] = "https://discord.gg/k35hthYBAj",
+            ["blizztrackerprofiler"] = "https://discord.gg/TqW9gHS84j",
+            ["centered"] = "https://discord.gg/Ja7AVgUUNb",
+            ["chatutils"] = "https://discord.gg/tbF4eq4sVf",
             ["cooldownmanagerutils"] = "https://discord.gg/EZUCsBfhgY",
             ["cvars"] = "https://discord.gg/bhMKRMCa8d",
             ["d4kir moveandimprove"] = "https://discord.gg/UeBsafs",
             ["darkmode"] = "https://discord.gg/AYB3qR5hQm",
-            ["dunitframes"] = "https://discord.gg/UeBsafs",
+            ["debufftracker"] = "https://discord.gg/WQkPhpJ5BA",
+            ["draidframes"] = "https://discord.gg/Cs4H255UzU",
+            ["dunitframes"] = "https://discord.gg/GGTwQMjUjN",
+            ["emoteswheel"] = "https://discord.gg/SxTnDG6BPy",
             ["eventssounds"] = "https://discord.gg/AP5Ya2qjqH",
+            ["expansionutils"] = "https://discord.gg/CSppjSyt8M",
+            ["guildhelper"] = "https://discord.gg/m5dsYVnUWU",
+            ["healerhelper"] = "https://discord.gg/3Zjmv9GXpg",
+            ["healerprotection"] = "https://discord.gg/GsfjVk8Ugn",
+            ["highlevelalert"] = "https://discord.gg/xncuPV4P",
             ["improveany"] = "https://discord.gg/AWcDfvcYCN",
+            ["interrupttrack"] = "https://discord.gg/qFurNgNqgm",
+            ["lfgutils"] = "https://discord.gg/nNeqnEyK6j",
+            ["lossofcontrolmessages"] = "https://discord.gg/erdUqggk2P",
             ["maputils"] = "https://discord.gg/RaQas87749",
+            ["midnightnameplates"] = "https://discord.gg/QXqHq4GpJX",
+            ["missingpower"] = "https://discord.gg/ZyES2uX8Tp",
             ["moveany"] = "https://discord.gg/qxpK6PKYAD",
+            ["murlocrpg"] = "https://discord.gg/AEk2pJT7ES",
+            ["notebooktodoplaner"] = "https://discord.gg/TMpa43vcsE",
+            ["personalresource"] = "https://discord.gg/HCZnVS769k",
+            ["rateplayer"] = "https://discord.gg/ZQxaZZnSgA",
+            ["specbistooltip"] = "https://discord.gg/SvfCbfZDKp",
+            ["streamermode"] = "https://discord.gg/zmSX7WY67y",
             ["tankhelper"] = "https://discord.gg/Ymv5MamPd5",
+            ["threatmeter"] = "https://discord.gg/ubr6xnWyvS",
+            ["tooltiputils"] = "https://discord.gg/H4vPHky8W8",
             ["trainerspells"] = "https://discord.gg/ccgyNzSnfF",
+            ["unitframeutils"] = "https://discord.gg/kKrBgrK9Ru",
+            ["worldmappin"] = "https://discord.gg/QDfHYk8GPe",
         },
     }
 
@@ -147,6 +177,15 @@ function D4:SetDiscordUrl(url)
     if norm == nil or type(AddonName) ~= "string" or AddonName == "" then return end
     local info = reg.addons[AddonName]
     if info then info.discord = norm end
+end
+
+function D4:GetDiscordUrl()
+    if type(AddonName) ~= "string" or AddonName == "" then return nil end
+    local info = reg.addons[AddonName]
+    if info and type(info.discord) == "string" and info.discord ~= "" then return info.discord end
+    if reg.GetAddonDiscord then return reg.GetAddonDiscord(AddonName) end
+
+    return nil
 end
 
 function D4:GetErrorsRegistry()

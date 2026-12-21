@@ -221,6 +221,49 @@ function UI.WindowMixin:AddFooter(tab)
     return self.footer
 end
 
+function UI.WindowMixin:AddDiscordFooter(url)
+    if type(url) ~= "string" or url == "" then url = D4.GetDiscordUrl and D4:GetDiscordUrl() or nil end
+    if type(url) ~= "string" or url == "" then return nil end
+    local footer = self:AddFooter({
+        ["height"] = 24
+    })
+
+    local label = footer:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    label:SetPoint("LEFT", footer, "LEFT", 6, 0)
+    label:SetText("Discord")
+    local boxName = D4:GetName(self, true)
+    boxName = boxName ~= "" and (boxName .. "Discord") or nil
+    local box = CreateFrame("EditBox", boxName, footer, "InputBoxTemplate")
+    box:SetPoint("LEFT", label, "RIGHT", 10, 0)
+    box:SetSize(220, 20)
+    box:SetAutoFocus(false)
+    box:SetText(url)
+    if box.SetCursorPosition then box:SetCursorPosition(0) end
+    box:SetScript("OnTextChanged", function(sel, userInput)
+        if userInput then
+            sel:SetText(url)
+            sel:HighlightText()
+        end
+    end)
+
+    box:SetScript("OnEditFocusGained", function(sel)
+        sel:SetText(url)
+        sel:HighlightText()
+    end)
+
+    box:SetScript("OnEditFocusLost", function(sel)
+        if sel:GetText() ~= url then sel:SetText(url) end
+        sel:HighlightText(0, 0)
+    end)
+
+    box:SetScript("OnEscapePressed", function(sel) sel:ClearFocus() end)
+    box:SetScript("OnEnterPressed", function(sel) sel:ClearFocus() end)
+    footer.DiscordLabel = label
+    footer.Discord = box
+
+    return footer
+end
+
 local function HasModernScroll()
     if ScrollUtil == nil then return false end
     if ScrollUtil.InitScrollBoxWithScrollBar == nil then return false end
