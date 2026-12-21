@@ -53,6 +53,11 @@ if type(reg) ~= "table" then
         pendingLeaves = {},
         pendingHides = {},
         lastJoinAt = 0,
+        worldEntered = false,
+        worldEnteredAt = 0,
+        joinDeadline = 0,
+        joinRetryScheduled = false,
+        moveScheduled = false,
         channelFilterInstalled = false,
         mmUserDB = {},
         mmDevDB = {},
@@ -1265,7 +1270,114 @@ local function UpdateAddonMsgRegistration()
     end
 end
 
-function reg.UpdateChannelMembership()
+local JOIN_MIN_DELAY = 8
+local JOIN_RETRY_DELAY = 4
+local JOIN_MAX_WAIT = 45
+
+local function IsAddonManagedChannel(name, ownLow)
+    if type(name) ~= "string" or name == "" then return false end
+    local low = string.lower(name)
+    if low == ownLow or low == "maputils" or low == "d4liberr" then return true end
+    if string.sub(low, 1, 5) == "d4err" then return true end
+
+    return false
+end
+
+local function HasDefaultChannels(ownChannel)
+    if GetChannelList == nil then
+        if GetChannelName == nil then return true end
+        local id, chName = GetChannelName(1)
+        local d4 = reg.d4
+        if d4 and d4.CanAccessValues and not d4:CanAccessValues(id, chName) then return true end
+        local ownLow = type(ownChannel) == "string" and string.lower(ownChannel) or ""
+
+        return type(id) == "number" and id > 0 and not IsAddonManagedChannel(chName, ownLow)
+    end
+
+    local list = {GetChannelList()}
+    local ownLow = type(ownChannel) == "string" and string.lower(ownChannel) or ""
+    local d4 = reg.d4
+    for i = 1, #list, 3 do
+        local id, chName = list[i], list[i + 1]
+        if (d4 == nil or d4.CanAccessValues == nil or d4:CanAccessValues(id, chName)) and type(id) == "number" and id > 0 and not IsAddonManagedChannel(chName, ownLow) then
+            return true
+        end
+    end
+
+    return false
+end
+
+local function MoveChannelLast(name)
+    reg.moveScheduled = false
+    if type(name) ~= "string" or name == "" then return end
+    local swap = (C_ChatInfo and C_ChatInfo.SwapChatChannelsByChannelIndex) or SwapChatChannelsByChannelIndex
+    if GetChannelList == nil or swap == nil then return end
+    if IsChannelRestricted() then
+        reg.pendingChannelUpdate = true
+        return
+    end
+
+    local own = GetChannelID(name)
+    if own <= 0 then return end
+    local list = {GetChannelList()}
+    local ownLow = string.lower(name)
+    local d4 = reg.d4
+    local occupied = {}
+    local target = 0
+    for i = 1, #list, 3 do
+        local id, chName = list[i], list[i + 1]
+        if (d4 == nil or d4.CanAccessValues == nil or d4:CanAccessValues(id, chName)) and type(id) == "number" and id > 0 then
+            tinsert(occupied, id)
+            if not IsAddonManagedChannel(chName, ownLow) and id > target then
+                target = id
+            end
+        end
+    end
+
+    if target <= 0 or own >= target then return end
+    table.sort(occupied)
+    local startPos = nil
+    for i = 1, #occupied do
+        if occupied[i] == own then
+            startPos = i
+            break
+        end
+    end
+
+    if startPos == nil then return end
+    for i = startPos, #occupied - 1 do
+        if occupied[i] >= target then break end
+        pcall(swap, occupied[i], occupied[i + 1])
+    end
+
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0.5, function() HideChannel(name) end)
+    end
+end
+
+local function ScheduleMoveChannelLast(delay)
+    if reg.moveScheduled then return end
+    local channel = reg.GetChannelName()
+    if channel == nil then return end
+    if C_Timer and C_Timer.After then
+        reg.moveScheduled = true
+        C_Timer.After(delay or 1.0, function() MoveChannelLast(reg.GetChannelName()) end)
+    else
+        MoveChannelLast(channel)
+    end
+end
+
+local function ScheduleJoinRetry(delay)
+    if reg.joinRetryScheduled then return end
+    if not (C_Timer and C_Timer.After) then return end
+    reg.joinRetryScheduled = true
+    C_Timer.After(delay or JOIN_RETRY_DELAY, function()
+        reg.joinRetryScheduled = false
+        reg.UpdateChannelMembership()
+    end)
+end
+
+function reg.UpdateChannelMembership(forceJoin)
     UpdateAddonMsgRegistration()
     local channel = reg.GetChannelName()
     if channel == nil then return end
@@ -1280,6 +1392,32 @@ function reg.UpdateChannelMembership()
     local id = GetChannelID(channel)
     if wanted and id == 0 then
         local now = GetTime and GetTime() or 0
+        if not forceJoin then
+            if not reg.worldEntered then
+                reg.pendingChannelUpdate = true
+                return
+            end
+
+            local elapsed = now - (reg.worldEnteredAt or 0)
+            if elapsed < JOIN_MIN_DELAY then
+                ScheduleJoinRetry(JOIN_MIN_DELAY - elapsed + 0.5)
+                return
+            end
+
+            if not HasDefaultChannels(channel) then
+                if IsInInstance and IsInInstance() then
+                    reg.joinDeadline = now + JOIN_MAX_WAIT
+                    ScheduleJoinRetry(JOIN_RETRY_DELAY)
+                    return
+                end
+
+                if now < (reg.joinDeadline or 0) then
+                    ScheduleJoinRetry(JOIN_RETRY_DELAY)
+                    return
+                end
+            end
+        end
+
         if reg.lastJoinAt > 0 and now - reg.lastJoinAt < 20 then return end
         reg.lastJoinAt = now
         reg.pendingLeaves[channel] = nil
@@ -1287,12 +1425,23 @@ function reg.UpdateChannelMembership()
         if join then
             pcall(join, channel, CHANNEL_PASSWORD)
             if C_Timer and C_Timer.After then
-                C_Timer.After(1.5, function() HideChannel(channel) end)
+                C_Timer.After(1.0, function()
+                    HideChannel(channel)
+                    ScheduleMoveChannelLast(0.2)
+                end)
+                C_Timer.After(3.5, function()
+                    HideChannel(channel)
+                    ScheduleMoveChannelLast(0.2)
+                end)
+            else
+                HideChannel(channel)
+                MoveChannelLast(channel)
             end
         end
     elseif wanted and id > 0 then
         reg.pendingLeaves[channel] = nil
         HideChannel(channel)
+        ScheduleMoveChannelLast(0.5)
     elseif not wanted and id > 0 then
         if LeaveChannelByName then pcall(LeaveChannelByName, channel) end
     end
@@ -1750,7 +1899,7 @@ function reg.PullErrors(manual)
         return false, "cooldown", math.ceil(LIMITS.pullCooldown - (now - reg.lastPullAt))
     end
 
-    reg.UpdateChannelMembership()
+    reg.UpdateChannelMembership(manual == true)
     local channel = reg.GetChannelName()
     local id = GetChannelID(channel)
     if id <= 0 then
@@ -2383,6 +2532,7 @@ for _, ev in ipairs({
     "ADDON_RESTRICTION_STATE_CHANGED",
     "ADDON_ACTION_BLOCKED",
     "ADDON_ACTION_FORBIDDEN",
+    "CHAT_MSG_CHANNEL_NOTICE",
 }) do
     pcall(evFrame.RegisterEvent, evFrame, ev)
 end
@@ -2400,9 +2550,24 @@ local function RunLoginSync()
     end
 end
 
-evFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
+evFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, _, _, _, _, a9)
     if event == "CHAT_MSG_ADDON" then
         reg.OnAddonMessage(a1, a2, a3, a4)
+    elseif event == "CHAT_MSG_CHANNEL_NOTICE" then
+        local channel = reg.GetChannelName()
+        if channel then
+            local d4 = reg.d4
+            if (d4 == nil or d4.CanAccessValue == nil or d4:CanAccessValue(a9)) and type(a9) == "string" and string.lower(a9) == string.lower(channel) then
+                HideChannel(channel)
+                if C_Timer and C_Timer.After then
+                    C_Timer.After(0.5, function() HideChannel(channel) end)
+                end
+            end
+
+            if GetChannelID(channel) > 0 then
+                ScheduleMoveChannelLast(1.0)
+            end
+        end
     elseif event == "ADDON_LOADED" then
         if a1 == "!BugGrabber" or a1 == "BugGrabber" then HookBugGrabber() end
     elseif event == "PLAYER_LOGIN" then
@@ -2419,6 +2584,19 @@ evFrame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
             end)
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
+        local now = GetTime and GetTime() or 0
+        if not reg.worldEntered then
+            reg.worldEntered = true
+            reg.worldEnteredAt = now
+            reg.joinDeadline = now + JOIN_MAX_WAIT
+        end
+
+        local channel = reg.GetChannelName()
+        if channel and GetChannelID(channel) > 0 then
+            HideChannel(channel)
+            ScheduleMoveChannelLast(1.0)
+        end
+
         if not loginPullScheduled then
             loginPullScheduled = true
             pcall(evFrame.UnregisterEvent, evFrame, "PLAYER_ENTERING_WORLD")
