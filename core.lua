@@ -125,7 +125,7 @@ function MoveAny:HideFrame(frame)
 						return
 					end
 
-					sel:Hide()
+					(sel.HideBase or sel.Hide)(sel)
 				end
 
 				local function HideAgain(sel, shown)
@@ -187,7 +187,7 @@ function MoveAny:HideFrame(frame)
 
 		if sethiddenCanHide[frame] and MoveAny:CanModify(frame) then
 			if oldsethiddenshown[frame] == nil then oldsethiddenshown[frame] = frame:IsShown() end
-			frame:Hide()
+			(frame.HideBase or frame.Hide)(frame)
 		end
 	end
 end

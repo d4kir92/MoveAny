@@ -402,7 +402,7 @@ function MoveAny:RestoreWidgetState(name, frame)
 		end
 	end
 
-	if state.scale and state.scale > 0 then frame:SetScale(state.scale) end
+	if state.scale and state.scale > 0 then (frame.SetScaleBase or frame.SetScale)(frame, state.scale) end
 	if state.alpha then frame:SetAlpha(state.alpha) end
 end
 
@@ -1138,11 +1138,6 @@ local function AddActionBarOptions(win, name, opts, frame, optionFrame)
 			["func"] = function(value)
 				if value == opts["ROWS"] then return end
 				opts["ROWS"] = value
-				if frame.UpdateSystemSettingNumRows then
-					frame.numRows = value
-					frame:UpdateSystemSettingNumRows()
-				end
-
 				if MoveAny.UpdateActionBar then MoveAny:UpdateActionBar(frame, "MenuOptions2") end
 			end,
 		})
@@ -2642,7 +2637,7 @@ function MoveAny:RegisterWidgetRaw(tab)
 
 		if elesetpoint or tab.active and not tab.active() then return end
 		if not ma_secure then
-			if not movableSetup then
+			if not movableSetup and not (InCombatLockdown() and sel.IsProtected and sel:IsProtected()) then
 				movableSetup = true
 				pcall(function()
 					if sel.SetMovable then sel:SetMovable(true) end
@@ -2688,7 +2683,8 @@ function MoveAny:RegisterWidgetRaw(tab)
 		applyElePoint()
 	end
 
-	hooksecurefunc(frame, "SetScale", function(sel, scale)
+	local scaleFunc = frame.SetScaleBase and "SetScaleBase" or "SetScale"
+	hooksecurefunc(frame, scaleFunc, function(sel, scale)
 		if tab.active and not tab.active() then return end
 		local icl = InCombatLockdown()
 		if icl and sel:IsProtected() then return false end
@@ -2696,7 +2692,7 @@ function MoveAny:RegisterWidgetRaw(tab)
 		ma_setscale_ele[sel] = true
 		local newScale = MoveAny:GetEleScale(name) or 1
 		if MoveAny:CheckIfMicroMenuInVehicle(frame) then newScale = 1 end
-		if newScale and type(newScale) == "number" and newScale > 0 and scale ~= newScale and not icl then sel:SetScale(newScale) end
+		if newScale and type(newScale) == "number" and newScale > 0 and scale ~= newScale and not icl then (sel.SetScaleBase or sel.SetScale)(sel, newScale) end
 		local dragframe = MoveAny:GetDragFromName(name)
 		if dragframe then dragframe:SetScale(name == "StaticPopup1" and sel:GetEffectiveScale() / dragframe:GetParent():GetEffectiveScale() or newScale) end
 		ma_setscale_ele[sel] = false
@@ -2732,7 +2728,8 @@ function MoveAny:RegisterWidgetRaw(tab)
 
 	MoveAny:SafeExec(frame, function()
 		if not tab.fixedMoverSize then frame:SetSize(sw, sh) end
-		if (not tab.active or tab.active()) and MoveAny:GetEleScale(name) and MoveAny:GetEleScale(name) > 0 then frame:SetScale(MoveAny:GetEleScale(name)) end
+		local eleScale = MoveAny:GetEleScale(name)
+		if (not tab.active or tab.active()) and eleScale and eleScale > 0 then (frame.SetScaleBase or frame.SetScale)(frame, eleScale) end
 	end, "RegisterWidget SetScale " .. tostring(name))
 
 	MoveAny:ApplyEleLayer(name, frame)

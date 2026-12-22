@@ -105,7 +105,7 @@ function MoveAny:UpdateBags()
 	end
 
 	if BagsBar then
-		BagsBar:SetSize(sw, sh)
+		if MoveAny:CanModify(BagsBar) then BagsBar:SetSize(sw, sh) end
 		local BagsBarDrag = MoveAny:GetDragFromName("BagsBar")
 		if BagsBarDrag then
 			if hooksetsize == nil then
@@ -178,11 +178,11 @@ function MoveAny:InitBags()
 			end)
 
 			if MicroButtonAndBagsBar then
-				BagsBar:SetPoint("BOTTOMRIGHT", MoveAny:GetMainPanel(), "BOTTOMRIGHT", 0, 36)
+				MoveAny:SetPoint(BagsBar, "BOTTOMRIGHT", MoveAny:GetMainPanel(), "BOTTOMRIGHT", 0, 36)
 			elseif MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC" and MoveAny:GetWoWBuild() ~= "MISTS" then
-				BagsBar:SetPoint("BOTTOMRIGHT", MoveAny:GetMainPanel(), "BOTTOMRIGHT", 0, 36)
+				MoveAny:SetPoint(BagsBar, "BOTTOMRIGHT", MoveAny:GetMainPanel(), "BOTTOMRIGHT", 0, 36)
 			else
-				BagsBar:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
+				MoveAny:SetPoint(BagsBar, "CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
 			end
 
 			for i, mbname in pairs(BAGS) do

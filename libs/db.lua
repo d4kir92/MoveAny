@@ -504,44 +504,13 @@ function MoveAny:SetElePoint(key, p1, p2, p3, p4, p5)
 	MoveAny:GetTab()["ELES"]["POINTS"][key]["PY"] = p5
 	local frame = _G[key]
 	if frame and p1 and p3 then
-		local cap = frame.FClearAllPoints or frame.ClearAllPointsBase or frame.ClearAllPoints
-		cap(frame)
-		local point = frame.FSetPointBase or frame.FSetPoint or frame.SetPointBase or frame.SetPoint
-		point(frame, p1, MoveAny:GetMainPanel(), p3, p4, p5)
-		local systemFrame = frame
-		local systemInfo = frame.systemInfo
-		if frame.GetRealEle then
-			if MABuffBar then
-				systemFrame = MABuffBar:GetRealEle()
-			elseif BuffFrame then
-				systemFrame = BuffFrame
-			end
-
-			systemInfo = systemFrame.systemInfo
-		end
-
-		if systemInfo and Enum and Enum.EditModeSystem and systemFrame.system == Enum.EditModeSystem.UnitFrame then systemInfo = nil end
-		if systemInfo then
-			if systemInfo.anchorInfo then
-				systemInfo.anchorInfo.point = p1
-				systemInfo.anchorInfo.relativeTo = "UIParent"
-				systemInfo.anchorInfo.relativePoint = p3
-				systemInfo.anchorInfo.offsetX = p4
-				systemInfo.anchorInfo.offsetY = p5
-				systemInfo.isInDefaultPosition = false
-			end
-
-			EditModeSystemMixin.UpdateSystem(systemFrame, systemInfo)
-		end
-
-		if frame then
-			local dbp1, _, dbp3, dbp4, dbp5 = MoveAny:GetElePoint(key)
-			if dbp1 and dbp3 and key == "StaticPopup1" then
-				MoveAny:SetPoint(frame, dbp1, MoveAny:GetMainPanel(), dbp3, dbp4, dbp5)
-			elseif dbp1 and dbp3 then
-				cap(frame)
-				point(frame, dbp1, MoveAny:GetMainPanel(), dbp3, dbp4, dbp5)
-			end
+		if MoveAny.SetPoint then
+			MoveAny:SetPoint(frame, p1, MoveAny:GetMainPanel(), p3, p4, p5)
+		else
+			local cap = frame.FClearAllPoints or frame.ClearAllPointsBase or frame.ClearAllPoints
+			cap(frame)
+			local point = frame.FSetPointBase or frame.FSetPoint or frame.SetPointBase or frame.SetPoint
+			point(frame, p1, MoveAny:GetMainPanel(), p3, p4, p5)
 		end
 
 		if MoveAny.RefreshAuraGrid then MoveAny:RefreshAuraGrid(key, true) end
@@ -620,7 +589,10 @@ function MoveAny:SetEleScale(key, scale)
 		MoveAny:GetTab()["ELES"]["SIZES"][key] = MoveAny:GetTab()["ELES"]["SIZES"][key] or {}
 		MoveAny:GetTab()["ELES"]["SIZES"][key]["SCALE"] = scale
 		local frame = _G[key]
-		if frame then frame:SetScale(scale) end
+		if frame then
+			local setScale = frame.SetScaleBase or frame.SetScale
+			MoveAny:SafeExec(frame, function() setScale(frame, scale) end, "SetEleScale " .. tostring(key))
+		end
 	else
 		MoveAny:MSG("[SetEleScale] SCALE <= 0, key: " .. tostring(key))
 	end

@@ -38,7 +38,7 @@ function MoveAny:UpdateStanceBar()
 			end
 		end
 
-		StanceBar:SetSize(cou * btnsize, btnsize)
+		if MoveAny:CanModify(StanceBar) then StanceBar:SetSize(cou * btnsize, btnsize) end
 		if MoveAny.UpdateActionBar then MoveAny:UpdateActionBar(StanceBar, "UpdateStanceBar") end
 		-- Masque
 		if LibStub then
@@ -138,8 +138,8 @@ function MoveAny:InitStanceBar()
 		end
 
 		MoveAny.ApplyStanceBarPoint = ApplyStanceBarPoint
-		hooksecurefunc(StanceBar, "SetPoint", ApplyStanceBarPoint)
-		hooksecurefunc(StanceBarAnchor, "SetScale", function(sel, scale) StanceBar:SetScale(scale) end)
+		hooksecurefunc(StanceBar, StanceBar.SetPointBase and "SetPointBase" or "SetPoint", ApplyStanceBarPoint)
+		hooksecurefunc(StanceBarAnchor, "SetScale", function(sel, scale) if MoveAny:CanModify(StanceBar) then (StanceBar.SetScaleBase or StanceBar.SetScale)(StanceBar, scale) end end)
 		hooksecurefunc(StanceBarAnchor, "SetAlpha", function(sel, alpha) StanceBar:SetAlpha(alpha) end)
 		ApplyStanceBarPoint()
 		local cou = MoveAny:GetStanceBarCount()

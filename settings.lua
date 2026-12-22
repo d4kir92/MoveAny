@@ -4155,7 +4155,7 @@ function MoveAny:LoadAddon()
 
 						local bar = _G[name]
 						if bar then
-							hooksecurefunc(bar, "SetPoint", function(sel, ...)
+							hooksecurefunc(bar, bar.SetPointBase and "SetPointBase" or "SetPoint", function(sel, ...)
 								if ma_uab_setpoint[sel] then return end
 								ma_uab_setpoint[sel] = true
 								MoveAny:UpdateActionBar(bar, "LoadAddon")
@@ -5320,7 +5320,7 @@ function MoveAny:LoadAddon()
 
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("DURABILITY", false) then
-				if DurabilityFrame:GetPoint() == nil then DurabilityFrame:SetPoint("TOPRIGHT", MinimapCluster, "BOTTOMRIGHT", -0, 0) end
+				if DurabilityFrame:GetPoint() == nil then MoveAny:SetPoint(DurabilityFrame, "TOPRIGHT", MinimapCluster, "BOTTOMRIGHT", 0, 0) end
 				if DurabilityFrame.SetAlerts ~= nil then
 					DurabilityFrame:SetAlerts()
 				elseif DurabilityFrame_SetAlerts ~= nil then
