@@ -15,7 +15,7 @@ local function GetStrataIndexChildren(index, skip, ...)
     local count = select("#", ...)
     for i = 1, count do
         local child = select(i, ...)
-        if child ~= nil and child:IsShown() then
+        if child ~= nil and (child.IsForbidden == nil or not child:IsForbidden()) and child.IsShown ~= nil and child:IsShown() then
             index = GetStrataIndex(child, index, skip)
             if index >= #STRATA then return index end
         end
@@ -25,9 +25,11 @@ local function GetStrataIndexChildren(index, skip, ...)
 end
 
 GetStrataIndex = function(region, index, skip)
-    if region == skip or index >= #STRATA then return index end
-    index = max(index, STRATA_INDEX[region:GetFrameStrata()] or 1)
+    if region == nil or region == skip or index >= #STRATA then return index end
+    if region.IsForbidden ~= nil and region:IsForbidden() then return index end
+    if region.GetFrameStrata ~= nil then index = max(index, STRATA_INDEX[region:GetFrameStrata()] or 1) end
     if region.GetNumChildren ~= nil and region:GetNumChildren() == 0 then return index end
+    if region.GetChildren == nil then return index end
 
     return GetStrataIndexChildren(index, skip, region:GetChildren())
 end

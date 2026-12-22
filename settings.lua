@@ -812,6 +812,7 @@ function MoveAny:InitMALock()
 		["getCollapsed"] = function(key) return MoveAny:GetCollapsed(key) end,
 		["setCollapsed"] = function(key, collapsed) MoveAny:SetCollapsed(key, collapsed) end,
 		["onClose"] = CloseMALock,
+		["sideTabs"] = true,
 	})
 
 	if MoveAny.RegisterBlizzOptions then
@@ -1275,12 +1276,6 @@ function MoveAny:InitMALock()
 	MALock.reload:SetPoint("LEFT", MALock.save, "RIGHT", 4, 0)
 	MALock.reload:SetText(MoveAny:Trans("LID_RELOADANDREOPEN"))
 	MALock.reload:SetWidth(math.max(120, MALock.reload:GetTextWidth() + 24))
-	MALock.DISCORD = CreateFrame("EditBox", "MALock" .. ".DISCORD", MALock.footer, "InputBoxTemplate")
-	MALock.DISCORD:SetText("discord.gg/qxpK6PKYAD")
-	MALock.DISCORD:SetSize(160, 24)
-	MALock.DISCORD:SetPoint("LEFT", MALock.reload, "RIGHT", 10, 0)
-	MALock.DISCORD:SetPoint("RIGHT", MALock.footer, "RIGHT", -4, 0)
-	MALock.DISCORD:SetAutoFocus(false)
 	MoveAny.LoadMark("MALock 3 toolbar/footer")
 	BuildElementList()
 	MoveAny.LoadMark("MALock 4 element list")

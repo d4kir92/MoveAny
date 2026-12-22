@@ -153,7 +153,15 @@ function D4:HandleGuildInviteLink(link, button)
     if instance == nil then return false end
     local name = link:sub(6)
     if button == "MiddleButton" then
-        if CommunitiesFrame then CommunitiesFrame:Show() end
+        if not (InCombatLockdown and InCombatLockdown()) then
+            if ToggleGuildFrame then
+                ToggleGuildFrame()
+            elseif ToggleCommunitiesFrame then
+                ToggleCommunitiesFrame()
+            elseif CommunitiesFrame then
+                CommunitiesFrame:Show()
+            end
+        end
     else
         D4:InviteToGuild(name)
     end
@@ -227,7 +235,10 @@ function D4:CreateGuildInvite(options)
     end
 
     function Invite:IsOwnMessage(name, guid)
-        if type(guid) == "string" and guid ~= "" and UnitGUID then return guid == UnitGUID("player") end
+        if type(guid) == "string" and guid ~= "" and UnitGUID then
+            local ownGuid = UnitGUID("player")
+            if D4:CanAccessValue(ownGuid) and type(ownGuid) == "string" and ownGuid ~= "" then return guid == ownGuid end
+        end
         local key, ownName = D4:GetPlayerCharacterKey()
         if key and (name == key or name == ownName) then return true end
         local short = strsplit("-", name)
@@ -249,7 +260,9 @@ function D4:CreateGuildInvite(options)
 
     function Invite:ShowPopup(name)
         if D4:IsGuildInviteProtected() then
-            D4:ShowGuildInviteCopyPopup(name, string.format(self:Trans("LID_GUILDINVITEPOPUP"), name))
+            local tmpl = self:Trans("LID_GUILDINVITEPOPUP")
+            local okFmt, promptText = pcall(string.format, tmpl, name)
+            D4:ShowGuildInviteCopyPopup(name, okFmt and promptText or tmpl)
             return
         end
 

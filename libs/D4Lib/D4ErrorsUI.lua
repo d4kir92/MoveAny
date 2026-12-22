@@ -44,6 +44,7 @@ local PAL = {
     accentUser = { 0.90, 0.26, 0.28, 1.0 },
     accentDev = { 0.22, 0.68, 0.98, 1.0 },
     accentWarn = { 0.95, 0.65, 0.20, 1.0 },
+    accentArchive = { 0.56, 0.50, 0.88, 1.0 },
     accentOld = { 0.42, 0.47, 0.56, 1.0 },
 }
 
@@ -126,22 +127,19 @@ local function AddBorder(frame, color, thickness)
     return edges
 end
 
+local function ResolveButtonPalette(style)
+    if style == "primary" then return PAL.primaryBg, PAL.primaryHover, PAL.primaryBorder end
+    if style == "danger" then return PAL.dangerBg, PAL.dangerHover, PAL.dangerBorder end
+
+    return PAL.btnBg, PAL.btnHover, PAL.btnBorder
+end
+
 local function CreateFlatButton(parent, width, height, text, onClick, style)
     local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(width, height)
+    btn.minWidth = width
 
-    local bgCol = PAL.btnBg
-    local hoverCol = PAL.btnHover
-    local borderCol = PAL.btnBorder
-    if style == "primary" then
-        bgCol = PAL.primaryBg
-        hoverCol = PAL.primaryHover
-        borderCol = PAL.primaryBorder
-    elseif style == "danger" then
-        bgCol = PAL.dangerBg
-        hoverCol = PAL.dangerHover
-        borderCol = PAL.dangerBorder
-    end
+    local bgCol, hoverCol, borderCol = ResolveButtonPalette(style)
 
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(btn)
@@ -151,14 +149,28 @@ local function CreateFlatButton(parent, width, height, text, onClick, style)
     local border = AddBorder(btn, borderCol, 1)
     btn.border = border
 
+    function btn:SetStyle(newStyle)
+        bgCol, hoverCol, borderCol = ResolveButtonPalette(newStyle)
+        SetColor(bg, bgCol)
+        border:SetBorderColor(borderCol)
+    end
+
     local label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("CENTER", btn, "CENTER", 0, 0)
     label:SetText(text or "")
     label:SetTextColor(0.95, 0.96, 0.98)
     btn.label = label
 
+    local function UpdateWidth()
+        local tw = label:GetStringWidth() or 0
+        btn:SetWidth(math.max(btn.minWidth or 40, math.ceil(tw + 20)))
+    end
+
+    UpdateWidth()
+
     function btn:SetText(val)
         self.label:SetText(val or "")
+        UpdateWidth()
     end
 
     btn:SetScript("OnEnter", function() SetColor(bg, hoverCol) end)
@@ -728,6 +740,13 @@ local function ShowEntryTooltip(owner, entry, isDev)
         GameTooltip:AddLine(T("LID_D4ERR_TIME") .. ": " .. timeStr, 0.72, 0.78, 0.88)
     end
 
+    if entry.archivedAt and reg.FormatTimestamp then
+        local archStr = reg.FormatTimestamp(entry.archivedAt, true)
+        if archStr then
+            GameTooltip:AddLine(T("LID_D4ERR_ARCHIVE") .. ": " .. archStr, 0.76, 0.72, 0.98)
+        end
+    end
+
     GameTooltip:AddLine(tostring(entry.msg or ""), 1, 0.42, 0.42, true)
     if type(entry.stack) == "string" and entry.stack ~= "" then
         GameTooltip:AddLine(" ", 1, 1, 1)
@@ -807,8 +826,8 @@ local function LayoutTabs(win, groups, selectedAddon, accent, onSelect)
             win.tabButtons[i] = tab
         end
 
-        local tabLabel = g.isOther and T("LID_D4ERR_OTHER") or g.addon
-        local tabAccent = g.isOther and PAL.accentWarn or accent
+        local tabLabel = g.isArchive and T("LID_D4ERR_ARCHIVE") or (g.isOther and T("LID_D4ERR_OTHER") or g.addon)
+        local tabAccent = g.isArchive and PAL.accentArchive or (g.isOther and PAL.accentWarn or accent)
         tab.label:SetText(tabLabel)
         local textW = tab.label:GetStringWidth() or (#tabLabel * 7)
         local tabW = math.max(96, math.floor(textW + 44))
@@ -902,12 +921,16 @@ local function CreateRowFrame(parent, isDev)
     if isDev then
         local ignBtn = CreateFlatButton(row, 70, 24, T("LID_D4ERR_IGNORE"), nil, "normal")
         ignBtn:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+        local restoreBtn = CreateFlatButton(row, 84, 24, T("LID_D4ERR_RESTORE"), nil, "primary")
+        restoreBtn:SetPoint("RIGHT", ignBtn, "LEFT", -6, 0)
+        restoreBtn:Hide()
         copyBtn:SetPoint("RIGHT", ignBtn, "LEFT", -6, 0)
         msgText:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -7)
         msgText:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
         metaText:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 12, 7)
         metaText:SetPoint("RIGHT", copyBtn, "LEFT", -10, 0)
         row.ignBtn = ignBtn
+        row.restoreBtn = restoreBtn
     else
         copyBtn:SetPoint("RIGHT", row, "RIGHT", -8, 0)
         msgText:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -6)
@@ -932,6 +955,33 @@ local function BuildListWindowBase(width, height, iconTex, titleKey, accent, lay
     tabArea:SetHeight(1)
     win.tabArea = tabArea
 
+    local tabBar = CreateFrame("Frame", nil, win)
+    tabBar:SetPoint("TOPLEFT", tabArea, "BOTTOMLEFT", 0, -4)
+    tabBar:SetPoint("TOPRIGHT", tabArea, "BOTTOMRIGHT", 0, -4)
+    tabBar:SetHeight(32)
+    local tbBg = tabBar:CreateTexture(nil, "BACKGROUND")
+    tbBg:SetAllPoints(tabBar)
+    SetColor(tbBg, PAL.header)
+    AddBorder(tabBar, PAL.divider, 1)
+
+    local tabBarTitle = tabBar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    tabBarTitle:SetPoint("LEFT", tabBar, "LEFT", 10, 0)
+    tabBarTitle:SetJustifyH("LEFT")
+    tabBarTitle:SetWordWrap(false)
+    win.tabBarTitle = tabBarTitle
+
+    local clearTabBtn = CreateFlatButton(tabBar, 96, 22, T("LID_D4ERR_CLEARTAB"), nil, "danger")
+    clearTabBtn:SetPoint("RIGHT", tabBar, "RIGHT", -8, 0)
+    win.clearTabBtn = clearTabBtn
+
+    local copyTabBtn = CreateFlatButton(tabBar, 96, 22, T("LID_D4ERR_COPYTAB"), nil, "primary")
+    copyTabBtn:SetPoint("RIGHT", clearTabBtn, "LEFT", -6, 0)
+    win.copyTabBtn = copyTabBtn
+
+    tabBarTitle:SetPoint("RIGHT", copyTabBtn, "LEFT", -10, 0)
+    tabBar:Hide()
+    win.tabBar = tabBar
+
     local footer = CreateFrame("Frame", nil, win)
     footer:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", 1, 1)
     footer:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -1, 1)
@@ -947,7 +997,7 @@ local function BuildListWindowBase(width, height, iconTex, titleKey, accent, lay
     win.footer = footer
 
     local listArea = CreateModernScrollArea(win)
-    listArea:SetPoint("TOPLEFT", tabArea, "BOTTOMLEFT", 0, -6)
+    listArea:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -4)
     listArea:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", -12, 10)
     win.listArea = listArea
     win.scroll = listArea.scroll
@@ -993,12 +1043,13 @@ local function EnsureUserWindow()
     compCb:SetPoint("LEFT", mmCb, "RIGHT", 16, 0)
     win.compCb = compCb
 
-    local clearBtn = CreateFlatButton(win.footer, 80, 26, T("LID_D4ERR_CLEAR"), function()
+    local clearAllBtn = CreateFlatButton(win.footer, 94, 26, T("LID_D4ERR_CLEARALL"), function()
         reg.ClearLocalErrors(nil)
     end, "danger")
-    clearBtn:SetPoint("RIGHT", win.footer, "RIGHT", -16, 0)
+    clearAllBtn:SetPoint("RIGHT", win.footer, "RIGHT", -16, 0)
+    win.clearAllBtn = clearAllBtn
 
-    local copyAllBtn = CreateFlatButton(win.footer, 108, 26, T("LID_D4ERR_ALLCOPY"), function()
+    win.copyTabBtn:SetScript("OnClick", function()
         local bucket = ui.userTab and reg.byAddon[ui.userTab]
         if not bucket or #bucket == 0 then return end
         local parts = {}
@@ -1007,9 +1058,11 @@ local function EnsureUserWindow()
         end
 
         ShowCopyPopup(table.concat(parts, "\n\n---\n\n"), reg.GetAddonDiscord(ui.userTab))
-    end, "primary")
-    copyAllBtn:SetPoint("RIGHT", clearBtn, "LEFT", -8, 0)
-    win.copyAllBtn = copyAllBtn
+    end)
+
+    win.clearTabBtn:SetScript("OnClick", function()
+        if ui.userTab then reg.ClearLocalErrors(ui.userTab) end
+    end)
 
     local discordBar = CreateFrame("Frame", nil, win)
     discordBar:SetPoint("BOTTOMLEFT", win.footer, "TOPLEFT", 12, 6)
@@ -1059,6 +1112,7 @@ RefreshUserWindow = function()
     end
 
     if total == 0 or entries == nil or #entries == 0 then
+        win.tabBar:Hide()
         if win.discordBar then
             win.discordBar:Hide()
             win.listArea:ClearAllPoints()
@@ -1076,10 +1130,16 @@ RefreshUserWindow = function()
         return
     end
 
+    win.tabBarTitle:SetText(tostring(ui.userTab or ""))
+    win.tabBarTitle:SetTextColor(1, 1, 1)
+    win.clearTabBtn:SetText(T("LID_D4ERR_CLEARTAB"))
+    win.copyTabBtn:SetText(T("LID_D4ERR_COPYTAB"))
+    win.tabBar:Show()
+
     local discordUrl = reg.GetAddonDiscord and reg.GetAddonDiscord(ui.userTab) or nil
     if win.discordBar then
         win.listArea:ClearAllPoints()
-        win.listArea:SetPoint("TOPLEFT", win.tabArea, "BOTTOMLEFT", 0, -6)
+        win.listArea:SetPoint("TOPLEFT", win.tabBar, "BOTTOMLEFT", 0, -4)
         if type(discordUrl) == "string" and discordUrl ~= "" then
             win.discordBar.label:SetText(T("LID_D4ERR_DISCORD"))
             win.discordBar.box:SetUrl(discordUrl)
@@ -1268,17 +1328,31 @@ local function EnsureDevWindow()
     compCb:SetPoint("LEFT", mmCb, "RIGHT", 14, 0)
     win.compCb = compCb
 
-    local clearBtn = CreateFlatButton(win.footer, 76, 26, T("LID_D4ERR_CLEAR"), function()
+    local clearAllBtn = CreateFlatButton(win.footer, 94, 26, T("LID_D4ERR_CLEARALL"), function()
         reg.ClearDevInbox(nil)
     end, "danger")
-    clearBtn:SetPoint("RIGHT", win.footer, "RIGHT", -16, 0)
+    clearAllBtn:SetPoint("RIGHT", win.footer, "RIGHT", -16, 0)
+    win.clearAllBtn = clearAllBtn
 
-    local resetIgnBtn = CreateFlatButton(win.footer, 118, 26, T("LID_D4ERR_RESETIGN"), function()
+    local resetIgnBtn = CreateFlatButton(win.footer, 134, 26, T("LID_D4ERR_RESETIGN"), function()
         reg.ResetDevIgnored()
     end, "normal")
-    resetIgnBtn:SetPoint("RIGHT", clearBtn, "LEFT", -6, 0)
+    resetIgnBtn:SetPoint("RIGHT", clearAllBtn, "LEFT", -8, 0)
+    win.resetIgnBtn = resetIgnBtn
 
-    local copyAllBtn = CreateFlatButton(win.footer, 98, 26, T("LID_D4ERR_ALLCOPY"), function()
+    win.copyTabBtn:SetScript("OnClick", function()
+        if ui.devTab == reg.ARCHIVE_TAB_ID then
+            local archiveList = reg.GetDevArchiveEntries and reg.GetDevArchiveEntries() or {}
+            if #archiveList == 0 then return end
+            local parts = {}
+            for i = 1, #archiveList do
+                tinsert(parts, reg.FormatErrorReport(archiveList[i], true))
+            end
+
+            ShowCopyPopup(table.concat(parts, "\n\n---\n\n"))
+            return
+        end
+
         local groups = reg.GetDevAddonCounts()
         for i = 1, #groups do
             if groups[i].addon == ui.devTab then
@@ -1291,8 +1365,16 @@ local function EnsureDevWindow()
                 return
             end
         end
-    end, "primary")
-    copyAllBtn:SetPoint("RIGHT", resetIgnBtn, "LEFT", -6, 0)
+    end)
+
+    win.clearTabBtn:SetScript("OnClick", function()
+        if ui.devTab == nil then return end
+        if ui.devTab == reg.ARCHIVE_TAB_ID then
+            reg.ClearDevArchive(nil)
+        else
+            reg.ClearDevInbox(ui.devTab)
+        end
+    end)
 
     win:SetScript("OnSizeChanged", function() RefreshDevWindow() end)
 
@@ -1307,21 +1389,58 @@ RefreshDevWindow = function()
     win.compCb:SetChecked(reg.GetSetting("D4ERRORS_DEV_COMP"))
     if win.latestCb then win.latestCb:SetChecked(reg.GetSetting("D4ERRORS_DEV_LATEST_ONLY")) end
     if win.suppressCb then win.suppressCb:SetChecked(reg.GetSetting("D4ERRORS_DEV_SUPPRESS_BLIZZ")) end
-    local groups, total = reg.GetDevAddonCounts()
+    local groups = reg.GetDevAddonCounts()
+    local archiveEntries = reg.GetDevArchiveEntries and reg.GetDevArchiveEntries() or {}
+    if #archiveEntries > 0 then
+        tinsert(groups, {
+            addon = reg.ARCHIVE_TAB_ID,
+            isArchive = true,
+            count = #archiveEntries,
+            entries = archiveEntries,
+        })
+    end
+
     ui.devTab = LayoutTabs(win, groups, ui.devTab, PAL.accentDev, function(addonName)
         ui.devTab = addonName
         RefreshDevWindow()
     end)
 
     local entries = nil
+    local activeGroup = nil
     for i = 1, #groups do
         if groups[i].addon == ui.devTab then
+            activeGroup = groups[i]
             entries = groups[i].entries
             break
         end
     end
 
-    if total == 0 or entries == nil or #entries == 0 then
+    local isArchiveTab = activeGroup ~= nil and activeGroup.isArchive == true
+    if activeGroup ~= nil then
+        local titleLabel = isArchiveTab and (T("LID_D4ERR_ARCHIVE") .. " (7d)") or (activeGroup.isOther and T("LID_D4ERR_OTHER") or tostring(activeGroup.addon or ""))
+        win.tabBarTitle:SetText(titleLabel)
+        if isArchiveTab then
+            win.tabBarTitle:SetTextColor(0.76, 0.72, 0.98)
+            win.clearTabBtn:SetText(T("LID_D4ERR_CLEARARCHIVE"))
+        else
+            win.tabBarTitle:SetTextColor(1, 1, 1)
+            win.clearTabBtn:SetText(T("LID_D4ERR_CLEARTAB"))
+        end
+
+        win.copyTabBtn:SetText(T("LID_D4ERR_COPYTAB"))
+        win.tabBar:Show()
+        win.listArea:ClearAllPoints()
+        win.listArea:SetPoint("TOPLEFT", win.tabBar, "BOTTOMLEFT", 0, -4)
+        win.listArea:SetPoint("BOTTOMRIGHT", win.optBar, "TOPRIGHT", 0, 6)
+    else
+        win.tabBar:Hide()
+        win.listArea:ClearAllPoints()
+        win.listArea:SetPoint("TOPLEFT", win.tabArea, "BOTTOMLEFT", 0, -6)
+        win.listArea:SetPoint("BOTTOMRIGHT", win.optBar, "TOPRIGHT", 0, 6)
+    end
+
+    if entries == nil or #entries == 0 then
+        win.emptyText:SetText(isArchiveTab and T("LID_D4ERR_ARCHIVEEMPTY") or T("LID_D4ERR_EMPTY"))
         win.emptyCard:Show()
         for i = 1, #win.rows do
             win.rows[i]:Hide()
@@ -1352,7 +1471,33 @@ RefreshDevWindow = function()
         row.msgText:SetText(FormatShortLine(entry.msg))
         local rowTime = reg.FormatEntryTimeRange and reg.FormatEntryTimeRange(entry, false) or nil
         local timeTag = rowTime and ("  |cff475569/|r  |cffcbd5e1" .. rowTime .. "|r") or ""
-        if entry.isOther then
+        if isArchiveTab then
+            SetColor(row.strip, PAL.accentArchive)
+            row.msgText:SetTextColor(0.84, 0.86, 0.92)
+            local origin = entry.isOther and tostring(entry.source or T("LID_D4ERR_OTHER")) or tostring(entry.addon or "?")
+            local archTime = reg.FormatTimestamp and entry.archivedAt and reg.FormatTimestamp(entry.archivedAt, false) or nil
+            local archTag = archTime and ("  |cff475569/|r  |cffc4b5fd" .. T("LID_D4ERR_ARCHIVE") .. ": " .. archTime .. "|r") or ""
+            local countVal = entry.isOther and (entry.count or 1) or (entry.totalCount or 1)
+            local verTag = (not entry.isOther) and ("  |cff475569/|r  v" .. tostring(entry.version or "0.0.0")) or ""
+            row.metaText:SetText(string.format("|cffc4b5fd%s|r%s  |cff475569/|r  %dx%s  |cff475569/|r  #%s%s", origin, timeTag, countVal, verTag, tostring(entry.hash or "?"), archTag))
+            row.restoreBtn:SetText(T("LID_D4ERR_RESTORE"))
+            row.restoreBtn:Show()
+            row.ignBtn:SetStyle("danger")
+            row.ignBtn:SetText(T("LID_D4ERR_CLEAR"))
+            row.copyBtn:ClearAllPoints()
+            row.copyBtn:SetPoint("RIGHT", row.restoreBtn, "LEFT", -6, 0)
+            row.restoreBtn:SetScript("OnClick", function()
+                reg.RestoreArchivedDevError(entry.hash)
+            end)
+            row.ignBtn:SetScript("OnClick", function()
+                reg.ClearDevArchive(entry.hash)
+            end)
+        elseif entry.isOther then
+            row.restoreBtn:Hide()
+            row.ignBtn:SetStyle("normal")
+            row.ignBtn:SetText(T("LID_D4ERR_IGNORE"))
+            row.copyBtn:ClearAllPoints()
+            row.copyBtn:SetPoint("RIGHT", row.ignBtn, "LEFT", -6, 0)
             local isCur = entry.thisSession == true
             if isCur then
                 SetColor(row.strip, PAL.accentWarn)
@@ -1374,7 +1519,15 @@ RefreshDevWindow = function()
                     tostring(entry.hash or "?")
                 )
             )
+            row.ignBtn:SetScript("OnClick", function()
+                reg.IgnoreDevError(entry.hash)
+            end)
         else
+            row.restoreBtn:Hide()
+            row.ignBtn:SetStyle("normal")
+            row.ignBtn:SetText(T("LID_D4ERR_IGNORE"))
+            row.copyBtn:ClearAllPoints()
+            row.copyBtn:SetPoint("RIGHT", row.ignBtn, "LEFT", -6, 0)
             SetColor(row.strip, PAL.accentDev)
             row.msgText:SetTextColor(0.95, 0.96, 0.98)
             row.metaText:SetText(
@@ -1388,12 +1541,12 @@ RefreshDevWindow = function()
                     tostring(entry.hash or "?")
                 )
             )
+            row.ignBtn:SetScript("OnClick", function()
+                reg.IgnoreDevError(entry.hash)
+            end)
         end
         row.copyBtn:SetScript("OnClick", function()
             ShowCopyPopup(reg.FormatErrorReport(entry, true))
-        end)
-        row.ignBtn:SetScript("OnClick", function()
-            reg.IgnoreDevError(entry.hash)
         end)
         row:SetScript("OnEnter", function(self)
             SetColor(self.bg, PAL.rowHover)
@@ -1481,7 +1634,7 @@ RefreshButtons = function()
     if reg.GetLocalBadgeCounts then
         totalLocal, sessionLocal = reg.GetLocalBadgeCounts()
     else
-        _, totalLocal, sessionLocal = reg.GetLocalAddonCounts()
+        totalLocal, sessionLocal = select(2, reg.GetLocalAddonCounts())
     end
     local uBtn = EnsureUserMinimapButton()
     if uBtn then
@@ -1521,7 +1674,7 @@ RefreshButtons = function()
         if reg.GetDevBadgeCounts then
             totalDev, unreadDev = reg.GetDevBadgeCounts()
         else
-            _, totalDev, unreadDev = reg.GetDevAddonCounts()
+            totalDev, unreadDev = select(2, reg.GetDevAddonCounts())
         end
         local dBtn = EnsureDevMinimapButton()
         if dBtn then

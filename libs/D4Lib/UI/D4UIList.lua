@@ -544,8 +544,9 @@ end
 
 function UI.ListMixin:GetColumnAt(frame)
     local left = frame:GetLeft()
-    if left == nil then return nil end
-    local x = GetCursorPosition() / frame:GetEffectiveScale() - left
+    local scale = frame.GetEffectiveScale and frame:GetEffectiveScale() or 0
+    if left == nil or type(scale) ~= "number" or scale <= 0 then return nil end
+    local x = GetCursorPosition() / scale - left
     for _, column in ipairs(self.columns) do
         if x >= column.x and x < column.x + column.actualWidth then return column end
     end

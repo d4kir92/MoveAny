@@ -387,9 +387,7 @@ function D4:CreateGuildMap(options)
                 end
             end
         end
-        if Guild.ownUnitSpaced then
-            if name == Guild.ownUnitSpaced or sender == Guild.ownUnitSpaced or name == Guild.ownUnitDashed then return true end
-        end
+        if Guild.ownUnitSpaced and (name == Guild.ownUnitSpaced or sender == Guild.ownUnitSpaced or name == Guild.ownUnitDashed) then return true end
 
         return false
     end

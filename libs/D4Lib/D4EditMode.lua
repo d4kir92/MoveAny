@@ -20,10 +20,18 @@ local function GetTarget(mover)
 	return mover.d4EditModeTarget or mover
 end
 
+local function GetScaleRatio(a, b)
+	local sa = a and a.GetEffectiveScale and a:GetEffectiveScale() or 0
+	local sb = b and b.GetEffectiveScale and b:GetEffectiveScale() or 0
+	if type(sa) ~= "number" or type(sb) ~= "number" or sa <= 0 or sb <= 0 then return nil end
+	return sa / sb
+end
+
 local function GetScaledRect(frame)
 	local left, bottom, width, height = frame:GetRect()
 	if not D4:CanAccessValues(left, bottom, width, height) or not left then return nil end
-	local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+	local scale = GetScaleRatio(frame, UIParent)
+	if scale == nil then return nil end
 	return left * scale, (left + width) * scale, bottom * scale, (bottom + height) * scale
 end
 
@@ -141,12 +149,14 @@ end
 
 function D4:StopEditModeSnap(mover, sizing)
 	D4:CancelEditModeSnap()
+	if InCombatLockdown and InCombatLockdown() then return false end
 	if not IsSnapEnabled() then return false end
 	local target = GetTarget(mover)
 	local snapX, snapY = FindSnap(mover, sizing)
 	local left, top = target:GetLeft(), target:GetTop()
 	if not (snapX or snapY) or not left or not top then return false end
-	local scale = target:GetEffectiveScale() / UIParent:GetEffectiveScale()
+	local scale = GetScaleRatio(target, UIParent)
+	if scale == nil then return false end
 	if not sizing then
 		if snapX then left = left + snapX.delta / scale end
 		if snapY then top = top + snapY.delta / scale end
@@ -252,13 +262,27 @@ end
 
 local function StopFrameDrag(frame)
 	if not frame.isDragging then return end
+	if InCombatLockdown and InCombatLockdown() then
+		D4:CancelEditModeSnap()
+		if not frame.d4PendingStopDrag and D4.SafeExec then
+			frame.d4PendingStopDrag = true
+			D4:SafeExec(function()
+				frame.d4PendingStopDrag = nil
+				StopFrameDrag(frame)
+			end, "D4EditModeStopDrag_" .. tostring(frame:GetName() or frame))
+		end
+
+		return
+	end
+
+	frame.d4PendingStopDrag = nil
 	frame.isDragging = false
 	frame:StopMovingOrSizing()
 	D4:StopEditModeSnap(frame, false)
 	local x, y = frame:GetCenter()
 	local parentX, parentY = UIParent:GetCenter()
-	if not x or not parentX then return end
-	local scale = UIParent:GetEffectiveScale() / frame:GetEffectiveScale()
+	local scale = GetScaleRatio(UIParent, frame)
+	if not x or not parentX or scale == nil then return end
 	x = x - parentX * scale
 	y = y - parentY * scale
 	frame:ClearAllPoints()

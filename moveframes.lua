@@ -15,6 +15,7 @@ tinsert(MAFRAMES, "InstanceAbandonPopup")
 tinsert(MAFRAMES, "ShardTransferImminentFrame")
 tinsert(MAFRAMES, "PetitionFrame")
 tinsert(MAFRAMES, "GuildRegistrarFrame")
+tinsert(MAFRAMES, "StopwatchFrame")
 local MAFRAMESONLYRETAIL = {}
 for i, v in pairs({"SocialUIFrame", "HouseEditorFrame.StoragePanel", "TutorialDoubleKey_Frame", "HousingInviteResidentFrame", "ClickBindingFrame", "TransmogFrame", "HouseListFrame", "HousingModelPreviewFrame", "HousingHouseSettingsFrame", "HousingCornerstoneHouseInfoFrame", "HousingDashboardFrame", "HousingCornerstonePurchaseFrame", "HousingCornerstoneVisitorFrame", "HouseFinderFrame", "HousingBulletinBoardFrame", "CooldownViewerSettings", "RemixArtifactFrame", "StableFrame", "LFGListInviteDialog", "CurrencyTransferMenu", "HeroTalentsSelectionDialog", "CurrencyTransferLog", "DelvesCompanionConfigurationFrame", "DelvesDifficultyPickerFrame", "ProfessionsBookFrame", "PlayerSpellsFrame", "GroupLootHistoryFrame", "ScrappingMachineFrame", "InspectRecipeFrame", "SettingsPanel", "QuickKeybindFrame", "ContainerFrameCombinedBags", "ClassTalentFrame", "ChallengesKeystoneFrame", "CovenantMissionFrame", "OrderHallMissionFrame", "PVPMatchScoreboard", "WeeklyRewardsFrame", "WardrobeFrame", "AuctionHouseFrame", "ProfessionsCustomerOrdersFrame", "AnimaDiversionFrame", "CovenantSanctumFrame", "SoulbindViewer", "GarrisonLandingPage", "PlayerChoiceFrame", "GenericPlayerChoiseTobbleButton", "ExpansionLandingPage", "MajorFactionRenownFrame", "GenericTraitFrame", "FlightMapFrame", "ItemUpgradeFrame", "ProfessionsFrame", "CommunitiesFrame", "CovenantRenownFrame", "ItemInteractionFrame", "GarrisonCapacitiveDisplayFrame",}) do
 	MAFRAMESONLYRETAIL[v] = true
@@ -597,6 +598,12 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 						frame:SetMovable(true)
 					end
 
+					if name == "StopwatchFrame" and not gamepadUI then
+						frame:RegisterForDrag()
+						if frame:HasScript("OnDragStart") then frame:SetScript("OnDragStart", nil) end
+						if frame:HasScript("OnDragStop") then frame:SetScript("OnDragStop", nil) end
+					end
+
 					hooksecurefunc(frame, "StartMoving", function(sel)
 						if ma_externalmove[sel] then return end
 						if not IsMouseButtonDown("LeftButton") or not sel:IsMouseOver() then return end
@@ -676,6 +683,11 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 					if CharacterNameText and frame == CharacterFrame and PaperDollItemsFrame then
 						MAHookScript(CharacterNameText, "OnMouseDown", function(sel, btn) frame:MA_OnMouseDown(frame, btn) end)
 						MAHookScript(CharacterNameText, "OnMouseUp", function(sel, btn) frame:MA_OnMouseUp(frame, btn) end)
+					end
+
+					if name == "StopwatchFrame" and C_Widget.IsWidget(StopwatchTabFrame) then
+						MAHookScript(StopwatchTabFrame, "OnMouseDown", function(sel, btn) frame:MA_OnMouseDown(frame, btn) end)
+						MAHookScript(StopwatchTabFrame, "OnMouseUp", function(sel, btn) frame:MA_OnMouseUp(frame, btn) end)
 					end
 
 					MAHookScript(frame, "OnMouseDown", function(sel, btn) frame:MA_OnMouseDown(sel, btn) end)

@@ -93,6 +93,7 @@ if registry.frame == nil then
 end
 
 function D4:RegisterSharedSettings(options)
+    if type(options) ~= "table" then return end
     local entry = {
         ["owner"] = self,
         ["getDB"] = options.getDB,
@@ -112,7 +113,16 @@ function D4:RegisterSharedSettings(options)
         entry.rawKeys[key] = true
     end
 
-    tinsert(registry.entries, entry)
+    local replaced = false
+    for i = 1, #registry.entries do
+        if registry.entries[i].owner == self then
+            registry.entries[i] = entry
+            replaced = true
+            break
+        end
+    end
+
+    if not replaced then tinsert(registry.entries, entry) end
     if registry.ready then
         for key in pairs(entry.keys) do
             Reconcile(key)

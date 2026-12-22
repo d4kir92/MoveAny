@@ -136,7 +136,8 @@ function D4:GetRealmLang(realmName)
         return ""
     end
 
-    if realmName == "" then realmName = GetRealmName() end
+    if realmName == "" and GetRealmName then realmName = GetRealmName() end
+    if type(realmName) ~= "string" or realmName == "" or D4:IsSecret(realmName) then return "" end
     local realmLang = FindRealmLang(realmName)
     if realmLang == nil then
         if IsUkrainianLetters(realmName) then
@@ -190,7 +191,8 @@ function D4:GetRealmFlag(realmName)
         InitRealmLangs()
     end
 
-    if realmName == "" then realmName = GetRealmName() end
+    if realmName == "" and GetRealmName then realmName = GetRealmName() end
+    if type(realmName) ~= "string" or realmName == "" or D4:IsSecret(realmName) then return "" end
     local realmLang = D4:GetRealmLang(realmName)
     if realmLang == nil or realmLang == "" then return "" end
     if realmLangs[realmLang] == nil then

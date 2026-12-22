@@ -155,6 +155,18 @@ function UI.WindowMixin:SetLeftShift(shift)
 end
 
 function UI.WindowMixin:UpdateBodyLayout()
+    if self.activeSideTab and self.activeSideTab ~= "settings" then
+        if self.header then self.header:Hide() end
+        if self.footer then self.footer:Hide() end
+        if self.nav then self.nav:Hide() end
+        if self.scrollFrame then self.scrollFrame:Hide() end
+        if self.scrollBar then self.scrollBar:Hide() end
+        self:UpdateInset(0, 0)
+        if self.LayoutSideTabPanels then self:LayoutSideTabPanels() end
+
+        return
+    end
+
     local topExtra = 0
     local bottomExtra = 0
     local headerTop = TOP_INSET - HEADER_LIFT - HEADER_GROW / 2
@@ -224,6 +236,12 @@ end
 function UI.WindowMixin:AddDiscordFooter(url)
     if type(url) ~= "string" or url == "" then url = D4.GetDiscordUrl and D4:GetDiscordUrl() or nil end
     if type(url) ~= "string" or url == "" then return nil end
+    if self.sideTabs then
+        if self.SetDiscordUrl then self:SetDiscordUrl(url) end
+
+        return nil
+    end
+
     local footer = self:AddFooter({
         ["height"] = 24
     })
@@ -570,6 +588,7 @@ function D4:CreateUIWindow(tab)
     if escClose and not D4:IsGamepadUI() and UISpecialFrames and not tContains(UISpecialFrames, name) then tinsert(UISpecialFrames, name) end
     win:Hide()
     if D4.MaybeRegisterBlizzOptions then D4:MaybeRegisterBlizzOptions(win, tab) end
+    if D4.MaybeSetupSideTabs then D4:MaybeSetupSideTabs(win, tab) end
 
     return win
 end

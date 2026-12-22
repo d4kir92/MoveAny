@@ -8,6 +8,15 @@ local function HasAtlas(name)
     return name ~= nil and C_Texture ~= nil and C_Texture.GetAtlasInfo ~= nil and C_Texture.GetAtlasInfo(name) ~= nil
 end
 
+local function GetButtonTextWidth(btn, fallback)
+    if btn == nil then return fallback or 60 end
+    if btn.GetTextWidth then return btn:GetTextWidth() or fallback or 60 end
+    local fs = btn.GetFontString and btn:GetFontString() or btn.Text
+    if fs and fs.GetStringWidth then return fs:GetStringWidth() or fallback or 60 end
+
+    return fallback or 60
+end
+
 local function SetBorderColor(frame, r, g, b, a)
     for _, edge in ipairs(frame.edges or {}) do
         UI:SetSolidColor(edge, r, g, b, a)
@@ -132,7 +141,7 @@ function D4:ShowUIHelpTip(tab)
     tip.body:SetWidth(width - 24)
     tip.body:SetText(UI:Text(tab.text))
     tip.dismissBtn:SetText(UI:Text(tab.dismissLabel or "LID_GOTIT"))
-    tip.dismissBtn:SetWidth(math.max(76, (tip.dismissBtn:GetTextWidth() or 60) + 20))
+    tip.dismissBtn:SetWidth(math.max(76, math.ceil(GetButtonTextWidth(tip.dismissBtn, 60) + 20)))
 
     local function Dismiss()
         if type(tab.db) == "table" and tab.dbKey ~= nil then tab.db[tab.dbKey] = true end
@@ -143,7 +152,7 @@ function D4:ShowUIHelpTip(tab)
     tip.dismissBtn:SetScript("OnClick", Dismiss)
     if tab.actionLabel and tab.onAction then
         tip.actionBtn:SetText(UI:Text(tab.actionLabel))
-        tip.actionBtn:SetWidth(math.max(96, (tip.actionBtn:GetTextWidth() or 80) + 20))
+        tip.actionBtn:SetWidth(math.max(96, math.ceil(GetButtonTextWidth(tip.actionBtn, 80) + 20)))
         tip.actionBtn:SetScript(
             "OnClick",
             function()
@@ -162,9 +171,13 @@ function D4:ShowUIHelpTip(tab)
     tip:SetHeight(math.max(84, 10 + titleH + bodyH + 42))
     AnchorTip(tip, target, tab.point, tab.offsetX, tab.offsetY)
 
-    if tip.hookedTarget ~= target and target.HookScript then
-        tip.hookedTarget = target
-        target:HookScript("OnHide", function() if tip:IsShown() then tip:Hide() end end)
+    tip.currentTarget = target
+    tip.hookedTargets = tip.hookedTargets or setmetatable({}, { __mode = "k" })
+    if not tip.hookedTargets[target] and target.HookScript then
+        tip.hookedTargets[target] = true
+        target:HookScript("OnHide", function()
+            if tip:IsShown() and tip.currentTarget == target then tip:Hide() end
+        end)
     end
 
     tip:Show()

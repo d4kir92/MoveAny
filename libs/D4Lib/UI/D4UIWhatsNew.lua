@@ -30,6 +30,58 @@ local function GetCategories(element)
     return list
 end
 
+local function CreateHideConfirm(win, db, getSettingsCheckbox)
+    local box = CreateFrame("Frame", nil, win)
+    box:SetSize(340, 118)
+    box:SetPoint("CENTER", win, "CENTER", 0, 0)
+    box:SetFrameStrata("DIALOG")
+    box:SetFrameLevel(win:GetFrameLevel() + 100)
+    box:EnableMouse(true)
+    box.Bg = box:CreateTexture(nil, "BACKGROUND")
+    box.Bg:SetAllPoints(box)
+    UI:SetSolidColor(box.Bg, 0.08, 0.09, 0.12, 0.97)
+    local edges = {
+        { "TOPLEFT", "TOPRIGHT", 0, 1 },
+        { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 },
+        { "TOPLEFT", "BOTTOMLEFT", 1, 0 },
+        { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 },
+    }
+    for _, edge in ipairs(edges) do
+        local line = box:CreateTexture(nil, "BORDER")
+        line:SetPoint(edge[1], box, edge[1], 0, 0)
+        line:SetPoint(edge[2], box, edge[2], 0, 0)
+        if edge[3] > 0 then line:SetWidth(edge[3]) end
+        if edge[4] > 0 then line:SetHeight(edge[4]) end
+        UI:SetSolidColor(line, 1, 0.82, 0, 0.7)
+    end
+
+    box.Text = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    box.Text:SetPoint("TOPLEFT", box, "TOPLEFT", 16, -16)
+    box.Text:SetPoint("TOPRIGHT", box, "TOPRIGHT", -16, -16)
+    box.Text:SetJustifyH("CENTER")
+    if box.Text.SetWordWrap then box.Text:SetWordWrap(true) end
+    box.YesBtn = D4:CreateButton(nil, box)
+    box.YesBtn:SetSize(110, 24)
+    box.YesBtn:SetPoint("BOTTOMRIGHT", box, "BOTTOM", -6, 12)
+    box.YesBtn:SetText(YES or "Yes")
+    box.YesBtn:SetScript("OnClick", function()
+        box:Hide()
+        db.enabled = false
+        local cb = getSettingsCheckbox()
+        if cb then cb:SetChecked(false) end
+        win:Hide()
+    end)
+
+    box.NoBtn = D4:CreateButton(nil, box)
+    box.NoBtn:SetSize(110, 24)
+    box.NoBtn:SetPoint("BOTTOMLEFT", box, "BOTTOM", 6, 12)
+    box.NoBtn:SetText(NO or "No")
+    box.NoBtn:SetScript("OnClick", function() box:Hide() end)
+    win:HookScript("OnHide", function() box:Hide() end)
+
+    return box
+end
+
 function D4:CreateUIWhatsNew(tab)
     local db = tab.db
     db.seen = db.seen or {}
@@ -160,6 +212,7 @@ function D4:CreateUIWhatsNew(tab)
                 name = tab.name,
                 title = tab.title,
                 blizzOptions = false,
+                sideTabs = false,
                 width = db.width or 520,
                 height = db.height or 500,
                 minWidth = 460,
@@ -179,24 +232,18 @@ function D4:CreateUIWhatsNew(tab)
             hideButton = D4:CreateButton(win:GetName() .. "Hide", footer)
             hideButton:SetSize(300, UI.ROW)
             hideButton:SetPoint("LEFT", footer, "LEFT", 4, 0)
-            hideButton:SetScript("OnClick", function()
-                StaticPopupDialogs.D4_HIDEWHATSNEW = StaticPopupDialogs.D4_HIDEWHATSNEW or {
-                    button1 = YES or "Yes",
-                    button2 = NO or "No",
-                    OnAccept = function(_, data) data() end,
-                    timeout = 0,
-                    whileDead = true,
-                    hideOnEscape = true,
-                    preferredIndex = 3
-                }
+            local confirmBox = nil
+            local function ShowHideConfirm()
+                if confirmBox == nil then
+                    confirmBox = CreateHideConfirm(win, db, function() return settingsCheckbox end)
+                end
 
-                StaticPopupDialogs.D4_HIDEWHATSNEW.text = UI:Text("LID_HIDEWHATSNEWCONFIRM")
-                StaticPopup_Show("D4_HIDEWHATSNEW", nil, nil, function()
-                    db.enabled = false
-                    if settingsCheckbox then settingsCheckbox:SetChecked(false) end
-                    win:Hide()
-                end)
-            end)
+                confirmBox.Text:SetText(UI:Text("LID_HIDEWHATSNEWCONFIRM"))
+                confirmBox:Show()
+                confirmBox:Raise()
+            end
+
+            hideButton:SetScript("OnClick", ShowHideConfirm)
 
             local okButton = D4:CreateButton(win:GetName() .. "OK", footer)
             okButton:SetSize(100, UI.ROW)

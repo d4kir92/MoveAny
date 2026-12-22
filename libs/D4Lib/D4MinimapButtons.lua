@@ -482,11 +482,13 @@ function D4:CreateMinimapButton(params)
     btn.icon = btn:CreateTexture(nil, "ARTWORK")
     if params.icon ~= nil then
         btn.icon:SetTexture(params.icon)
-    elseif params.atlas ~= nil then
+    elseif params.atlas ~= nil and C_Texture and C_Texture.GetAtlasInfo then
         local info = C_Texture.GetAtlasInfo(params.atlas)
-        iconTex = info.file
-        atlasCoords = {info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord}
-        btn.icon:SetTexture(info.file)
+        if info ~= nil then
+            iconTex = info.file
+            atlasCoords = {info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord}
+            btn.icon:SetTexture(info.file)
+        end
     end
 
     btn.icon.UpdateCoord = function(tex)
@@ -532,6 +534,7 @@ function D4:CreateMinimapButton(params)
                 local mx, my = Minimap:GetCenter()
                 local px, py = GetCursorPosition()
                 local scale = Minimap:GetEffectiveScale()
+                if not mx or not my or not scale or scale <= 0 then return end
                 px, py = px / scale, py / scale
                 local posi = 0
                 if se.db then

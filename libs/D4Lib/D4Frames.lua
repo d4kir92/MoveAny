@@ -128,7 +128,6 @@ function D4:SetFontSize(element, fontSize, newFontFlags)
     element:SetFont(fontType, fontSize, newFontFlags or fontFlags)
 end
 
--- INPUTS 
 function D4:AddCategory(tab)
     if tab.parent == nil then
         D4:MSG("[D4] Missing Parent for AddCategory")
@@ -381,19 +380,45 @@ function D4:SetColor(name, r, g, b, a)
     TAB[name .. "_A"] = a or 0
 end
 
-function D4:ShowColorPicker(r, g, b, a, changedCallback, revertCallback)
+function D4:ShowColorPicker(r, g, b, a, changedCallback, revertCallback, hasOpacity)
+    if ColorPickerFrame == nil then
+        D4:MSG("[ShowColorPicker] Missing ColorPicker")
+        return
+    end
+
+    local useOpacity = hasOpacity ~= false
+    local prev = {r, g, b, a}
     if ColorPickerFrame.SetupColorPickerAndShow then
         local info = {}
         info.swatchFunc = changedCallback
-        info.hasOpacity = true
+        info.hasOpacity = useOpacity
         info.opacityFunc = changedCallback
-        info.cancelFunc = function() end
-        info.extraInfo = "TEST"
+        info.cancelFunc = function()
+            if type(revertCallback) == "function" then
+                revertCallback(prev)
+            elseif type(changedCallback) == "function" then
+                changedCallback(prev)
+            end
+        end
+
         info.r = r
         info.g = g
         info.b = b
         info.opacity = a
         ColorPickerFrame:SetupColorPickerAndShow(info)
+    elseif ColorPickerFrame.SetColorRGB then
+        ColorPickerFrame.func = nil
+        ColorPickerFrame.opacityFunc = nil
+        ColorPickerFrame.cancelFunc = nil
+        ColorPickerFrame:SetColorRGB(r, g, b)
+        ColorPickerFrame.hasOpacity = useOpacity
+        ColorPickerFrame.opacity = a
+        ColorPickerFrame.previousValues = prev
+        ColorPickerFrame.func = changedCallback
+        ColorPickerFrame.opacityFunc = changedCallback
+        ColorPickerFrame.cancelFunc = revertCallback or changedCallback
+        ColorPickerFrame:Hide()
+        ColorPickerFrame:Show()
     else
         D4:MSG("[ShowColorPicker] Missing ColorPicker")
     end
@@ -419,27 +444,39 @@ function D4:AddColorPicker(key, value, func, x, y)
     btn:SetPoint("TOPLEFT", PARENT, "TOPLEFT", x, Y)
     btn:SetText(D4:Trans("LID_" .. key))
     btn:SetScript("OnClick", function()
+        if ColorPickerFrame == nil then
+            D4:MSG("[D4][AddColorPicker] Missing ColorPicker")
+            return
+        end
+
         local r, g, b, a = D4:GetColor(key)
-        if D4:GetWoWBuild() ~= "RETAIL" then a = 1 - a end
-        D4:ShowColorPicker(r, g, b, a, function(restore)
-            local newR, newG, newB, newA
-            if restore then
-                newR, newG, newB, newA = unpack(restore)
-            else
+        local origR, origG, origB, origA = r, g, b, a
+        local legacy = ColorPickerFrame.SetupColorPickerAndShow == nil
+        local opacity = legacy and (1 - a) or a
+        D4:ShowColorPicker(
+            r,
+            g,
+            b,
+            opacity,
+            function()
                 local alpha = 1
                 if ColorPickerFrame.GetColorAlpha then
                     alpha = ColorPickerFrame:GetColorAlpha()
-                else
+                elseif OpacitySliderFrame then
                     alpha = OpacitySliderFrame:GetValue()
                 end
 
-                if D4:GetWoWBuild() ~= "RETAIL" then alpha = 1 - alpha end
-                newA, newR, newG, newB = alpha, ColorPickerFrame:GetColorRGB()
-            end
-
-            D4:SetColor(key, newR, newG, newB, newA)
-            if func then func() end
-        end)
+                if legacy then alpha = 1 - alpha end
+                local newR, newG, newB = ColorPickerFrame:GetColorRGB()
+                D4:SetColor(key, newR, newG, newB, alpha)
+                if func then func() end
+            end,
+            function()
+                D4:SetColor(key, origR, origG, origB, origA)
+                if func then func() end
+            end,
+            true
+        )
     end)
 end
 
@@ -597,7 +634,6 @@ function D4:CreateCheckButton(name, parent, templates)
     end
 end
 
--- FRAMES 
 function D4:CreateWindow(tab)
     tab.parent = tab.parent or UIParent
     tab.sw = tab.sw or 100
@@ -900,10 +936,19 @@ function D4:CreateDropdown(key, value, choices, parent, func)
             end
         end)
     else
-        DropDown = CreateFrame("Frame", "WPDemoDropDown", parent, "UIDropDownMenuTemplate")
+        local ddName = "D4DropDown_" .. tostring(key or "Menu")
+        DropDown = CreateFrame("Frame", ddName, parent, "UIDropDownMenuTemplate")
         DropDown:SetPoint("TOPLEFT", -10, Y)
         UIDropDownMenu_SetWidth(DropDown, 200)
-        function WPDropDownDemo_Menu(frame, level, menuList)
+        function DropDown:SetValue(newValue)
+            tab[key] = newValue
+            local label = choices[newValue] and D4:Trans("LID_" .. choices[newValue]) or tostring(newValue)
+            UIDropDownMenu_SetText(DropDown, label)
+            CloseDropDownMenus()
+            if func then func(newValue) end
+        end
+
+        local function InitDropDownMenu(frame, level)
             local info = UIDropDownMenu_CreateInfo()
             if level == 1 then
                 for data, name in pairs(choices) do
@@ -921,14 +966,8 @@ function D4:CreateDropdown(key, value, choices, parent, func)
             end
         end
 
-        UIDropDownMenu_Initialize(DropDown, WPDropDownDemo_Menu)
-        UIDropDownMenu_SetText(DropDown, D4:Trans("LID_" .. choices[tab[key]]))
-        function DropDown:SetValue(newValue)
-            tab[key] = newValue
-            UIDropDownMenu_SetText(DropDown, newValue)
-            CloseDropDownMenus()
-            if func then func(newValue) end
-        end
+        UIDropDownMenu_Initialize(DropDown, InitDropDownMenu)
+        UIDropDownMenu_SetText(DropDown, choices[tab[key]] and D4:Trans("LID_" .. choices[tab[key]]) or "")
     end
 
     local text = parent:CreateFontString(nil, nil, "GameFontNormal")

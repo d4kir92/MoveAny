@@ -72,6 +72,20 @@ end
 
 local function StopMover(mover)
 	if not mover.isDragging and not mover.isSizing then return end
+	if InCombatLockdown and InCombatLockdown() then
+		D4:CancelEditModeSnap()
+		if not mover.d4PendingStop and D4.SafeExec then
+			mover.d4PendingStop = true
+			D4:SafeExec(function()
+				mover.d4PendingStop = nil
+				StopMover(mover)
+			end, "D4DMMoverStop_" .. tostring(mover))
+		end
+
+		return
+	end
+
+	mover.d4PendingStop = nil
 	local window = mover.window
 	local wasDragging = mover.isDragging
 	mover.isDragging = false

@@ -1,5 +1,5 @@
 local addonName, D4 = ...
-local VERSION = 5
+local VERSION = 6
 local registry = _G["D4WaypointRegistry"]
 if type(registry) ~= "table" then
     registry = {
@@ -157,8 +157,8 @@ function impl.GetRelative()
     if wp == nil or UnitPosition == nil or GetPlayerFacing == nil then return nil end
     local px, py, _, instanceID = UnitPosition("player")
     local facing = GetPlayerFacing()
+    if not D4:CanAccessValues(px, py, instanceID, facing) then return nil end
     if px == nil or py == nil or facing == nil or instanceID ~= wp.continentID then return nil end
-    if D4:IsSecret(px) or D4:IsSecret(py) or D4:IsSecret(facing) then return nil end
     local tx, ty = wp.worldPos:GetXY()
     local dx, dy = tx - px, ty - py
     local zoom = GetCameraZoom ~= nil and GetCameraZoom() or 0
@@ -174,8 +174,10 @@ function impl.Debug()
     angle = (angle + math.pi) % (2 * math.pi) - math.pi
     local wp = registry.waypoint
     local px, py = UnitPosition("player")
+    local facing = GetPlayerFacing()
+    if not D4:CanAccessValues(px, py, facing) or px == nil or py == nil or facing == nil then return "no waypoint or no position" end
     local tx, ty = wp.worldPos:GetXY()
-    local raw = (math.atan2(ty - py, tx - px) - GetPlayerFacing() + math.pi) % (2 * math.pi) - math.pi
+    local raw = (math.atan2(ty - py, tx - px) - facing + math.pi) % (2 * math.pi) - math.pi
     local offset = impl.GetScreenOffset(angle)
 
     return format("angle=%.2f raw=%.2f dist=%.1f zoom=%.1f fov=%s ui=%.0fx%.0f px=%.0fx%.0f offset=%.0f", math.deg(angle), math.deg(raw), distance, GetCameraZoom ~= nil and GetCameraZoom() or -1, tostring(GetCVar("cameraFov")), UIParent:GetWidth(), UIParent:GetHeight(), GetPhysicalScreenSize ~= nil and select(1, GetPhysicalScreenSize()) or 0, GetPhysicalScreenSize ~= nil and select(2, GetPhysicalScreenSize()) or 0, offset)

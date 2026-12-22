@@ -1,4 +1,4 @@
-local _, D4 = ...
+local AddonName, D4 = ...
 local REGISTRY_KEY = "D4SlashCmdsRegistry"
 local reg = _G[REGISTRY_KEY]
 if type(reg) ~= "table" then
@@ -6,6 +6,7 @@ if type(reg) ~= "table" then
         cmds = {},
         hooked = {},
         lastText = {},
+        byAddon = {},
         watcher = nil,
         fcfHooked = false,
     }
@@ -13,9 +14,76 @@ if type(reg) ~= "table" then
     _G[REGISTRY_KEY] = reg
 end
 
+reg.byAddon = reg.byAddon or {}
 local cmds = reg.cmds
 local hooked = reg.hooked
 local lastText = reg.lastText
+local byAddon = reg.byAddon
+
+local DEV_PATTERNS = {
+    "profile",
+    "prof$",
+    "debug",
+    "test",
+    "dev",
+    "dump",
+    "taint",
+    "bench",
+    "unlock",
+    "mute",
+    "report",
+    "atlasviewer",
+    "^/d4err",
+    "^/d4bugs$",
+    "^/d4profile",
+    "^/mapdocks$",
+    "^/mappins$",
+    "^/cmucharges$",
+    "whatsnew$",
+}
+
+local function IsDevSlash(cmd)
+    if type(cmd) ~= "string" then return true end
+    local low = string.lower(cmd)
+    for _, pat in ipairs(DEV_PATTERNS) do
+        if string.find(low, pat) ~= nil then return true end
+    end
+
+    return false
+end
+
+local function RecordAddonSlash(key, opts)
+    if type(AddonName) ~= "string" or AddonName == "" then return end
+    local bucket = byAddon[AddonName]
+    if bucket == nil then
+        bucket = {}
+        byAddon[AddonName] = bucket
+    end
+
+    for _, item in ipairs(bucket) do
+        if item.cmd == key then
+            if type(opts) == "table" then
+                if opts.dev ~= nil then item.dev = opts.dev == true end
+                if type(opts.desc) == "string" and opts.desc ~= "" then item.desc = opts.desc end
+            end
+
+            return
+        end
+    end
+
+    local dev = nil
+    local desc = nil
+    if type(opts) == "table" then
+        if opts.dev ~= nil then dev = opts.dev == true end
+        if type(opts.desc) == "string" and opts.desc ~= "" then desc = opts.desc end
+    end
+
+    tinsert(bucket, {
+        cmd = key,
+        dev = dev,
+        desc = desc,
+    })
+end
 
 local function GetEditBoxText(editBox)
     if type(editBox) ~= "table" then return nil end
@@ -111,16 +179,17 @@ if not reg.fcfHooked and type(_G["FCF_OpenTemporaryWindow"]) == "function" then
     hooksecurefunc("FCF_OpenTemporaryWindow", HookChatEditBoxes)
 end
 
-function D4:AddSlash(name, func)
+function D4:AddSlash(name, func, opts)
     if type(name) ~= "string" then return end
     if type(func) ~= "function" then return end
     local key = "/" .. string.lower(name)
     if cmds[key] then return end
     cmds[key] = func
+    RecordAddonSlash(key, opts)
     HookChatEditBoxes()
 end
 
-function D4:AddSlashAlias(name, target)
+function D4:AddSlashAlias(name, target, opts)
     if type(name) ~= "string" then return end
     if type(target) ~= "string" then return end
     target = string.match(target, "^/?([^%s]+)$")
@@ -128,5 +197,27 @@ function D4:AddSlashAlias(name, target)
     local key = "/" .. string.lower(name)
     if cmds[key] then return end
     cmds[key] = string.lower(target)
+    RecordAddonSlash(key, opts)
     HookChatEditBoxes()
+end
+
+function D4:GetUserSlashCommands(addonName)
+    local target = type(addonName) == "string" and addonName ~= "" and addonName or AddonName
+    local bucket = target and byAddon[target] or nil
+    local result = {}
+    if type(bucket) ~= "table" then return result end
+    for _, item in ipairs(bucket) do
+        local isDev = item.dev
+        if isDev == nil then isDev = IsDevSlash(item.cmd) end
+        if not isDev then
+            tinsert(result, {
+                cmd = item.cmd,
+                desc = item.desc,
+            })
+        end
+    end
+
+    table.sort(result, function(a, b) return a.cmd < b.cmd end)
+
+    return result
 end

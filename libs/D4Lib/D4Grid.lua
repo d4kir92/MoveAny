@@ -3,13 +3,16 @@ local grid = nil
 local gridSize = 10
 function D4:Grid(n, snap)
     n = n or 0
-    snap = snap or 10
+    snap = tonumber(snap) or 10
+    if snap <= 0 then snap = 10 end
     local mod = n % snap
     return (mod > (snap / 2)) and (n - mod + snap) or (n - mod)
 end
 
 function D4:SetGridSize(size)
-    gridSize = size or 10
+    size = tonumber(size) or 10
+    if size < 1 then size = 1 end
+    gridSize = size
     return gridSize
 end
 
@@ -25,7 +28,9 @@ function D4:UpdateGrid()
             v:Hide()
         end
 
-        for x = 0, GetScreenWidth() / 2, D4:GetGridSize() do
+        local step = D4:GetGridSize()
+        if type(step) ~= "number" or step < 1 then step = 10 end
+        for x = 0, GetScreenWidth() / 2, step do
             grid.lines[id] = grid.lines[id] or grid:CreateTexture()
             grid.lines[id]:SetPoint("CENTER", 0.5 + x, 0)
             grid.lines[id]:SetSize(1.09, GetScreenHeight())
@@ -39,7 +44,7 @@ function D4:UpdateGrid()
             id = id + 1
         end
 
-        for x = 0, -GetScreenWidth() / 2, -D4:GetGridSize() do
+        for x = 0, -GetScreenWidth() / 2, -step do
             grid.lines[id] = grid.lines[id] or grid:CreateTexture()
             grid.lines[id]:SetPoint("CENTER", 0.5 + x, 0)
             grid.lines[id]:SetSize(1.09, GetScreenHeight())
@@ -53,10 +58,10 @@ function D4:UpdateGrid()
             id = id + 1
         end
 
-        for y = 0, GetScreenHeight() / 2, D4:GetGridSize() do
+        for y = 0, GetScreenHeight() / 2, step do
             grid.lines[id] = grid.lines[id] or grid:CreateTexture()
             grid.lines[id]:SetPoint("CENTER", 0, 0.5 + y)
-            grid.lines[id]:SetSize(GetScreenWidth(), 1.09, GetScreenHeight())
+            grid.lines[id]:SetSize(GetScreenWidth(), 1.09)
             if y % 50 == 0 then
                 grid.lines[id]:SetColorTexture(1, 1, 0.5, 0.25)
             else
@@ -67,7 +72,7 @@ function D4:UpdateGrid()
             id = id + 1
         end
 
-        for y = 0, -GetScreenHeight() / 2, -D4:GetGridSize() do
+        for y = 0, -GetScreenHeight() / 2, -step do
             grid.lines[id] = grid.lines[id] or grid:CreateTexture()
             grid.lines[id]:SetPoint("CENTER", 0, 0.5 + y)
             grid.lines[id]:SetSize(GetScreenWidth(), 1.09)
@@ -85,14 +90,14 @@ end
 
 function D4:CreateGrid()
     if grid == nil then
-        grid = CreateFrame("Frame", "grid", UIParent)
+        grid = CreateFrame("Frame", nil, UIParent)
         grid.lines = grid.lines or {}
         grid:EnableMouse(false)
         grid:SetSize(GetScreenWidth(), GetScreenHeight())
         grid:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         grid:SetFrameStrata("LOW")
         grid:SetFrameLevel(1)
-        grid.bg = grid:CreateTexture("grid.bg", "BACKGROUND", nil, 0)
+        grid.bg = grid:CreateTexture(nil, "BACKGROUND", nil, 0)
         grid.bg:SetAllPoints(grid)
         grid.bg:SetColorTexture(0.03, 0.03, 0.03, 0)
         grid.hor = grid:CreateTexture()
@@ -110,6 +115,7 @@ function D4:CreateGrid()
 end
 
 function D4:AddHelper(frame, hide)
+    if frame == nil then return end
     if frame.hh == nil then
         frame.hh = frame:CreateTexture(nil, "HIGHLIGHT")
         frame.hh:SetSize(1.1, frame:GetHeight())
@@ -135,7 +141,6 @@ end
 
 function D4:HideGrid(frame)
     D4:AddHelper(frame, true)
-    D4:CreateGrid()
     if grid then grid:Hide() end
 end
 

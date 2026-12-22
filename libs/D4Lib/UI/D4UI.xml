@@ -7,6 +7,8 @@
 <Script file="D4UIWindow.lua"/>
 <Script file="D4UIBlizzOptions.lua"/>
 <Script file="D4UINavigation.lua"/>
+<Script file="D4UISideTabs.lua"/>
+<Script file="D4UISideTabPanels.lua"/>
 <Script file="D4UISearch.lua"/>
 <Script file="D4UICategory.lua"/>
 <Script file="D4UICheckbox.lua"/>

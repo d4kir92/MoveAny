@@ -65,10 +65,29 @@ function UI.WindowMixin:AddKeybind(tab)
 		button:SetText(holder.value)
 	end
 
+	local function SetPropagateSafe(propagate)
+		if InCombatLockdown and InCombatLockdown() then
+			if propagate and D4.SafeExec then
+				D4:SafeExec(function()
+					if not recording then
+						button:EnableKeyboard(false)
+						button:SetPropagateKeyboardInput(true)
+					end
+				end, "D4KeybindPropagate_" .. name)
+			end
+
+			return false
+		end
+
+		button:SetPropagateKeyboardInput(propagate)
+
+		return true
+	end
+
 	local function StopRecording()
 		recording = false
 		button:EnableKeyboard(false)
-		button:SetPropagateKeyboardInput(true)
+		SetPropagateSafe(true)
 		Display()
 	end
 
@@ -91,9 +110,10 @@ function UI.WindowMixin:AddKeybind(tab)
 		"OnClick",
 		function(sel, mouseButton)
 			if recording == false then
+				if InCombatLockdown and InCombatLockdown() then return end
 				recording = true
 				sel:EnableKeyboard(true)
-				sel:SetPropagateKeyboardInput(false)
+				SetPropagateSafe(false)
 				Display()
 
 				return

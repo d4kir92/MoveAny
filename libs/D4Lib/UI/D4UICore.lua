@@ -365,6 +365,7 @@ end
 function UI.WindowMixin:ResumeLayout()
     self.layoutSuspended = false
     self:Layout()
+    if self.LayoutSideTabs then self:LayoutSideTabs() end
 end
 
 function UI.WindowMixin:RefreshLanguage()
@@ -386,6 +387,7 @@ function UI.WindowMixin:RefreshLanguage()
 
     if self.search and self.search.Hint then self.search.Hint:SetText(UI:Text(self.search.hintLabel or "LID_SEARCH")) end
     if self.RefreshNav then self:RefreshNav() end
+    if self.RefreshSideTabs then self:RefreshSideTabs() end
     self:Layout()
 end
 

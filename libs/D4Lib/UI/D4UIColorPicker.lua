@@ -84,21 +84,15 @@ function UI.WindowMixin:AddColorPicker(tab)
                 return
             end
 
-            local legacy = D4:GetWoWBuild() ~= "RETAIL"
-            local opacity = holder.a
-            if legacy then opacity = 1 - opacity end
+            local origR, origG, origB, origA = holder.r, holder.g, holder.b, holder.a
+            local legacy = ColorPickerFrame.SetupColorPickerAndShow == nil
+            local opacity = legacy and (1 - origA) or origA
             D4:ShowColorPicker(
-                holder.r,
-                holder.g,
-                holder.b,
+                origR,
+                origG,
+                origB,
                 opacity,
-                function(restore)
-                    if restore then
-                        Commit(unpack(restore))
-
-                        return
-                    end
-
+                function()
                     local alpha = 1
                     if ColorPickerFrame.GetColorAlpha then
                         alpha = ColorPickerFrame:GetColorAlpha()
@@ -110,7 +104,11 @@ function UI.WindowMixin:AddColorPicker(tab)
                     if not hasOpacity then alpha = 1 end
                     local r, g, b = ColorPickerFrame:GetColorRGB()
                     Commit(r, g, b, alpha)
-                end
+                end,
+                function()
+                    Commit(origR, origG, origB, origA)
+                end,
+                hasOpacity
             )
         end
     )

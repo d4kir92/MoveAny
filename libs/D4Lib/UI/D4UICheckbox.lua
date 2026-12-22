@@ -35,7 +35,15 @@ function UI.WindowMixin:AddCheckbox(tab)
     element.whatsNewControl = tab.whatsNewControl
     if tab.tooltip then
         local tooltipTarget = row or cb
-        if not row then cb:SetHitRectInsets(0, UI.ROW - holder:GetWidth(), 0, 0) end
+        if not row then
+            local function UpdateHitRect()
+                local w = holder:GetWidth() or UI.ROW
+                cb:SetHitRectInsets(0, math.min(0, UI.ROW - w), 0, 0)
+            end
+
+            UpdateHitRect()
+            holder:HookScript("OnSizeChanged", UpdateHitRect)
+        end
         local function HideTooltip(sel)
             if GameTooltip:GetOwner() == sel then GameTooltip:Hide() end
         end

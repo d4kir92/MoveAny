@@ -21,6 +21,8 @@ so any string starting with `LID_` is translated and any other string is used as
 | `D4UIOrderList.lua` | `win:AddOrderList` |
 | `D4UIKeybind.lua` | `win:AddKeybind` |
 | `D4UINavigation.lua` | category sidebar (`navigation = true`) |
+| `D4UISideTabs.lua` | right-side settings tab rail, addon catalog, `win:AddSideTab` API |
+| `D4UISideTabPanels.lua` | built-in side-tab panels (What's New, Info & Help, Diagnostics, Discord & Links, Other Addons) |
 | `D4UIWhatsNew.lua` | `D4:CreateUIWhatsNew` |
 
 ## Usage

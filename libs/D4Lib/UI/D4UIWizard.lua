@@ -1,6 +1,15 @@
 local _, D4 = ...
 local UI = D4.UI
 
+local function GetButtonTextWidth(btn, fallback)
+    if btn == nil then return fallback or 120 end
+    if btn.GetTextWidth then return btn:GetTextWidth() or fallback or 120 end
+    local fs = btn.GetFontString and btn:GetFontString() or btn.Text
+    if fs and fs.GetStringWidth then return fs:GetStringWidth() or fallback or 120 end
+
+    return fallback or 120
+end
+
 function D4:CreateUIWizard(tab)
     tab = tab or {}
     local width = tab.width or 520
@@ -88,7 +97,7 @@ function D4:CreateUIWizard(tab)
         extraBtn = D4:CreateButton(name .. "ExtraFinish", win)
         extraBtn:SetHeight(24)
         extraBtn:SetText(UI:Text(tab.extraFinish.label))
-        extraBtn:SetWidth(math.max(140, (extraBtn:GetTextWidth() or 120) + 24))
+        extraBtn:SetWidth(math.max(140, math.ceil(GetButtonTextWidth(extraBtn, 120) + 24)))
         extraBtn:SetPoint("RIGHT", nextBtn, "LEFT", -8, 0)
         extraBtn:SetScript(
             "OnClick",
@@ -206,7 +215,7 @@ function D4:CreateUIWizard(tab)
         backBtn:SetText(UI:Text("LID_BACK"))
         if extraBtn and tab.extraFinish then
             extraBtn:SetText(UI:Text(tab.extraFinish.label))
-            extraBtn:SetWidth(math.max(140, (extraBtn:GetTextWidth() or 120) + 24))
+            extraBtn:SetWidth(math.max(140, math.ceil(GetButtonTextWidth(extraBtn, 120) + 24)))
         end
 
         for _, group in ipairs(self.groups) do
