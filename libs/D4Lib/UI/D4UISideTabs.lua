@@ -779,19 +779,57 @@ local function CreateSideTabButton(win, def)
     return tab
 end
 
-local function AnchorSideTabPanel(win, panel)
-    if panel == nil then return end
-    panel:ClearAllPoints()
-    panel:SetPoint("TOPLEFT", win, "TOPLEFT", (win.leftInset or 4) + 4, -PANEL_TOP)
-    panel:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -PANEL_RIGHT, PANEL_BOTTOM)
+local function IsProtectedInCombat(frame)
+    if frame == nil then return false end
+    if not (InCombatLockdown and InCombatLockdown()) then return false end
+    if frame.IsProtected == nil then return false end
+
+    return frame:IsProtected() == true
 end
 
-local function SetSettingsWidgetsShown(win, shown)
-    if win.header then win.header:SetShown(shown) end
-    if win.footer then win.footer:SetShown(shown) end
-    if win.nav then win.nav:SetShown(shown and (win.GetNavWidth and win:GetNavWidth() > 0 or false)) end
-    if win.scrollFrame then win.scrollFrame:SetShown(shown) end
-    if win.scrollBar then win.scrollBar:SetShown(shown) end
+local function AnchorSideTabPanel(win, panel)
+    if panel == nil then return end
+    local bottom = PANEL_BOTTOM
+    if win.footer and win.footer:IsShown() and (win.footerHeight or 0) > 0 then
+        bottom = PANEL_BOTTOM + win.footerHeight + 4
+    end
+
+    panel:ClearAllPoints()
+    panel:SetPoint("TOPLEFT", win, "TOPLEFT", (win.leftInset or 4) + 4, -PANEL_TOP)
+    panel:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -PANEL_RIGHT, bottom)
+end
+
+local SetSettingsWidgetsShown
+
+local function SetSettingsWidgetShown(win, frame, shown)
+    if frame == nil then return end
+    if IsProtectedInCombat(frame) then
+        if D4.SafeExec then
+            local winName = D4:GetName(win, true)
+            if winName == "" then winName = "D4UIWindow" end
+            D4:SafeExec(frame, function()
+                local wantSettings = (win.activeSideTab == nil or win.activeSideTab == "settings")
+                SetSettingsWidgetsShown(win, wantSettings)
+                if wantSettings then
+                    win:UpdateBodyLayout()
+                else
+                    win:LayoutSideTabPanels()
+                end
+            end, winName .. ":SideTabWidgets")
+        end
+
+        return
+    end
+
+    frame:SetShown(shown)
+end
+
+SetSettingsWidgetsShown = function(win, shown)
+    SetSettingsWidgetShown(win, win.header, shown)
+    SetSettingsWidgetShown(win, win.footer, shown)
+    SetSettingsWidgetShown(win, win.nav, shown and (win.GetNavWidth and win:GetNavWidth() > 0 or false))
+    SetSettingsWidgetShown(win, win.scrollFrame, shown)
+    SetSettingsWidgetShown(win, win.scrollBar, shown)
 end
 
 function UI.WindowMixin:SetDiscordUrl(url)

@@ -551,8 +551,10 @@ local function ForeachVarArgs(callback, ...)
     for x = 1, num do
         local ele = select(x, ...)
         if ele == nil then return end
-        local ret = callback(ele, x)
-        if ret then return ret end
+        if ele.IsForbidden == nil or not ele:IsForbidden() then
+            local ret = callback(ele, x)
+            if ret then return ret end
+        end
     end
 end
 
@@ -561,6 +563,8 @@ function D4:ForeachChildren(frame, callback, from)
         D4:MSG("[ForeachChildren] frame == nil", from)
         return
     end
+
+    if frame.IsForbidden ~= nil and frame:IsForbidden() then return end
 
     if frame.GetNumChildren == nil or frame.GetChildren == nil then
         D4:MSG("[ForeachChildren] frame.GetNumChildren == nil or  frame.GetChildren == nil", from)
@@ -579,6 +583,8 @@ function D4:ForeachRegions(frame, callback, from)
         D4:MSG("[ForeachRegions] frame == nil", from)
         return
     end
+
+    if frame.IsForbidden ~= nil and frame:IsForbidden() then return end
 
     if frame.GetNumRegions == nil or frame.GetRegions == nil then
         D4:MSG("[ForeachRegions] frame.GetNumRegions == nil or  frame.GetRegions == nil", from)
