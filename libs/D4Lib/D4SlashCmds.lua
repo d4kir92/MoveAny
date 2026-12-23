@@ -35,6 +35,7 @@ local DEV_PATTERNS = {
     "atlasviewer",
     "^/d4err",
     "^/d4bugs$",
+    "^/d4outdated$",
     "^/d4profile",
     "^/mapdocks$",
     "^/mappins$",

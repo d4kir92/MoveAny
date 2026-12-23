@@ -77,9 +77,15 @@ function D4:CreateGuildMap(options)
         tag = "G",
         scale = 10000,
         sendInterval = 10,
-        heartbeat = 30,
+        tickInterval = 5,
+        minSendGap = 5,
+        taxiInterval = 20,
+        heartbeat = 90,
+        afkHeartbeat = 150,
         moveEpsilon = 0.005,
-        expireOwn = 75,
+        expireOwn = 180,
+        startJitterMin = 2,
+        startJitterMax = 12,
         checkInterval = 0.1,
         memberInterval = 0.5,
         settleDelay = 0.25,
@@ -145,8 +151,8 @@ function D4:CreateGuildMap(options)
         memberDirty = false,
         lastSent = {},
         sources = {
-            MapUtils = 75,
-            GuildHelper = 75,
+            MapUtils = 180,
+            GuildHelper = 180,
             GuildMapDots = 15,
             GuildMap = 20,
             GuildAtlas = 150,
@@ -418,19 +424,67 @@ function D4:CreateGuildMap(options)
         return ok and (result == nil or result == true or result == 0)
     end
 
+    function Guild.GetOnlineCount()
+        if GetNumGuildMembers == nil then return 0 end
+        local now = GetTime()
+        if Guild.onlineCountTime ~= nil and now - Guild.onlineCountTime < 15 then return Guild.onlineCount or 0 end
+        local total, online = GetNumGuildMembers()
+        if D4:AnySecret(total, online) then return Guild.onlineCount or 0 end
+        local count = 0
+        if type(online) == "number" and online > 0 then
+            count = online
+        elseif type(total) == "number" and total > 0 and GetGuildRosterInfo ~= nil then
+            for index = 1, total do
+                local _, _, _, _, _, _, _, _, isOnline = GetGuildRosterInfo(index)
+                if not D4:AnySecret(isOnline) and isOnline then count = count + 1 end
+            end
+        end
+        if count > 0 or (type(total) == "number" and total > 0) then
+            Guild.onlineCount = count
+            Guild.onlineCountTime = now
+        end
+
+        return count
+    end
+
+    function Guild.GetMoveInterval()
+        local online = Guild.GetOnlineCount()
+        if online >= 150 then return 25 end
+        if online >= 80 then return 20 end
+        if online >= 30 then return 15 end
+
+        return Guild.sendInterval
+    end
+
     function Guild.Broadcast()
         if not Guild.CanSend() then return end
-        local mapID, x, y = Guild.GetOwnPosition()
-        if mapID == nil then return end
         local last = Guild.lastSent
         local now = GetTime()
-        local moved = last.mapID ~= mapID or last.x == nil or math.abs(last.x - x) > Guild.moveEpsilon or math.abs(last.y - y) > Guild.moveEpsilon
+        if last.time ~= nil and now - last.time < Guild.minSendGap then return end
+        local mapID, x, y = Guild.GetOwnPosition()
+        if mapID == nil then return end
         local taxi = UnitOnTaxi ~= nil and UnitOnTaxi("player")
         local faction = UnitFactionGroup("player")
+        local afk = UnitIsAFK ~= nil and UnitIsAFK("player")
         if Guild.IsSecret(taxi, faction) then return end
+        if Guild.IsSecret(afk) then afk = false end
         taxi = taxi and 1 or 0
+        afk = afk and true or false
         if faction ~= "Horde" and faction ~= "Alliance" then faction = "" end
-        if not moved and last.taxi == taxi and last.faction == faction and last.time ~= nil and now - last.time < Guild.heartbeat then return end
+        local zoneChanged = last.mapID == nil or last.mapID ~= mapID
+        local stateChanged = last.taxi ~= taxi or last.faction ~= faction
+        local moved = last.x == nil or math.abs(last.x - x) > Guild.moveEpsilon or math.abs(last.y - y) > Guild.moveEpsilon
+        local requiredGap
+        if zoneChanged or stateChanged then
+            requiredGap = Guild.minSendGap
+        elseif moved then
+            requiredGap = Guild.GetMoveInterval()
+            if taxi == 1 and requiredGap < Guild.taxiInterval then requiredGap = Guild.taxiInterval end
+        else
+            requiredGap = afk and Guild.afkHeartbeat or Guild.heartbeat
+        end
+        local gap = requiredGap > Guild.minSendGap and (requiredGap - 0.1) or Guild.minSendGap
+        if last.time ~= nil and now - last.time < gap then return end
         local _, class = UnitClass("player")
         local message = format("%s%d:%d:%d:%s:%d:%s:%d:%s", Guild.tag, mapID, x * Guild.scale + 0.5, y * Guild.scale + 0.5, class or "", UnitLevel("player") or 0, Guild.owner, taxi, faction)
         if Guild.Send(message) then last.mapID, last.x, last.y, last.time, last.taxi, last.faction = mapID, x, y, now, taxi, faction end
@@ -439,6 +493,7 @@ function D4:CreateGuildMap(options)
     function Guild.RefreshTicker()
         local isActive = Guild.IsActive()
         local inGuild = IsInGuild and IsInGuild() or false
+        local active = isActive and Guild.IsSharing() and inGuild
         if Guild.updater ~= nil then Guild.updater:SetShown(isActive) end
         if Guild.frame ~= nil then
             local wantAddon = isActive and inGuild
@@ -461,26 +516,42 @@ function D4:CreateGuildMap(options)
                 Guild.frame:UnregisterEvent("GROUP_ROSTER_UPDATE")
                 Guild.frame:UnregisterEvent("GUILD_ROSTER_UPDATE")
             end
+
+            if active and not Guild.zoneEventRegistered then
+                Guild.zoneEventRegistered = true
+                Guild.frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+            elseif not active and Guild.zoneEventRegistered then
+                Guild.zoneEventRegistered = false
+                Guild.frame:UnregisterEvent("ZONE_CHANGED_NEW_AREA")
+            end
         end
 
-        local active = isActive and Guild.IsSharing() and inGuild
-        if active and Guild.ticker == nil then
-            local now = GetTime and GetTime() or 0
-            if Guild.lastSent.time ~= nil and now - Guild.lastSent.time >= Guild.sendInterval then
-                Guild.lastSent.time = nil
+        if active and Guild.ticker == nil and not Guild.initialBroadcastPending then
+            Guild.tickerGen = (Guild.tickerGen or 0) + 1
+            local gen = Guild.tickerGen
+            Guild.initialBroadcastPending = true
+            local minDelay = Guild.startJitterMin or 2
+            local maxDelay = Guild.startJitterMax or 12
+            local delay = minDelay + math.random() * math.max(0, maxDelay - minDelay)
+            C_Timer.After(delay, function()
+                if Guild.tickerGen ~= gen then return end
+                Guild.initialBroadcastPending = false
+                local stillActive = Guild.IsActive() and Guild.IsSharing() and (IsInGuild and IsInGuild() or false)
+                if not stillActive then return end
+                Guild.Broadcast()
+                if Guild.ticker == nil then
+                    Guild.ticker = C_Timer.NewTicker(Guild.tickInterval, Guild.Broadcast)
+                end
+            end)
+        elseif not active then
+            if Guild.initialBroadcastPending then
+                Guild.tickerGen = (Guild.tickerGen or 0) + 1
+                Guild.initialBroadcastPending = false
             end
-
-            Guild.ticker = C_Timer.NewTicker(Guild.sendInterval, Guild.Broadcast)
-            if not Guild.initialBroadcastPending then
-                Guild.initialBroadcastPending = true
-                C_Timer.After(1, function()
-                    Guild.initialBroadcastPending = false
-                    Guild.Broadcast()
-                end)
+            if Guild.ticker ~= nil then
+                Guild.ticker:Cancel()
+                Guild.ticker = nil
             end
-        elseif not active and Guild.ticker ~= nil then
-            Guild.ticker:Cancel()
-            Guild.ticker = nil
         end
     end
 
@@ -1691,6 +1762,12 @@ function D4:CreateGuildMap(options)
             return
         end
 
+        if event == "ZONE_CHANGED_NEW_AREA" then
+            if Guild.ticker ~= nil then Guild.Broadcast() end
+
+            return
+        end
+
         if event == "GROUP_ROSTER_UPDATE" then
             Guild.dirty = true
 
@@ -1698,6 +1775,7 @@ function D4:CreateGuildMap(options)
         end
 
         if event == "GUILD_ROSTER_UPDATE" then
+            Guild.onlineCountTime = nil
             if WorldMapFrame:IsShown() then
                 Guild.QueueRoster()
             else
@@ -1707,13 +1785,45 @@ function D4:CreateGuildMap(options)
             return
         end
 
-        if event == "PLAYER_GUILD_UPDATE" then
+        if event == "PLAYER_LOGIN" then
+            local inGuild = IsInGuild and IsInGuild() and true or false
+            local guildName = inGuild and GetGuildInfo and GetGuildInfo("player") or nil
+            if not D4:AnySecret(guildName) then
+                if guildName == "" then guildName = nil end
+                Guild.lastGuildKnown = true
+                Guild.lastInGuild = inGuild
+                Guild.lastGuildName = guildName
+            end
+        elseif event == "PLAYER_GUILD_UPDATE" then
+            local unit = ...
+            if unit ~= nil and unit ~= "player" then return end
+            local inGuild = IsInGuild and IsInGuild() and true or false
+            local guildName = inGuild and GetGuildInfo and GetGuildInfo("player") or nil
+            if D4:AnySecret(guildName) then return end
+            if guildName == "" then guildName = nil end
+            if Guild.lastGuildKnown and Guild.lastInGuild == inGuild and guildName == Guild.lastGuildName then return end
+            if Guild.lastGuildKnown and Guild.lastInGuild and inGuild and guildName == nil then return end
+            if Guild.lastGuildKnown and Guild.lastInGuild and inGuild and Guild.lastGuildName == nil and guildName ~= nil then
+                Guild.lastGuildName = guildName
+                Guild.onlineCountTime = nil
+
+                return
+            end
+            Guild.lastGuildKnown = true
+            Guild.lastInGuild = inGuild
+            Guild.lastGuildName = guildName
+            Guild.onlineCount = nil
+            Guild.onlineCountTime = nil
+            Guild.lastSent.mapID = nil
             wipe(Guild.selfNames)
             wipe(Guild.selfSenderCache)
             Guild.selfSenderCacheSize = 0
             Guild.selfSenderKey = nil
             Guild.selfSenderOwn = nil
             Guild.ownRosterName = nil
+            Guild.leader = nil
+            wipe(Guild.online)
+            wipe(Guild.kinship)
             wipe(Guild.rosterZones)
             wipe(Guild.rosterLevels)
             wipe(Guild.statuses)
@@ -1723,7 +1833,7 @@ function D4:CreateGuildMap(options)
             Guild.rosterDirty = true
             Guild.rosterLoaded = nil
             Guild.dirty = true
-            if IsInGuild() and WorldMapFrame:IsShown() then Guild.RequestRoster() end
+            if inGuild and WorldMapFrame:IsShown() then Guild.RequestRoster() end
         end
         Guild.RefreshTicker()
     end
@@ -1743,6 +1853,7 @@ function D4:CreateGuildMap(options)
     Guild.frame:RegisterEvent("PLAYER_LOGIN")
     Guild.addonRegistered = false
     Guild.rosterEventsRegistered = false
+    Guild.zoneEventRegistered = false
     Guild.RefreshTicker()
     Guild.frame:SetScript("OnEvent", D4.ProfileEvent ~= nil and D4.ProfileEvent("guildmap OnEvent", Guild.OnEvent) or Guild.OnEvent)
     Guild.updater = CreateFrame("Frame", nil, WorldMapFrame)
