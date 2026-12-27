@@ -39,6 +39,8 @@ end
 local combatPending = {}
 function MoveAny:CanModify(frame)
 	if frame == nil then return false end
+	if frame.IsForbidden and frame:IsForbidden() then return false end
+	if frame.CanChangeProtectedState and not frame:CanChangeProtectedState() then return false end
 	if not InCombatLockdown() then return true end
 	if frame.IsProtected and frame:IsProtected() then return false end
 	return true
@@ -64,9 +66,9 @@ function MoveAny:UpdateVisi()
 			if visiTab[i] and abs[visiTab[i]] then
 				local bar = abs[visiTab[i]]
 				if i ~= 4 and barVisibles[i] or barVisibles[i] and barVisibles[i - 1] then
-					if not bar:IsShown() then bar:Show() end
+					if not bar:IsShown() then (bar.ShowBase or bar.Show)(bar) end
 				else
-					if bar:IsShown() then bar:Hide() end
+					if bar:IsShown() then (bar.HideBase or bar.Hide)(bar) end
 				end
 			end
 		end

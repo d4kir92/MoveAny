@@ -2451,16 +2451,23 @@ function MoveAny:RegisterWidgetRaw(tab)
 		local t = ctop or 0
 		local b = cbottom or 0
 		if frame.SetClampRectInsets then
-			hooksecurefunc(frame, "SetClampRectInsets", function(sel, ...)
+			local clampKey = "RegisterWidget SetClampRectInsets " .. tostring(name)
+			hooksecurefunc(frame, "SetClampRectInsets", function(sel, al, ar, at, ab)
 				if ma_scri[sel] then return end
-				ma_scri[sel] = true
-				sel:SetClampRectInsets(l, r, t, b)
 				local df = MoveAny:GetDragFromName(name)
-				if df then if tab.resizable then df:SetClampRectInsets(0, 0, 0, 0) else df:SetClampRectInsets(l, r, t, b) end end
-				ma_scri[sel] = false
+				if df then
+					if tab.resizable then
+						df:SetClampRectInsets(0, 0, 0, 0)
+					else
+						df:SetClampRectInsets(l, r, t, b)
+					end
+				end
+
+				if MoveAny:CanAccessValues(al, ar, at, ab) and al == l and ar == r and at == t and ab == b then return end
+				MoveAny:SafeSetClampRectInsets(sel, l, r, t, b, ma_scri, clampKey)
 			end)
 
-			frame:SetClampRectInsets(l, r, t, b)
+			MoveAny:SafeSetClampRectInsets(frame, l, r, t, b, ma_scri, clampKey)
 		end
 	end
 
@@ -2482,12 +2489,21 @@ function MoveAny:RegisterWidgetRaw(tab)
 	RegisterChildrenAlpha(frame)
 	if frame and frame.AuraContainer then RegisterChildrenAlpha(frame.AuraContainer) end
 
-	if frame.SetMovable then
-		frame:SetMovable(true)
-		if frame.SetUserPlaced and frame:IsMovable() then frame:SetUserPlaced(userplaced or false) end
+	local function applyMovableFlags()
+		if not MoveAny:CanModify(frame) then return end
+		if frame.SetMovable then
+			frame:SetMovable(true)
+			if frame.SetUserPlaced and frame:IsMovable() then frame:SetUserPlaced(userplaced or false) end
+		end
+
+		if frame.SetDontSavePosition then frame:SetDontSavePosition(true) end
 	end
 
-	if frame.SetDontSavePosition then frame:SetDontSavePosition(true) end
+	if MoveAny:CanModify(frame) then
+		applyMovableFlags()
+	else
+		MoveAny:SafeExec(frame, applyMovableFlags, "RegisterWidget Movable " .. tostring(name))
+	end
 	MoveAny:SetClampedToScreen(frame, true, "RegisterWidget 3")
 	if frame ~= TalkingHeadFrame and frame ~= Minimap and frame ~= MinimapCluster and frame.SetIgnoreParentAlpha ~= nil and MoveAny:GetParent(frame) ~= UIParent and MoveAny:GetParent(frame) ~= MoveAny:GetMainPanel() then frame:SetIgnoreParentAlpha(true) end
 	if not MoveAny:GetEleOption(name, "Hide", false, "Hide2") then
@@ -2578,20 +2594,34 @@ function MoveAny:RegisterWidgetRaw(tab)
 	end
 
 	if MoveAny:GetEleOption(name, "ClickThrough", false, "ClickThrough3") then
-		hooksecurefunc(frame, "EnableMouse", function(sel, bo)
-			if ma_enablemouse[sel] then return end
+		local clickKey = "RegisterWidget ClickThrough " .. tostring(name)
+		local function applyClickThrough(sel)
+			if not MoveAny:CanModify(sel) then return end
 			ma_enablemouse[sel] = true
 			sel:EnableMouse(false)
 			if sel.AuraContainer then
-				MoveAny:ForeachChildren(sel.AuraContainer, function(child) if C_Widget.IsWidget(child) then child:EnableMouse(false) end end, "EnableMouse 2")
+				MoveAny:ForeachChildren(sel.AuraContainer, function(child) if MoveAny:CanModify(child) and child.EnableMouse then child:EnableMouse(false) end end, "EnableMouse 2")
 			else
-				MoveAny:ForeachChildren(sel, function(child) if C_Widget.IsWidget(child) then child:EnableMouse(false) end end, "EnableMouse 1")
+				MoveAny:ForeachChildren(sel, function(child) if MoveAny:CanModify(child) and child.EnableMouse then child:EnableMouse(false) end end, "EnableMouse 1")
 			end
 
 			ma_enablemouse[sel] = false
+		end
+
+		hooksecurefunc(frame, "EnableMouse", function(sel, bo)
+			if ma_enablemouse[sel] then return end
+			if MoveAny:CanModify(sel) then
+				applyClickThrough(sel)
+			else
+				MoveAny:SafeExec(sel, function() applyClickThrough(sel) end, clickKey)
+			end
 		end)
 
-		frame:EnableMouse(false)
+		if MoveAny:CanModify(frame) then
+			applyClickThrough(frame)
+		else
+			MoveAny:SafeExec(frame, function() applyClickThrough(frame) end, clickKey)
+		end
 	end
 
 	local elesetpoint = false

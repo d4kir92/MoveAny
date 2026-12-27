@@ -4346,14 +4346,14 @@ function MoveAny:LoadAddon()
 				if MoveAny:IsEnabled("CHATEDITBOX", false) then
 					local ceb = _G["ChatFrame" .. i .. "EditBox"]
 					if ceb then
-						hooksecurefunc(ceb, "SetClampRectInsets", function(sel)
+						local cebClampKey = "ChatEditBox SetClampRectInsets " .. i
+						hooksecurefunc(ceb, "SetClampRectInsets", function(sel, al, ar, at, ab)
 							if ma_setclamprectinsets[sel] then return end
-							ma_setclamprectinsets[sel] = true
-							sel:SetClampRectInsets(2, 2, 2, 2)
-							ma_setclamprectinsets[sel] = false
+							if MoveAny:CanAccessValues(al, ar, at, ab) and al == 2 and ar == 2 and at == 2 and ab == 2 then return end
+							MoveAny:SafeSetClampRectInsets(sel, 2, 2, 2, 2, ma_setclamprectinsets, cebClampKey)
 						end)
 
-						ceb:SetClampRectInsets(2, 2, 2, 2)
+						MoveAny:SafeSetClampRectInsets(ceb, 2, 2, 2, 2, ma_setclamprectinsets, cebClampKey)
 					end
 				end
 			end)
@@ -4431,14 +4431,14 @@ function MoveAny:LoadAddon()
 							["cbottom"] = cbottom,
 						})
 					elseif cf.SetClampRectInsets and MoveAny:IsEnabled("CHAT" .. 1, false) then
-						hooksecurefunc(cf, "SetClampRectInsets", function(sel, ...)
+						local cfClampKey = "ChatFrame SetClampRectInsets " .. x
+						hooksecurefunc(cf, "SetClampRectInsets", function(sel, al, ar, at, ab)
 							if cfTab[sel] then return end
-							cfTab[sel] = true
-							sel:SetClampRectInsets(cleft, cright, ctop, cbottom)
-							cfTab[sel] = false
+							if MoveAny:CanAccessValues(al, ar, at, ab) and al == cleft and ar == cright and at == ctop and ab == cbottom then return end
+							MoveAny:SafeSetClampRectInsets(sel, cleft, cright, ctop, cbottom, cfTab, cfClampKey)
 						end)
 
-						cf:SetClampRectInsets(cleft, cright, ctop, cbottom)
+						MoveAny:SafeSetClampRectInsets(cf, cleft, cright, ctop, cbottom, cfTab, cfClampKey)
 					end
 				end
 			end)
@@ -4845,30 +4845,58 @@ function MoveAny:LoadAddon()
 
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("MAPETFRAME", false) then
-				MAPetFrame = CreateFrame("FRAME", "MAPetFrame", MoveAny:GetMainPanel())
-				if PetFrame:GetSize() then MAPetFrame:SetSize(PetFrame:GetSize()) end
-				local p1, p2, p3, p4, p5 = PetFrame:GetPoint()
-				if p1 and p3 then
-					MAPetFrame:SetPoint(p1, p2, p3, p4, p5)
-				else
-					MAPetFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+				local petFrameHooked = false
+				local SetupPetFrame
+				SetupPetFrame = function()
+					local emEnabled, emForced = MoveAny:IsInEditModeEnabled("MAPetFrame")
+					if emEnabled and not emForced then
+						MoveAny:RegisterWidget({
+							["name"] = "MAPetFrame",
+							["lstr"] = "LID_PETFRAME",
+							["userplaced"] = true,
+							["editModeReload"] = SetupPetFrame
+						})
+
+						return
+					end
+
+					local maPetFrame = _G["MAPetFrame"]
+					if maPetFrame == nil then
+						maPetFrame = CreateFrame("FRAME", "MAPetFrame", MoveAny:GetMainPanel())
+						if PetFrame:GetSize() then maPetFrame:SetSize(PetFrame:GetSize()) end
+						local p1, p2, p3, p4, p5 = PetFrame:GetPoint()
+						if p1 and p3 then
+							maPetFrame:SetPoint(p1, p2, p3, p4, p5)
+						else
+							maPetFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+						end
+
+						hooksecurefunc(maPetFrame, "SetAlpha", function(sel, alpha) PetFrame:SetAlpha(alpha) end)
+					end
+
+					if not petFrameHooked then
+						petFrameHooked = true
+						local secureFlagPetFrame = false
+						local petPointFunc = PetFrame.SetPointBase and "SetPointBase" or "SetPoint"
+						hooksecurefunc(PetFrame, petPointFunc, function(sel, ...)
+							if secureFlagPetFrame then return end
+							if MoveAny:IsEditModeConflict("MAPetFrame") then return end
+							secureFlagPetFrame = true
+							MoveAny:SetPoint(sel, "CENTER", maPetFrame, "CENTER", 0, 0)
+							secureFlagPetFrame = false
+						end)
+					end
+
+					MoveAny:SetPoint(PetFrame, "CENTER", maPetFrame, "CENTER", 0, 0)
+					MoveAny:RegisterWidget({
+						["name"] = "MAPetFrame",
+						["lstr"] = "LID_PETFRAME",
+						["userplaced"] = true,
+						["editModeReload"] = SetupPetFrame
+					})
 				end
 
-				hooksecurefunc(MAPetFrame, "SetAlpha", function(sel, alpha) PetFrame:SetAlpha(alpha) end)
-				local secureFlagPetFrame = false
-				hooksecurefunc(PetFrame, "SetPoint", function(sel, ...)
-					if secureFlagPetFrame then return end
-					secureFlagPetFrame = true
-					MoveAny:SetPoint(sel, "CENTER", MAPetFrame, "CENTER", 0, 0)
-					secureFlagPetFrame = false
-				end)
-
-				MoveAny:SetPoint(PetFrame, "CENTER", MAPetFrame, "CENTER", 0, 0)
-				MoveAny:RegisterWidget({
-					["name"] = "MAPetFrame",
-					["lstr"] = "LID_PETFRAME",
-					["userplaced"] = true
-				})
+				SetupPetFrame()
 			end
 		end)
 
