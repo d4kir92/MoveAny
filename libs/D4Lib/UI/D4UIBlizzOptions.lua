@@ -26,24 +26,18 @@ end
 local function CloseBlizzOptions()
     if InCombatLockdown and InCombatLockdown() then return end
     if SettingsPanel and SettingsPanel:IsShown() then
-        if HideUIPanel then
-            HideUIPanel(SettingsPanel)
-        else
-            SettingsPanel:Hide()
-        end
+        if D4.IsGamepadUI and D4:IsGamepadUI() then return end
+        if D4.GetWoWBuild and D4:GetWoWBuild() ~= "RETAIL" then return end
+        if SettingsPanel.IsForbidden and SettingsPanel:IsForbidden() then return end
+        if SettingsPanel.HasUnappliedSettings and SettingsPanel:HasUnappliedSettings() then return end
+        SettingsPanel:Hide()
     elseif InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() then
-        if HideUIPanel then
-            HideUIPanel(InterfaceOptionsFrame)
-        else
+        if not (InterfaceOptionsFrame.IsForbidden and InterfaceOptionsFrame:IsForbidden()) then
             InterfaceOptionsFrame:Hide()
         end
 
-        if GameMenuFrame and GameMenuFrame:IsShown() then
-            if HideUIPanel then
-                HideUIPanel(GameMenuFrame)
-            else
-                GameMenuFrame:Hide()
-            end
+        if GameMenuFrame and GameMenuFrame:IsShown() and not (GameMenuFrame.IsForbidden and GameMenuFrame:IsForbidden()) then
+            GameMenuFrame:Hide()
         end
     end
 end
