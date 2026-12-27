@@ -91,9 +91,10 @@ local noHiddenParent = {
 }
 
 local function TrySetHiddenParent(frame)
+	if not MoveAny:CanModify(frame) then return false end
 	return pcall(function()
 		local parent = frame:GetParent()
-		if parent ~= MoveAny:GetHidden() then oldsethiddenparent[frame] = parent end
+		if parent ~= MoveAny:GetHidden() and oldsethiddenparent[frame] == nil then oldsethiddenparent[frame] = parent end
 		frame:SetParent(MoveAny:GetHidden())
 	end)
 end
@@ -103,104 +104,136 @@ local function onCreateFrameHideCheck(_, _, parent)
 	if sethidden[parent] then MoveAny:HideFrame(parent) end
 end
 
-function MoveAny:HideFrame(frame)
-	sethidden[frame] = true
-	if sethiddenCanHide[frame] == nil then sethiddenCanHide[frame] = not (frame.IsProtected and frame:IsProtected()) end
-	if InCombatLockdown() and frame:IsProtected() then
-		MoveAny:After(0.1, function() MoveAny:HideFrame(frame) end, "HideFrame After")
-	else
-		frame:EnableMouse(false)
+local function SetupHiddenParentHooks(frame)
+	sethiddenCanParent[frame] = true
+	sethiddenParent[frame] = true
+	local setparent = false
+	local function ReparentToHidden(sel)
+		if sethidden[sel] == nil or setparent then return end
+		if not MoveAny:CanModify(sel) then return end
+		if sel:GetParent() == MoveAny:GetHidden() then return end
+		setparent = true
+		pcall(sel.SetParent, sel, MoveAny:GetHidden())
+		setparent = false
 	end
 
+	hooksecurefunc(frame, "SetParent", function(sel)
+		if sethidden[sel] == nil or setparent then return end
+		if sel:GetParent() == MoveAny:GetHidden() then return end
+		if MoveAny:CanModify(sel) then
+			ReparentToHidden(sel)
+		else
+			if sel.SetAlpha then sel:SetAlpha(0) end
+			if sel.IsProtected then MoveAny:SafeExec(sel, function() ReparentToHidden(sel) end, "HideFrame SetParent " .. tostring(sel)) end
+		end
+	end)
+
+	if not sethiddenCanHide[frame] then return end
+	local hideAgainPending = false
+	local function HideAgainNow(sel)
+		if sethidden[sel] == nil then return end
+		if not MoveAny:CanModify(sel) then
+			if hideAgainPending then return end
+			hideAgainPending = true
+			MoveAny:After(0.1, function()
+				hideAgainPending = false
+				HideAgainNow(sel)
+			end, "HideFrame HideAgain")
+			return
+		end
+
+		(sel.HideBase or sel.Hide)(sel)
+	end
+
+	local function HideAgain(sel, shown)
+		if sethidden[sel] == nil then return end
+		oldsethiddenshown[sel] = shown ~= false
+		HideAgainNow(sel)
+	end
+
+	hooksecurefunc(frame, "Show", HideAgain)
+	if frame.SetShown then hooksecurefunc(frame, "SetShown", HideAgain) end
+end
+
+local function HideAlphaChild(child)
+	child:SetIgnoreParentAlpha(false)
+	child:SetAlpha(0)
+	if MoveAny:CanModify(child) and child.EnableMouse then child:EnableMouse(false) end
+end
+
+local function DisableMouseChild(child)
+	if MoveAny:CanModify(child) and child.EnableMouse then child:EnableMouse(false) end
+end
+
+local function SetupHiddenAlphaHooks(frame)
+	local setalpha = false
+	hooksecurefunc(frame, "SetAlpha", function(sel)
+		if sethidden[sel] == nil or setalpha then return end
+		setalpha = true
+		sel:SetAlpha(0)
+		if MoveAny:CanModify(sel) and sel.EnableMouse then sel:EnableMouse(false) end
+		if sel.GetChildren then MoveAny:ForeachChildren(sel, HideAlphaChild, "HideFrame ForeachChildren 1") end
+		setalpha = false
+	end)
+
+	hooksecurefunc(frame, "Show", function(sel)
+		if sethidden[sel] == nil then return end
+		MoveAny:HideFrame(sel)
+	end)
+
+	local enableMouse = false
+	local function DisableMouseHidden(sel)
+		if sethidden[sel] == nil or enableMouse then return end
+		if not MoveAny:CanModify(sel) then return end
+		enableMouse = true
+		if sel.EnableMouse then sel:EnableMouse(false) end
+		if sel.GetChildren then MoveAny:ForeachChildren(sel, DisableMouseChild, "HideFrame ForeachChildren 3") end
+		enableMouse = false
+	end
+
+	hooksecurefunc(frame, "EnableMouse", function(sel, enabled)
+		if sethidden[sel] == nil or enableMouse or enabled == false then return end
+		if MoveAny:CanModify(sel) then
+			DisableMouseHidden(sel)
+		elseif sel.IsProtected then
+			MoveAny:SafeExec(sel, function() DisableMouseHidden(sel) end, "HideFrame EnableMouse " .. tostring(sel))
+		end
+	end)
+
+	if not createFrameHookRegistered then
+		createFrameHookRegistered = true
+		hooksecurefunc("CreateFrame", onCreateFrameHideCheck)
+	end
+end
+
+function MoveAny:HideFrame(frame)
+	if frame == nil or (frame.IsForbidden and frame:IsForbidden()) then return end
+	sethidden[frame] = true
+	if sethiddenCanHide[frame] == nil then sethiddenCanHide[frame] = not (frame.IsProtected and frame:IsProtected()) end
+	if frame.SetAlpha then frame:SetAlpha(0) end
+	if not MoveAny:CanModify(frame) then
+		if frame.IsProtected then
+			MoveAny:SafeExec(frame, function()
+				if sethidden[frame] and MoveAny:CanModify(frame) then MoveAny:HideFrame(frame) end
+			end, "HideFrame " .. tostring(frame))
+		end
+
+		return
+	end
+
+	if frame.EnableMouse then frame:EnableMouse(false) end
 	if sethiddenSetup[frame] == nil then
 		sethiddenSetup[frame] = true
 		local ok = not noHiddenParent[frame:GetName() or ""] and TrySetHiddenParent(frame)
 		if ok then
-			sethiddenCanParent[frame] = true
-			sethiddenParent[frame] = true
-			local setparent = false
-			hooksecurefunc(frame, "SetParent", function(sel)
-				if sethidden[sel] == nil then return end
-				if setparent then return end
-				setparent = true
-				sel:SetParent(MoveAny:GetHidden())
-				setparent = false
-			end)
-
-			if sethiddenCanHide[frame] then
-				local hideAgainPending = false
-				local function HideAgainNow(sel)
-					if sethidden[sel] == nil then return end
-					if not MoveAny:CanModify(sel) then
-						if hideAgainPending then return end
-						hideAgainPending = true
-						MoveAny:After(0.1, function()
-							hideAgainPending = false
-							HideAgainNow(sel)
-						end, "HideFrame HideAgain")
-						return
-					end
-
-					(sel.HideBase or sel.Hide)(sel)
-				end
-
-				local function HideAgain(sel, shown)
-					if sethidden[sel] == nil then return end
-					oldsethiddenshown[sel] = shown ~= false
-					HideAgainNow(sel)
-				end
-
-				hooksecurefunc(frame, "Show", HideAgain)
-				if frame.SetShown then hooksecurefunc(frame, "SetShown", HideAgain) end
-			end
+			SetupHiddenParentHooks(frame)
 		else
-			local setalpha = false
-			hooksecurefunc(frame, "SetAlpha", function(sel, alpha)
-				if sethidden[sel] == nil then return end
-				if setalpha then return end
-				setalpha = true
-				sel:SetAlpha(0)
-				if not InCombatLockdown() then sel:EnableMouse(false) end
-				if sel.GetChildren then
-					MoveAny:ForeachChildren(sel, function(child)
-						child:SetIgnoreParentAlpha(false)
-						child:SetAlpha(0)
-						if not InCombatLockdown() then child:EnableMouse(false) end
-					end, "HideFrame ForeachChildren 1")
-				end
-
-				setalpha = false
-			end)
-
-			hooksecurefunc(frame, "Show", function(sel)
-				if sethidden[sel] == nil then return end
-				MoveAny:HideFrame(sel)
-			end)
-
-			local enableMouse = false
-			hooksecurefunc(frame, "EnableMouse", function(sel, alpha)
-				if sethidden[sel] == nil then return end
-				if enableMouse then return end
-				enableMouse = true
-				sel:EnableMouse(false)
-				if sel.GetChildren then MoveAny:ForeachChildren(sel, function(child) if not InCombatLockdown() then child:EnableMouse(false) end end, "HideFrame ForeachChildren 3") end
-				enableMouse = false
-			end)
-
-			if not createFrameHookRegistered then
-				createFrameHookRegistered = true
-				hooksecurefunc("CreateFrame", onCreateFrameHideCheck)
-			end
+			SetupHiddenAlphaHooks(frame)
 		end
 	end
 
-	frame:SetAlpha(0)
 	if sethiddenCanParent[frame] then
-		if sethiddenParent[frame] == nil then
-			sethiddenParent[frame] = true
-			TrySetHiddenParent(frame)
-		end
-
+		if (sethiddenParent[frame] == nil or frame:GetParent() ~= MoveAny:GetHidden()) and TrySetHiddenParent(frame) then sethiddenParent[frame] = true end
 		if sethiddenCanHide[frame] and MoveAny:CanModify(frame) then
 			if oldsethiddenshown[frame] == nil then oldsethiddenshown[frame] = frame:IsShown() end
 			(frame.HideBase or frame.Hide)(frame)
@@ -209,31 +242,34 @@ function MoveAny:HideFrame(frame)
 end
 
 function MoveAny:ShowFrame(frame)
+	if frame == nil or (frame.IsForbidden and frame:IsForbidden()) then return end
 	sethidden[frame] = nil
+	if frame.SetAlpha then frame:SetAlpha(1) end
+	if not MoveAny:CanModify(frame) then
+		if frame.IsProtected then
+			MoveAny:SafeExec(frame, function()
+				if sethidden[frame] == nil and MoveAny:CanModify(frame) then MoveAny:ShowFrame(frame) end
+			end, "ShowFrame " .. tostring(frame))
+		end
+
+		return
+	end
+
 	if sethiddenParent[frame] then
 		sethiddenParent[frame] = nil
 		pcall(function()
-			frame:SetParent(oldsethiddenparent[frame] or MoveAny:GetMainPanel())
+			local target = oldsethiddenparent[frame] or MoveAny:GetMainPanel()
+			if frame:GetParent() ~= target then frame:SetParent(target) end
 			oldsethiddenparent[frame] = nil
 		end)
 	end
 
 	if oldsethiddenshown[frame] ~= nil then
-		if not MoveAny:CanModify(frame) then
-			MoveAny:After(0.1, function() MoveAny:ShowFrame(frame) end, "ShowFrame")
-			return
-		end
-
 		if oldsethiddenshown[frame] then frame:Show() end
 		oldsethiddenshown[frame] = nil
 	end
 
-	frame:SetAlpha(1)
-	if not InCombatLockdown() then
-		frame:EnableMouse(true)
-	else
-		MoveAny:After(0.1, function() MoveAny:ShowFrame(frame) end, "ShowFrame")
-	end
+	if frame.EnableMouse then frame:EnableMouse(true) end
 end
 
 --[[ HIDEPANEL ]]
