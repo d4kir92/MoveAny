@@ -17,6 +17,22 @@ function MoveAny:GetDragFrames()
 	return MADF
 end
 
+function MoveAny:SafeSetClampRectInsets(frame, l, r, t, b, guardTab, deferKey)
+	if not C_Widget.IsWidget(frame) or frame.SetClampRectInsets == nil then return end
+	local function apply()
+		if not MoveAny:CanModify(frame) then return end
+		if guardTab then guardTab[frame] = true end
+		pcall(frame.SetClampRectInsets, frame, l, r, t, b)
+		if guardTab then guardTab[frame] = false end
+	end
+
+	if MoveAny:CanModify(frame) then
+		apply()
+	elseif deferKey then
+		MoveAny:SafeExec(frame, apply, deferKey)
+	end
+end
+
 MoveAny.LANGUAGES = {{"English", "enUS"}, {"Deutsch", "deDE"}, {"Español (España)", "esES"}, {"Español (México)", "esMX"}, {"Français", "frFR"}, {"Italiano", "itIT"}, {"한국어", "koKR"}, {"Português (Brasil)", "ptBR"}, {"Русский", "ruRU"}, {"简体中文", "zhCN"}, {"繁體中文", "zhTW"}}
 local languageNames = {}
 for _, info in ipairs(MoveAny.LANGUAGES) do

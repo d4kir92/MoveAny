@@ -87,6 +87,20 @@ local function MASetEnableMouse(frame, enable, deferKey, syncShownAfterCombat)
 	end
 end
 
+local function MASetScale(frame, scale, deferKey)
+	if not C_Widget.IsWidget(frame) or not frame.SetScale or type(scale) ~= "number" or scale <= 0 then return false end
+	if MACanChangeProtectedState(frame) then
+		(frame.SetScaleBase or frame.SetScale)(frame, scale)
+		return true
+	elseif deferKey then
+		MoveAny:SafeExec(frame, function()
+			if MACanChangeProtectedState(frame) then (frame.SetScaleBase or frame.SetScale)(frame, scale) end
+		end, deferKey)
+	end
+
+	return false
+end
+
 local function MAIsGamepadUI()
 	return InputUtil ~= nil and InputUtil.IsGamepadUIEnabled ~= nil and InputUtil.IsGamepadUIEnabled() == true
 end
@@ -147,12 +161,14 @@ function MoveAny:UpdateCurrentWindow()
 		if currentWindow then
 			if updatingFrame then return end
 			updatingFrame = true
-			if not currentWindow:IsShown() then
-				currentWindow:SetAlpha(1)
+			if not currentWindow:IsShown() or not MACanChangeProtectedState(currentWindow) then
+				if not currentWindow:IsShown() then currentWindow:SetAlpha(1) end
 				currentWindowName = nil
 				prevMouseX = nil
 				prevMouseY = nil
 				GameTooltip:Hide()
+				updatingFrame = false
+				return
 			end
 
 			if currentWindowName ~= nil and MoveAny:IsEnabled("SCALEFRAMES", true) then
@@ -160,7 +176,6 @@ function MoveAny:UpdateCurrentWindow()
 				if curMouseX and curMouseY and prevMouseX and prevMouseY then
 					local deltaX = curMouseX - prevMouseX
 					local deltaY = curMouseY - prevMouseY
-					-- Die Achse mit der größeren Bewegung auswählen
 					local delta
 					if math.abs(deltaX) > math.abs(deltaY) then
 						delta = deltaX
@@ -173,13 +188,8 @@ function MoveAny:UpdateCurrentWindow()
 					local newScale = currentWindow:GetScale() + scaleChange
 					newScale = MoveAny:MClamp(newScale, 0.5, 2.5)
 					newScale = tonumber(string.format("%.3f", newScale)) or 1
-					currentWindow:SetScale(newScale)
-					if currentWindow.isMaximized and newScale > 1 then
-						newScale = 1
-						currentWindow:SetScale(newScale)
-					end
-
-					MoveAny:SetFrameScale(currentWindowName, newScale)
+					if currentWindow.isMaximized and newScale > 1 then newScale = 1 end
+					if MASetScale(currentWindow, newScale) then MoveAny:SetFrameScale(currentWindowName, newScale) end
 				end
 
 				prevMouseX, prevMouseY = curMouseX, curMouseY
@@ -522,7 +532,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 								offsetb = 23
 							end
 
-							WorldMapFrame:SetClampRectInsets(offsetl, -offsetr, -offsett, offsetb)
+							MoveAny:SafeSetClampRectInsets(WorldMapFrame, offsetl, -offsetr, -offsett, offsetb, nil, "MoveFrames WorldMap ClampRect")
 							WorldMapFrameMove:SetClampRectInsets(offsetl, -offsetr, -offsett, offsetb)
 						end
 
@@ -561,8 +571,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 									if dbp1 and dbp3 then
 										MoveAny:SetPoint(frame, dbp1, nil, dbp3, dbp4, dbp5)
 									else
-										frame:ClearAllPoints()
-										frame:SetPoint("BOTTOMLEFT", "UIParent", "BOTTOMLEFT", mx, my)
+										MoveAny:SetPoint(frame, "BOTTOMLEFT", "UIParent", "BOTTOMLEFT", mx, my)
 									end
 								end
 
@@ -595,7 +604,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 							if frame:HasScript("OnMouseUp") then frame:SetScript("OnMouseUp", function() end) end
 						end
 					else
-						frame:SetMovable(true)
+						if MACanChangeProtectedState(frame) then frame:SetMovable(true) end
 					end
 
 					if name == "StopwatchFrame" and not gamepadUI then
@@ -637,6 +646,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 							end)
 						elseif (MoveAny:IsEnabled("FRAMESKEYSCALE", false) and MoveAny:IsFrameKeyDown() and btn == "RightButton") or (not MoveAny:IsEnabled("FRAMESKEYSCALE", false) and btn == "RightButton") then
 							pcall(function()
+								if not MACanChangeProtectedState(frame) then return end
 								currentWindowName = name
 								MoveAny:UpdateCurrentWindow()
 								GameTooltip:Hide()
@@ -652,7 +662,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 							pcall(function()
 								MoveAny:SaveFramePointToDB(name, nil, nil, nil, nil, nil)
 								MoveAny:SetFrameScale(name, nil)
-								frame:SetScale(1)
+								MASetScale(frame, 1, "MoveFrames ResetScale " .. name)
 								MoveAny:MSG("[" .. name .. "] is reset, reopen the frame.")
 							end)
 						else
@@ -717,12 +727,10 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 						if masetscale_frame[sel] then return end
 						masetscale_frame[sel] = true
 						MoveAny:SafeExec(sel, function()
-							if name == "LootFrame" and MoveAny:IsEnabled("SCALELOOTFRAME", false) == false then return end
-							if MoveAny:GetFrameScale(name) or (scale and type(scale) == "number") then
+							if (name ~= "LootFrame" or MoveAny:IsEnabled("SCALELOOTFRAME", false) ~= false) and (MoveAny:GetFrameScale(name) or (scale and type(scale) == "number")) then
 								local sca = MoveAny:GetFrameScale(name) or scale
 								if sel.isMaximized and sca and sca > 1 then sca = 1 end
-								--scale > 0.001 fix for TSM - TradeSkillMaster, they "hide" it with low scale
-								if MoveAny:IsEnabled("SCALEFRAMES", true) and sca and type(sca) == "number" and sca > 0 and (currentWindowName == nil) and scale > 0.001 then sel:SetScale(sca) end
+								if MoveAny:IsEnabled("SCALEFRAMES", true) and sca and type(sca) == "number" and sca > 0 and (currentWindowName == nil) and type(scale) == "number" and scale > 0.001 and MACanChangeProtectedState(sel) then (sel.SetScaleBase or sel.SetScale)(sel, sca) end
 							end
 
 							masetscale_frame[sel] = false
@@ -730,21 +738,23 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 					end)
 
 					if MoveAny:IsEnabled("SCALEFRAMES", true) then
-						if MoveAny:GetFrameScale(name) and MoveAny:GetFrameScale(name) > 0 then
-							if frame:GetHeight() * MoveAny:GetFrameScale(name) > GetScreenHeight() then
-								frame:SetScale(MoveAny:GetFrameScale(name))
+						local savedScale = MoveAny:GetFrameScale(name)
+						if savedScale and savedScale > 0 then
+							if frame:GetHeight() * savedScale > GetScreenHeight() then
+								MASetScale(frame, savedScale, "MoveFrames InitScale " .. name)
 								MoveAny:After(4, function()
-									if frame:GetHeight() * MoveAny:GetFrameScale(name) > GetScreenHeight() then
+									local curSaved = MoveAny:GetFrameScale(name)
+									if curSaved and curSaved > 0 and frame:GetHeight() * curSaved > GetScreenHeight() then
 										if GetScreenHeight() / frame:GetHeight() > 0 then MoveAny:SetFrameScale(name, GetScreenHeight() / frame:GetHeight()) end
-										frame:SetScale(MoveAny:GetFrameScale(name))
+										MASetScale(frame, MoveAny:GetFrameScale(name), "MoveFrames ClampScale " .. name)
 									end
 								end, "SCALEFRAMES")
-							elseif MoveAny:GetFrameScale(name) and MoveAny:GetFrameScale(name) > 0 then
-								frame:SetScale(MoveAny:GetFrameScale(name))
+							else
+								MASetScale(frame, savedScale, "MoveFrames InitScale " .. name)
 							end
 						else
 							local scale = frame:GetScale()
-							if scale and scale > 0 then frame:SetScale(scale) end
+							if scale and scale > 0 then MASetScale(frame, scale, "MoveFrames InitScale " .. name) end
 						end
 					end
 
@@ -754,7 +764,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 							local w, h = frame:GetSize()
 							local multiPoint = MoveAny.IsWotLK335 and frame:GetNumPoints() > 1
 							MoveAny:SetPoint(frame, p1, p2, p3, p4, p5)
-							if multiPoint and w and h and w > 0 and h > 0 then frame:SetSize(w, h) end
+							if multiPoint and w and h and w > 0 and h > 0 and MACanChangeProtectedState(frame) then frame:SetSize(w, h) end
 						end
 					end
 				elseif frame ~= nil and C_Widget.IsWidget(frame) and waitingFrames[name] == nil and frame.Show then
