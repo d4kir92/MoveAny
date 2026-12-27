@@ -136,6 +136,7 @@ function MoveAny:HookEditModeBarSetup()
 	}
 
 	hooksecurefunc(accountSettings, "EditModeFrameSetup", function(sel)
+		if InCombatLockdown() then return end
 		for _, info in ipairs(bars) do
 			local bar = _G[info.bar]
 			if bar and MoveAny:GetDragFromName(info.ele) and MoveAny:IsEnabled(info.key, false, true) then
@@ -143,7 +144,7 @@ function MoveAny:HookEditModeBarSetup()
 				if not enabled and not forced then
 					local cb = sel.settingsCheckButtons and sel.settingsCheckButtons[info.bar]
 					if cb and cb:IsControlChecked() then cb:SetControlChecked(false) end
-					if bar.Selection then bar.Selection:Hide() end
+					if bar.Selection and MoveAny:CanModify(bar.Selection) then bar.Selection:Hide() end
 				end
 			end
 		end
@@ -2477,10 +2478,7 @@ function MoveAny:RegisterWidgetRaw(tab)
 	local function RegisterChildrenAlpha(container)
 		if container and container.GetChildren then
 			MoveAny:ForeachChildren(container, function(child)
-				function child:GetMAEle()
-					return frame
-				end
-
+				if child == frame.Selection then return end
 				MoveAny:RegisterChildAlphaFrame(child, frame)
 			end, "GetMAEle 1")
 		end

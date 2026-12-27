@@ -11,6 +11,7 @@ local incombat = nil
 local inpetbattle = nil
 local isstealthed = nil
 local lastEle = nil
+local hookedAlphaFrames = {}
 local hookedChildren = {}
 local hoverSets = {}
 local maFrameShow = {}
@@ -97,8 +98,8 @@ function MoveAny:AddAlphaFrame(frame)
     if MAAFS[frame] then return end
     MAAF[#MAAF + 1] = frame
     MAAFS[frame] = true
-    if frame.maAlphaHooked or not frame:IsMouseEnabled() then return end
-    frame.maAlphaHooked = true
+    if hookedAlphaFrames[frame] or not frame:IsMouseEnabled() then return end
+    hookedAlphaFrames[frame] = true
     local onEnter, onLeave = makeAlphaEnterLeave(frame)
     frame:HookScript("OnEnter", onEnter)
     frame:HookScript("OnLeave", onLeave)

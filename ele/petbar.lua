@@ -7,6 +7,7 @@ local bar = nil
 local petbarReady = false
 function MoveAny:UpdatePetBar()
 	if bar then
+		if bar == PetActionBar and MoveAny:IsEditModeConflict("PetActionBar") then return end
 		-- Masque
 		if LibStub then
 			local MSQ = LibStub("Masque", true)
@@ -59,6 +60,10 @@ end, "UpdatePetBar")
 
 function MoveAny:InitPetBar()
 	if MoveAny:IsEnabled("PETBAR", false) then
+		if PetActionBar then
+			local enabled, forced = MoveAny:IsInEditModeEnabled("PetActionBar")
+			if enabled and not forced then return end
+		end
 		if not PetActionBar then
 			bar = CreateFrame("Frame", "MAPetBar", MoveAny:GetMainPanel())
 			bar:SetPoint("BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 110)

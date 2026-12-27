@@ -3923,7 +3923,10 @@ function MoveAny:LoadAddon()
 				if PetActionBar then
 					MoveAny:RegisterWidget({
 						["name"] = "PetActionBar",
-						["lstr"] = "LID_PETBAR"
+						["lstr"] = "LID_PETBAR",
+						["editModeReload"] = function()
+							if MoveAny.InitPetBar then MoveAny:InitPetBar() end
+						end,
 					})
 				else
 					MoveAny:RegisterWidget({
@@ -4847,19 +4850,23 @@ function MoveAny:LoadAddon()
 			if MoveAny:IsEnabled("MAPETFRAME", false) then
 				local petFrameHooked = false
 				local SetupPetFrame
-				SetupPetFrame = function()
+				SetupPetFrame = function(fromReload)
 					local emEnabled, emForced = MoveAny:IsInEditModeEnabled("MAPetFrame")
 					if emEnabled and not emForced then
-						MoveAny:RegisterWidget({
-							["name"] = "MAPetFrame",
-							["lstr"] = "LID_PETFRAME",
-							["userplaced"] = true,
-							["editModeReload"] = SetupPetFrame
-						})
+						if not fromReload then
+							MoveAny:RegisterWidget({
+								["name"] = "MAPetFrame",
+								["lstr"] = "LID_PETFRAME",
+								["userplaced"] = true,
+								["editModeReload"] = function() SetupPetFrame(true) end,
+								["onRelease"] = function() MoveAny:RestoreWidgetState("PetFrame", PetFrame) end
+							})
+						end
 
 						return
 					end
 
+					MoveAny:CaptureWidgetState("PetFrame", PetFrame)
 					local maPetFrame = _G["MAPetFrame"]
 					if maPetFrame == nil then
 						maPetFrame = CreateFrame("FRAME", "MAPetFrame", MoveAny:GetMainPanel())
@@ -4871,7 +4878,10 @@ function MoveAny:LoadAddon()
 							maPetFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 						end
 
-						hooksecurefunc(maPetFrame, "SetAlpha", function(sel, alpha) PetFrame:SetAlpha(alpha) end)
+						hooksecurefunc(maPetFrame, "SetAlpha", function(sel, alpha)
+							if MoveAny:IsEditModeConflict("MAPetFrame") then return end
+							PetFrame:SetAlpha(alpha)
+						end)
 					end
 
 					if not petFrameHooked then
@@ -4888,15 +4898,18 @@ function MoveAny:LoadAddon()
 					end
 
 					MoveAny:SetPoint(PetFrame, "CENTER", maPetFrame, "CENTER", 0, 0)
-					MoveAny:RegisterWidget({
-						["name"] = "MAPetFrame",
-						["lstr"] = "LID_PETFRAME",
-						["userplaced"] = true,
-						["editModeReload"] = SetupPetFrame
-					})
+					if not fromReload then
+						MoveAny:RegisterWidget({
+							["name"] = "MAPetFrame",
+							["lstr"] = "LID_PETFRAME",
+							["userplaced"] = true,
+							["editModeReload"] = function() SetupPetFrame(true) end,
+							["onRelease"] = function() MoveAny:RestoreWidgetState("PetFrame", PetFrame) end
+						})
+					end
 				end
 
-				SetupPetFrame()
+				SetupPetFrame(false)
 			end
 		end)
 

@@ -4,6 +4,7 @@ local ma_setup = {}
 local btnsize = 30
 local once = true
 local stanceBarCount = -1
+local stanceBarHooked = false
 function MoveAny:GetStanceBarCount()
 	local cou = 0
 	if GetNumShapeshiftForms() > 0 then
@@ -14,32 +15,43 @@ function MoveAny:GetStanceBarCount()
 	return cou or 0
 end
 
+local function SetupStanceButton(bb, stanceBar)
+	if ma_setup[bb] ~= nil then return true end
+	if not MoveAny:CanModify(bb) then return false end
+	ma_setup[bb] = true
+	bb:SetSize(btnsize, btnsize)
+	bb:SetMovable(true)
+	if bb.SetUserPlaced and bb:IsMovable() then bb:SetUserPlaced(false) end
+	bb:SetParent(stanceBar)
+	return true
+end
+
 function MoveAny:UpdateStanceBar()
+	if MoveAny:IsEditModeConflict("StanceBarAnchor") then return end
 	if _G["StanceButton" .. 1] then btnsize = _G["StanceButton" .. 1]:GetSize() end
 	local cou = MoveAny:GetStanceBarCount()
-	if StanceBar and cou and stanceBarCount ~= cou then
-		stanceBarCount = cou
-		MoveAny:ResetAbBtns(StanceBar)
-		-- wrong class/no stances: 10
+	local stanceBar = _G["StanceBar"]
+	if stanceBar and cou and stanceBarCount ~= cou then
+		local deferred = false
+		MoveAny:ResetAbBtns(stanceBar)
 		if cou ~= 10 then
 			for i = 1, cou do
 				local bb = _G["StanceButton" .. i]
 				if bb then
-					if ma_setup[bb] == nil then
-						ma_setup[bb] = true
-						bb:SetSize(btnsize, btnsize)
-						bb:SetMovable(true)
-						if bb.SetUserPlaced and bb:IsMovable() then bb:SetUserPlaced(false) end
-						bb:SetParent(StanceBar)
-					end
-
-					MoveAny:AddAbBtns(StanceBar, bb)
+					if not SetupStanceButton(bb, stanceBar) then deferred = true end
+					MoveAny:AddAbBtns(stanceBar, bb)
 				end
 			end
 		end
 
-		if MoveAny:CanModify(StanceBar) then StanceBar:SetSize(cou * btnsize, btnsize) end
-		if MoveAny.UpdateActionBar then MoveAny:UpdateActionBar(StanceBar, "UpdateStanceBar") end
+		if deferred then
+			MoveAny:SafeExec(stanceBar, function() MoveAny:UpdateStanceBar() end, "UpdateStanceBar")
+		else
+			stanceBarCount = cou
+		end
+
+		if MoveAny:CanModify(stanceBar) then stanceBar:SetSize(cou * btnsize, btnsize) end
+		if MoveAny.UpdateActionBar then MoveAny:UpdateActionBar(stanceBar, "UpdateStanceBar") end
 		-- Masque
 		if LibStub then
 			local MSQ = LibStub("Masque", true)
@@ -77,16 +89,15 @@ function MoveAny:UpdateStanceBar()
 end
 
 function MoveAny:SetupStanceBarAnchorButtons()
-	if not StanceBarAnchor or StanceBarAnchor.maButtonsSetup then return end
-	StanceBarAnchor.maButtonsSetup = true
+	local stanceBarAnchor = _G["StanceBarAnchor"]
+	local stanceBar = _G["StanceBar"]
+	if not stanceBarAnchor or stanceBarAnchor.maButtonsSetup then return end
+	if MoveAny:IsEditModeConflict("StanceBarAnchor") then return end
+	stanceBarAnchor.maButtonsSetup = true
 	for i = 1, 12 do
 		local btn = _G["StanceButton" .. i]
 		if btn then
-			function btn:GetMAEle()
-				return StanceBarAnchor
-			end
-
-			MoveAny:RegisterChildAlphaFrame(btn, StanceBarAnchor)
+			MoveAny:RegisterChildAlphaFrame(btn, stanceBarAnchor)
 			if _G["StanceButton" .. i .. "NormalTexture2"] then
 				_G["StanceButton" .. i .. "NormalTexture2"]:ClearAllPoints()
 				_G["StanceButton" .. i .. "NormalTexture2"]:SetPoint("CENTER", btn, "CENTER", 0, 0)
@@ -94,7 +105,17 @@ function MoveAny:SetupStanceBarAnchorButtons()
 		end
 	end
 
-	hooksecurefunc(StanceBarAnchor, "SetParent", function(sel, parent) if parent == MoveAny:GetHidden() then StanceBar:SetParent(MoveAny:GetHidden()) end end)
+	hooksecurefunc(stanceBarAnchor, "SetParent", function(sel, parent)
+		if parent == MoveAny:GetHidden() and stanceBar and not MoveAny:IsEditModeConflict("StanceBarAnchor") then
+			if MoveAny:CanModify(stanceBar) then
+				stanceBar:SetParent(MoveAny:GetHidden())
+			else
+				MoveAny:SafeExec(stanceBar, function()
+					if MoveAny:GetParent(stanceBarAnchor) == MoveAny:GetHidden() and MoveAny:CanModify(stanceBar) and not MoveAny:IsEditModeConflict("StanceBarAnchor") then stanceBar:SetParent(MoveAny:GetHidden()) end
+				end, "StanceBar SetParent")
+			end
+		end
+	end)
 end
 
 function MoveAny:UpdateStanceBarOrientation()
@@ -105,31 +126,34 @@ function MoveAny:InitStanceBar()
 	local enabled, forced = MoveAny:IsInEditModeEnabled("StanceBarAnchor")
 	if enabled and not forced then return end
 	if MoveAny:IsEnabled("STANCEBARANCHOR", false) then
-		if not StanceBarAnchor then
-			StanceBarAnchor = CreateFrame("Frame", "StanceBarAnchor", MoveAny:GetMainPanel())
-			StanceBarAnchor:SetSize(btnsize, btnsize)
-			StanceBarAnchor:SetPoint("BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 120)
+		local stanceBarAnchor = _G["StanceBarAnchor"]
+		if not stanceBarAnchor then
+			stanceBarAnchor = CreateFrame("Frame", "StanceBarAnchor", MoveAny:GetMainPanel())
+			stanceBarAnchor:SetSize(btnsize, btnsize)
+			stanceBarAnchor:SetPoint("BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 120)
 		end
 
-		if not StanceBar then
-			StanceBar = CreateFrame("Frame", "StanceBar", MoveAny:GetMainPanel())
-			StanceBar:SetSize(btnsize, btnsize)
+		local stanceBar = _G["StanceBar"]
+		if not stanceBar then
+			stanceBar = CreateFrame("Frame", "StanceBar", MoveAny:GetMainPanel())
+			stanceBar:SetSize(btnsize, btnsize)
 		else
-			MoveAny:CaptureWidgetState("StanceBar", StanceBar)
+			MoveAny:CaptureWidgetState("StanceBar", stanceBar)
 		end
 
 		local setStanceBarPoint = false
 		local function ApplyStanceBarPoint()
 			if setStanceBarPoint then return end
+			if MoveAny:IsEditModeConflict("StanceBarAnchor") then return end
 			setStanceBarPoint = true
 			MoveAny:GetEleOptions("StanceBarAnchor")["ORIENTATION"] = MoveAny:GetEleOptions("StanceBarAnchor")["ORIENTATION"] or "CENTERED"
 			local orientation = MoveAny:GetEleOptions("StanceBarAnchor")["ORIENTATION"]
 			if orientation == "LEFTALIGNED" then
-				MoveAny:SetPoint(StanceBar, "LEFT", StanceBarAnchor, "LEFT", 0, 0)
+				MoveAny:SetPoint(stanceBar, "LEFT", stanceBarAnchor, "LEFT", 0, 0)
 			elseif orientation == "CENTERED" then
-				MoveAny:SetPoint(StanceBar, "CENTER", StanceBarAnchor, "CENTER", 0, 0)
+				MoveAny:SetPoint(stanceBar, "CENTER", stanceBarAnchor, "CENTER", 0, 0)
 			elseif orientation == "RIGHTALIGNED" then
-				MoveAny:SetPoint(StanceBar, "RIGHT", StanceBarAnchor, "RIGHT", 0, 0)
+				MoveAny:SetPoint(stanceBar, "RIGHT", stanceBarAnchor, "RIGHT", 0, 0)
 			else
 				MoveAny:INFO("WRONG ORIENTATION", orientation)
 			end
@@ -138,27 +162,47 @@ function MoveAny:InitStanceBar()
 		end
 
 		MoveAny.ApplyStanceBarPoint = ApplyStanceBarPoint
-		hooksecurefunc(StanceBar, StanceBar.SetPointBase and "SetPointBase" or "SetPoint", ApplyStanceBarPoint)
-		hooksecurefunc(StanceBarAnchor, "SetScale", function(sel, scale) if MoveAny:CanModify(StanceBar) then (StanceBar.SetScaleBase or StanceBar.SetScale)(StanceBar, scale) end end)
-		hooksecurefunc(StanceBarAnchor, "SetAlpha", function(sel, alpha) StanceBar:SetAlpha(alpha) end)
+		if not stanceBarHooked then
+			stanceBarHooked = true
+			hooksecurefunc(stanceBar, stanceBar.SetPointBase and "SetPointBase" or "SetPoint", ApplyStanceBarPoint)
+			hooksecurefunc(stanceBarAnchor, "SetScale", function(sel, scale)
+				if MoveAny:IsEditModeConflict("StanceBarAnchor") then return end
+				if type(scale) ~= "number" or scale <= 0 then return end
+				local function applyScale()
+					if MoveAny:IsEditModeConflict("StanceBarAnchor") or not MoveAny:CanModify(stanceBar) then return end
+					(stanceBar.SetScaleBase or stanceBar.SetScale)(stanceBar, scale)
+				end
+
+				if MoveAny:CanModify(stanceBar) then
+					applyScale()
+				else
+					MoveAny:SafeExec(stanceBar, applyScale, "StanceBar SetScale")
+				end
+			end)
+			hooksecurefunc(stanceBarAnchor, "SetAlpha", function(sel, alpha)
+				if MoveAny:IsEditModeConflict("StanceBarAnchor") then return end
+				stanceBar:SetAlpha(alpha)
+			end)
+			local stanceEventFrame = CreateFrame("Frame")
+			MoveAny:RegisterEvent(stanceEventFrame, "UPDATE_SHAPESHIFT_FORMS")
+			MoveAny:RegisterEvent(stanceEventFrame, "PLAYER_ENTERING_WORLD")
+			MoveAny:RegisterEvent(stanceEventFrame, "PLAYER_ALIVE")
+			MoveAny:OnEvent(stanceEventFrame, function(sel, event) MoveAny:UpdateStanceBar() end, "UpdateStanceBar")
+		end
+
 		ApplyStanceBarPoint()
 		local cou = MoveAny:GetStanceBarCount()
-		if StanceBar.actionButtons then
-			for i, v in pairs(StanceBar.actionButtons) do
-				if i <= cou then MoveAny:AddAbBtns(StanceBar, v) end
+		if stanceBar.actionButtons then
+			for i, v in pairs(stanceBar.actionButtons) do
+				if i <= cou then MoveAny:AddAbBtns(stanceBar, v) end
 			end
 		else
 			MoveAny:UpdateStanceBar()
 		end
 
-		local stanceEventFrame = CreateFrame("Frame")
-		MoveAny:RegisterEvent(stanceEventFrame, "UPDATE_SHAPESHIFT_FORMS")
-		MoveAny:RegisterEvent(stanceEventFrame, "PLAYER_ENTERING_WORLD")
-		MoveAny:RegisterEvent(stanceEventFrame, "PLAYER_ALIVE")
-		MoveAny:OnEvent(stanceEventFrame, function(sel, event) MoveAny:UpdateStanceBar() end, "UpdateStanceBar")
 		if MoveAny.UpdateActionBar then
-			MoveAny:AddBarName(StanceBar, "StanceBar")
-			MoveAny:UpdateActionBar(StanceBar, "InitStanceBar")
+			MoveAny:AddBarName(stanceBar, "StanceBar")
+			MoveAny:UpdateActionBar(stanceBar, "InitStanceBar")
 		end
 	end
 end
