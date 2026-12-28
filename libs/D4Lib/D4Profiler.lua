@@ -1223,6 +1223,33 @@ function Profiler.FocusSection(lines, label, prefix)
 	end
 end
 
+function Profiler.EventAuditLines(lines, entries, duration)
+	local events = {}
+	for _, stat in ipairs(entries) do
+		if stat.label:find(":", 1, true) ~= nil then
+			local cps = duration > 0 and (stat.calls / duration) or 0
+			local idleCalls = stat.idleCalls or 0
+			if stat.calls >= 50 or cps >= 2 or idleCalls >= 20 then tinsert(events, stat) end
+		end
+	end
+
+	if #events == 0 then return end
+	table.sort(events, function(a, b)
+		if a.calls ~= b.calls then return a.calls > b.calls end
+
+		return a.self > b.self
+	end)
+	tinsert(lines, "")
+	tinsert(lines, format("Hot events (ProfileEvent, %d flagged >=50 calls or >=2/s or >=20 idle; calls / calls/s / idle / self ms / peak ms / KB):", #events))
+	for i = 1, math.min(25, #events) do
+		local stat = events[i]
+		local cps = duration > 0 and (stat.calls / duration) or 0
+		local idleCalls = stat.idleCalls or 0
+		local flag = (idleCalls >= 20 and idleCalls >= stat.calls * 0.5) and " IDLE!" or ""
+		tinsert(lines, format("  %-42s %7d %6.1f/s %7d %8.2f %7.2f %8.1f%s", stat.label:sub(1, 42), stat.calls, cps, idleCalls, stat.self, stat.peak, stat.kb or 0, flag))
+	end
+end
+
 function Profiler.FocusLines(lines)
 	if type(Profiler.options.focus) ~= "function" then return end
 	Profiler.FocusSection(lines, Profiler.options.focusLabel or "focused", "focus")
@@ -1388,13 +1415,20 @@ function Profiler.BuildReport()
 		memLine = memLine .. format(" | %s mem: %.0f KB (delta %+.0f KB, %+.1f KB/s)", Profiler.GetTitle(), curAddonMem, delta, rate)
 	end
 
+	local unaccountedLine = nil
 	if curAddonCpu ~= nil and Profiler.startAddonCpu ~= nil then
 		local cpuDelta = curAddonCpu - Profiler.startAddonCpu
 		local cpuRate = duration > 0 and (cpuDelta / duration) or 0
 		memLine = memLine .. format(" | GetAddOnCPUUsage: %.1f ms (%.2f ms/s = %.2f%%)", cpuDelta, cpuRate, cpuRate / 10)
+		if cpuDelta >= 1 then
+			local gap = math.max(0, cpuDelta - selfSum)
+			local gapPct = gap / cpuDelta * 100
+			unaccountedLine = format("Unaccounted CPU (unwrapped scripts / C-dispatch): %.1f ms (%.1f%% of GetAddOnCPUUsage)", gap, gapPct)
+		end
 	end
 
 	tinsert(lines, memLine)
+	if unaccountedLine ~= nil then tinsert(lines, unaccountedLine) end
 
 	local bRecent = Profiler.GetBlizzardMetric("RecentAverageTime")
 	local bSession = Profiler.GetBlizzardMetric("SessionAverageTime")
@@ -1480,6 +1514,7 @@ function Profiler.BuildReport()
 	end
 
 	Profiler.LibLines(lines, list, duration, selfSum)
+	Profiler.EventAuditLines(lines, entries, duration)
 	Profiler.FocusLines(lines)
 	if type(Profiler.options.reportLines) == "function" then Profiler.options.reportLines(lines, Profiler, duration) end
 	Profiler.CacheLines(lines)
