@@ -683,7 +683,11 @@ function D4:CreateMinimapButton(params)
             end,
             funcOnLeave = function(button) MenuUtil.HideTooltip(button) end,
         }
-        D4:SetAddonCompartmentEnabled(params.name, params.addoncompEnabled ~= false)
+        local compEnabled = params.addoncompEnabled
+        if compEnabled == nil and type(params.dbtab) == "table" and params.dbtab["ADDONCOMPARTMENT"] ~= nil then
+            compEnabled = params.dbtab["ADDONCOMPARTMENT"] ~= false
+        end
+        D4:SetAddonCompartmentEnabled(params.name, compEnabled ~= false)
     end
 
     if not params.noalpha then
@@ -801,6 +805,12 @@ function D4:ShowMMBtn(name)
             btn:Show()
             if not btn.d4RegisteredDBIcon then LayoutButtonBag() end
         end
+
+        if D4.UI ~= nil and D4.UI.windows ~= nil then
+            for win in pairs(D4.UI.windows) do
+                if win.SyncMMBtn then win:SyncMMBtn(name, true) end
+            end
+        end
     else
         D4:MSG("[ShowMMBtn] Missing Button", name)
     end
@@ -817,6 +827,11 @@ function D4:HideMMBtn(name)
         if btn.db then btn.db.hide = true end
         btn:Hide()
         if not btn.d4RegisteredDBIcon then LayoutButtonBag() end
+        if D4.UI ~= nil and D4.UI.windows ~= nil then
+            for win in pairs(D4.UI.windows) do
+                if win.SyncMMBtn then win:SyncMMBtn(name, false) end
+            end
+        end
     else
         D4:MSG("[HideMMBtn] Missing Button", name)
     end

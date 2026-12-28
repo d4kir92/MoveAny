@@ -33,8 +33,106 @@ function D4:TryTrans(key, lang, ...)
 end
 
 local clientLocale = GetLocale()
+D4.LANGUAGES = {
+    {"English", "enUS"},
+    {"Deutsch", "deDE"},
+    {"Español (España)", "esES"},
+    {"Español (México)", "esMX"},
+    {"Français", "frFR"},
+    {"Italiano", "itIT"},
+    {"한국어", "koKR"},
+    {"Português (Brasil)", "ptBR"},
+    {"Русский", "ruRU"},
+    {"简体中文", "zhCN"},
+    {"繁體中文", "zhTW"},
+}
+D4.LanguageNames = {}
+for _, info in ipairs(D4.LANGUAGES) do
+    D4.LanguageNames[info[2]] = info[1]
+end
+
+local function ResolveLangDB(opts)
+    if type(opts) ~= "table" then return nil end
+    if type(opts.getDB) == "function" then
+        local db = opts.getDB()
+        if type(db) == "table" then return db end
+    end
+
+    if type(opts.db) == "table" then return opts.db end
+    return nil
+end
+
+function D4:InitLanguage(opts)
+    self.d4LangOpts = type(opts) == "table" and opts or {}
+    local db = ResolveLangDB(self.d4LangOpts)
+    local key = self.d4LangOpts.key or "LANGUAGE"
+    local stored = db ~= nil and db[key] or nil
+    if stored ~= nil and self.LanguageNames[stored] ~= nil then
+        self.activeLang = stored
+    elseif self.LanguageNames[clientLocale] ~= nil then
+        self.activeLang = clientLocale
+    else
+        self.activeLang = "enUS"
+    end
+
+    if self.UI ~= nil and self.UI.windows ~= nil then
+        for win in pairs(self.UI.windows) do
+            if win.Language and win.Language.UpdateLanguage then win.Language:UpdateLanguage() end
+        end
+    end
+
+    return self.activeLang
+end
+
+function D4:GetLanguage()
+    if self.d4LangOpts ~= nil then
+        local db = ResolveLangDB(self.d4LangOpts)
+        local key = self.d4LangOpts.key or "LANGUAGE"
+        local stored = db ~= nil and db[key] or nil
+        if stored ~= nil and self.LanguageNames[stored] ~= nil then
+            self.activeLang = stored
+            return stored
+        end
+    end
+
+    if self.activeLang ~= nil and self.LanguageNames[self.activeLang] ~= nil then return self.activeLang end
+    if self.LanguageNames[clientLocale] ~= nil then return clientLocale end
+    return "enUS"
+end
+
+function D4:GetLanguageName(lang)
+    lang = lang or self:GetLanguage()
+    return self.LanguageNames[lang] or lang
+end
+
+function D4:SetLanguage(lang)
+    if self.LanguageNames[lang] == nil or lang == self:GetLanguage() then return end
+    self.activeLang = lang
+    local opts = self.d4LangOpts
+    if opts ~= nil then
+        local db = ResolveLangDB(opts)
+        local key = opts.key or "LANGUAGE"
+        if db ~= nil then
+            if lang == clientLocale then
+                db[key] = nil
+            else
+                db[key] = lang
+            end
+        end
+    end
+
+    if self.UI ~= nil and self.UI.windows ~= nil then
+        for win in pairs(self.UI.windows) do
+            if win.RefreshLanguage then win:RefreshLanguage() end
+        end
+    end
+
+    if self.WhatsNew ~= nil and self.WhatsNew.RefreshLanguage then self.WhatsNew:RefreshLanguage() end
+    if opts ~= nil and type(opts.onChange) == "function" then opts.onChange(lang) end
+end
+
 function D4:Trans(key, lang, ...)
-    if lang == nil then lang = clientLocale end
+    if lang == nil then lang = self.activeLang or clientLocale end
     if key ~= nil and select("#", ...) == 0 then
         local trans = D4.trans
         if trans ~= nil then

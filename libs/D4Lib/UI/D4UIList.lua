@@ -631,6 +631,36 @@ function UI.ListMixin:Refresh()
     self.win:Layout()
 end
 
+function UI.ListMixin:UpdateLabel()
+    self:LayoutHeader()
+    self:Refresh()
+end
+
+function UI.ListMixin:ApplyTheme(p)
+    p = p or UI:GetPalette(self.win)
+    for _, button in ipairs(self.headerButtons) do
+        if button.Label then button.Label:SetTextColor(unpack(p.labelText or p.textActive)) end
+    end
+
+    for _, group in ipairs(self.groupLabels) do
+        if group.Label then group.Label:SetTextColor(unpack(p.sectionText or p.muted)) end
+        if group.Line then UI:SetSolidColor(group.Line, unpack(p.sectionLine or p.navLine)) end
+    end
+
+    for index, row in ipairs(self.rowFrames) do
+        if row.Background then
+            local c = (index % 2 == 0) and p.rowEven or p.rowOdd
+            UI:SetSolidColor(row.Background, unpack(c))
+        end
+
+        for _, cell in ipairs(row.cells) do
+            cell:SetTextColor(unpack(p.text))
+        end
+    end
+
+    if self.Empty then self.Empty:SetTextColor(unpack(p.muted)) end
+end
+
 function UI.WindowMixin:AddList(tab)
     tab = tab or {}
     local win = self

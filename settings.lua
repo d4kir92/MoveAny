@@ -456,15 +456,16 @@ function MoveAny:GetLastSelected()
 	return lastSelected
 end
 
-local function AddCategory(key, layer, hud)
+local function AddCategory(key, layer, hud, navIcon, navSection)
 	if layer == nil then layer = 1 end
-	local label = MoveAny:Trans("LID_" .. key)
 	cas[key] = MALock:AddCategory({
-		["label"] = label,
+		["label"] = "LID_" .. key,
 		["desc"] = hud and "LID_MOVEANYINFO" or nil,
 		["level"] = layer,
 		["key"] = key,
 		["search"] = key,
+		["navIcon"] = navIcon,
+		["navSection"] = navSection,
 	})
 
 	cas[key].maHud = hud
@@ -633,7 +634,7 @@ end
 local function AddDropdown(key, val, func, tab)
 	local cur = MoveAny:MAGV(key, val)
 	dds[key] = MALock:AddDropdown({
-		["label"] = MoveAny:Trans("LID_" .. key),
+		["label"] = "LID_" .. key,
 		["search"] = key,
 		["value"] = cur,
 		["choices"] = MoveAny.UI:ChoicesFromMap(tab, cur),
@@ -746,30 +747,35 @@ end
 
 function MoveAny:RefreshLanguage()
 	if MALock then
-		for key, header in pairs(cas) do
-			local label = MoveAny:Trans("LID_" .. key)
-			header.Label:SetText(label)
-			if header.Desc and header.maHud then header.Desc:SetText(MoveAny:Trans("LID_MOVEANYINFO")) end
-			MoveAny.UI:SetLabel(header.element, label)
-		end
+		if MALock.RefreshLanguage then
+			MALock:RefreshLanguage()
+		else
+			for key, header in pairs(cas) do
+				local label = MoveAny:Trans("LID_" .. key)
+				header.Label:SetText(label)
+				if header.Desc and header.maHud then header.Desc:SetText(MoveAny:Trans("LID_MOVEANYINFO")) end
+				MoveAny.UI:SetLabel(header.element, label)
+			end
 
-		for _, cb in pairs(cbs) do
-			cb:UpdateLabel()
-		end
+			for _, cb in pairs(cbs) do
+				cb:UpdateLabel()
+			end
 
-		for key, dd in pairs(dds) do
-			local label = MoveAny:Trans("LID_" .. key)
-			dd.Label:SetText(label)
-			MoveAny.UI:SetLabel(dd.uiElement, label)
-			if dd.value ~= nil then dd:SetValue(dd.value) end
+			for key, dd in pairs(dds) do
+				local label = MoveAny:Trans("LID_" .. key)
+				dd.Label:SetText(label)
+				MoveAny.UI:SetLabel(dd.uiElement, label)
+				if dd.value ~= nil then dd:SetValue(dd.value) end
+			end
+
+			if MALock.Search and MALock.Search.Hint then MALock.Search.Hint:SetText(MoveAny:Trans("LID_SEARCH")) end
+			if MALock.Language then MALock.Language:UpdateLanguage() end
 		end
 
 		SetButtonText(MALock.Profiles, "LID_PROFILES")
 		MoveAny:UpdateSaveButton()
 		SetButtonText(MALock.reload, "LID_RELOADANDREOPEN", 120)
-		if MALock.Search and MALock.Search.Hint then MALock.Search.Hint:SetText(MoveAny:Trans("LID_SEARCH")) end
 		if MALock.FinderHint then MALock.FinderHint:SetText(MoveAny:Trans("LID_PRESSESCTOLEAVE")) end
-		if MALock.Language then MALock.Language:UpdateLanguage() end
 		if MALock.Search then
 			MALock:Filter(MALock.Search:GetText())
 		elseif MALock.RefreshNav then
@@ -777,6 +783,7 @@ function MoveAny:RefreshLanguage()
 		end
 	end
 
+	if MoveAny.WhatsNew then MoveAny.WhatsNew:RefreshLanguage() end
 	for _, win in pairs({MAProfiles, MAAddProfile, MARenameProfile, MAImportProfile, MAExportProfile}) do
 		win:Hide()
 	end
@@ -790,29 +797,57 @@ function MoveAny:RefreshLanguage()
 	if MoveAny.RefreshEleOptionsLanguage then MoveAny:RefreshEleOptionsLanguage() end
 end
 
+local function ShowWhatsNewSafe()
+	if InCombatLockdown() then
+		MoveAny:After(3, ShowWhatsNewSafe, "WhatsNewCombat")
+		return
+	end
+
+	if MoveAny.WhatsNew then MoveAny.WhatsNew:ShowIfNew() end
+end
+
 function MoveAny:InitMALock()
 	sh = MoveAny:MClamp(656, 200, GetScreenHeight())
 	local function CloseMALock()
 		MoveAny:ToggleMALock()
 	end
 
+	MoveAny:InitAddonDesign({
+		["getDB"] = function() return MATAB end,
+		["key"] = "DESIGN",
+		["default"] = "modern",
+	})
+
 	MALock = MoveAny:CreateUIWindow({
 		["name"] = "MALock",
 		["parent"] = MoveAny:GetMainPanel(),
 		["pTab"] = {"CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0},
-		["width"] = sw + 150,
+		["width"] = 740,
 		["height"] = sh,
-		["minWidth"] = sw,
-		["minHeight"] = 200,
-		["maxWidth"] = sw + 350,
+		["minWidth"] = 600,
+		["minHeight"] = 300,
+		["maxWidth"] = 950,
 		["maxHeight"] = GetScreenHeight(),
 		["title"] = format("|T%s:16:16:0:0|t Move|rAny|r v%s", MoveAny:GetAddonIcon(), MoveAny:GetVersion()),
-		["navigation"] = true,
+		["navigation"] = "pages",
+		["navWidth"] = 192,
+		["design"] = MoveAny:GetDesign(),
+		["footerVersion"] = true,
+		["languageButton"] = true,
 		["onMove"] = function(p1, p3, p4, p5) MoveAny:SetElePoint("MALock", p1, nil, p3, MoveAny:Snap(p4), MoveAny:Snap(p5)) end,
 		["getCollapsed"] = function(key) return MoveAny:GetCollapsed(key) end,
 		["setCollapsed"] = function(key, collapsed) MoveAny:SetCollapsed(key, collapsed) end,
 		["onClose"] = CloseMALock,
 		["sideTabs"] = true,
+	})
+
+	MATAB["WHATSNEW"] = MATAB["WHATSNEW"] or {}
+	MoveAny.WhatsNew = MoveAny:CreateUIWhatsNew({
+		["name"] = "MoveAnyWhatsNew",
+		["title"] = format("|T%s:16:16:0:0|t Move|rAny|r v%s", MoveAny:GetAddonIcon(), MoveAny:GetVersion()),
+		["db"] = MATAB["WHATSNEW"],
+		["since"] = "2026-12-28",
+		["getSettings"] = function() return MALock end,
 	})
 
 	if MoveAny.RegisterBlizzOptions then
@@ -836,61 +871,6 @@ function MoveAny:InitMALock()
 		["height"] = 32
 	})
 
-	MALock:AddFooter({
-		["height"] = 24
-	})
-
-	function MALock.LanguageMenu(_, root)
-		root:CreateTitle(MoveAny:Trans("LID_LANGUAGE"))
-		for _, info in ipairs(MoveAny.LANGUAGES) do
-			local lang = info[2]
-			root:CreateRadio(format("%s (%s)", info[1], lang), function() return MoveAny:GetLanguage() == lang end, function() MoveAny:SetLanguage(lang) end)
-		end
-	end
-
-	if MoveAny:GetWoWBuild() == "RETAIL" and MoveAny:CheckTemplates("WowStyle1DropdownTemplate") then
-		MALock.Language = CreateFrame("DropdownButton", "MALock_Language", MALock.titleBar or MALock, "WowStyle1DropdownTemplate")
-		MALock.Language:SetScale(0.8)
-		MALock.Language:SetSize(162.5, 25)
-		MALock.Language:SetPoint("TOPLEFT", MALock.titleBar or MALock, "TOPLEFT", 10, -1.25)
-		MALock.Language:SetSelectionText(function() return MoveAny:GetLanguageName() end)
-		MALock.Language:SetTooltip(function(tooltip) tooltip:SetText(MoveAny:Trans("LID_LANGUAGE")) end)
-		MALock.Language:SetupMenu(MALock.LanguageMenu)
-	else
-		MALock.Language = MoveAny:CreateButton("MALock_Language", MALock.titleBar or MALock)
-		MALock.Language:SetSize(130, 20)
-		MALock.Language:SetPoint("TOPLEFT", MALock.titleBar or MALock, "TOPLEFT", 7, -2)
-		MALock.Language.Arrow = MALock.Language:CreateTexture(nil, "OVERLAY")
-		MALock.Language.Arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
-		MALock.Language.Arrow:SetSize(16, 16)
-		MALock.Language.Arrow:SetPoint("RIGHT", MALock.Language, "RIGHT", -2, 0)
-		MALock.Language:SetScript("OnClick", function(sel)
-			if MenuUtil and MenuUtil.CreateContextMenu then
-				MenuUtil.CreateContextMenu(sel, MALock.LanguageMenu)
-			else
-				local current = 1
-				for i, info in ipairs(MoveAny.LANGUAGES) do
-					if info[2] == MoveAny:GetLanguage() then current = i end
-				end
-
-				MoveAny:SetLanguage(MoveAny.LANGUAGES[current % #MoveAny.LANGUAGES + 1][2])
-			end
-		end)
-
-		MALock.Language:SetScript("OnEnter", function(sel)
-			GameTooltip:SetOwner(sel, "ANCHOR_RIGHT")
-			GameTooltip:SetText(MoveAny:Trans("LID_LANGUAGE"))
-			GameTooltip:Show()
-		end)
-
-		MALock.Language:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	end
-
-	function MALock.Language:UpdateLanguage()
-		self:SetText(MoveAny:GetLanguageName())
-	end
-
-	MALock.Language:UpdateLanguage()
 	function MoveAny:UpdateFrameKeybindText()
 		cbs["FRAMESKEYDRAG"]:UpdateLabel()
 		cbs["FRAMESKEYSCALE"]:UpdateLabel()
@@ -906,22 +886,7 @@ function MoveAny:InitMALock()
 	local function BuildElementList()
 		local _, class = UnitClass("player")
 		MALock:SuspendLayout()
-		AddCategory("GENERAL")
-		AddCheckBox("SHOWMINIMAPBUTTON", MoveAny:GetWoWBuild() ~= "RETAIL", function(sel, value)
-			if value then
-				MoveAny:ShowMMBtn("MoveAny")
-			else
-				MoveAny:HideMMBtn("MoveAny")
-			end
-		end, nil, nil, false)
-
-		MoveAny:SetupMinimapButtonBagCheckBox(AddCheckBox("MINIMAPBUTTONBAG", false, function()
-			MoveAny:UpdateMinimapButtonBag()
-			MoveAny:ClearReloadFor("MINIMAPBUTTONBAG")
-		end, nil, nil, false))
-		AddDropdown("SNAPSIZE", 5, nil, gridChoices)
-		AddDropdown("GRIDSIZE", 10, MoveAny.UpdateGrid, gridChoices)
-		AddCategory("FRAMES")
+		AddCategory("FRAMES", 1, nil, "Interface\\Icons\\INV_Misc_Map_01", "LID_NAV_FRAMES")
 		AddCheckBox("MOVEFRAMES", true)
 		AddCheckBox("CLAMPWINDOWTOSCREEN", true)
 		AddCheckBox("MOVESMALLBAGS", false)
@@ -939,7 +904,7 @@ function MoveAny:InitMALock()
 		AddCategory("RESETFRAMES", 2)
 		AddCheckBox("FRAMESKEYRESET", false)
 		MoveAny:UpdateFrameKeybindText()
-		AddCategory("BUILTIN", 1, true)
+		AddCategory("BUILTIN", 1, true, "Interface\\Icons\\INV_Misc_Gear_01", "LID_NAV_FRAMES")
 		AddCheckBox("BUFFS", false, nil, nil, "ShowBuffFrame")
 		AddCheckBox("DEBUFFS", false, nil, nil, "ShowDebuffFrame")
 		AddCheckBox("GAMETOOLTIP", false, nil, nil, "ShowHudTooltip")
@@ -969,7 +934,6 @@ function MoveAny:InitMALock()
 		if MoveAny:IsValidFrame(SwingTimerMainHandFrame) then AddCheckBox("SWINGTIMERMAINHAND", false) end
 		if MoveAny:IsValidFrame(SwingTimerOffHandFrame) then AddCheckBox("SWINGTIMEROFFHAND", false) end
 		if MoveAny:IsValidFrame(SwingTimerRangedFrame) then AddCheckBox("SWINGTIMERRANGED", false) end
-		--AddCheckBox( 4, "BUFFTIMER1", true )
 		if MoveAny:IsValidFrame(ArcheologyDigsiteProgressBar) then AddCheckBox("ARCHEOLOGYDIGSITEPROGRESSBAR", false) end
 		if MoveAny:IsValidFrame(QuickJoinToastButton) then AddCheckBox("CHATQUICKJOIN", false) end
 		if MoveAny:IsValidFrame(SpellActivationOverlayFrame) then AddCheckBox("SPELLACTIVATIONOVERLAYFRAME", false) end
@@ -1073,11 +1037,10 @@ function MoveAny:InitMALock()
 		AddCheckBox("MAFPSFrame", false)
 		AddCheckBox("MACombatText", false)
 		AddCheckBox("COMPACTRAIDFRAMEMANAGER", false)
-		AddCategory("CLASSSPECIFIC", 1, true)
+		AddCategory("CLASSSPECIFIC", 1, true, "Interface\\Icons\\Ability_Warrior_Bladestorm", "LID_NAV_FEATURES")
 		if MoveAny:IsValidFrame(RuneFrame) and class == "DEATHKNIGHT" then AddCheckBox("RUNEFRAME", false) end
 		if (MoveAny:GetWoWBuild() == "WRATH" or MoveAny:GetWoWBuild() == "CATA" or MoveAny:IsForever()) and class == "SHAMAN" then AddCheckBox("TOTEMBAR", false) end
 		if MoveAny:IsValidFrame(WarlockPowerFrame) and class == "WARLOCK" then AddCheckBox("WARLOCKPOWERFRAME", false) end
-		-- CATA
 		if MoveAny:IsValidFrame(ShardBarFrame) and class == "WARLOCK" then AddCheckBox("SHARDBARFRAME", false) end
 		if (MoveAny:IsValidFrame(MonkHarmonyBar) or MoveAny:IsValidFrame(MonkHarmonyBarFrame)) and class == "MONK" then AddCheckBox("MONKHARMONYBARFRAME", false) end
 		if MoveAny:IsValidFrame(MonkStaggerBar) and class == "MONK" then AddCheckBox("MONKSTAGGERBAR", false) end
@@ -1092,9 +1055,8 @@ function MoveAny:InitMALock()
 		if class == "DRUID" and MoveAny:IsValidFrame(EclipseBarFrame) then AddCheckBox("EclipseBarFrame", false) end
 		if MoveAny:IsValidFrame(EssencePlayerFrame) and class == "EVOKER" then AddCheckBox("ESSENCEPLAYERFRAME", false) end
 		if MoveAny:IsValidFrame(PaladinPowerBarFrame) and class == "PALADIN" then AddCheckBox("PALADINPOWERBARFRAME", false) end
-		-- CATA
 		if MoveAny:IsValidFrame(PaladinPowerBar) and class == "PALADIN" then AddCheckBox("PALADINPOWERBAR", false) end
-		AddCategory("ADVANCED", 1, true)
+		AddCategory("ADVANCED", 1, true, "Interface\\Icons\\INV_Gizmo_02", "LID_NAV_SYSTEM")
 		if SuperTrackedFrame then
 			AddDropdown("SUPERTRACKEDFRAME", 1, function(val) SuperTrackedFrame:SetScale(val) end, scaleChoices)
 			if MoveAny:GV(MATAB, "SUPERTRACKEDFRAME", 1.0) > 0 and MoveAny:GV(MATAB, "SUPERTRACKEDFRAME", 1.0) ~= 1 then SuperTrackedFrame:SetScale(MoveAny:GV(MATAB, "SUPERTRACKEDFRAME", 1.0)) end
@@ -1158,12 +1120,39 @@ function MoveAny:InitMALock()
 		if BNToastFrame then AddCheckBox("BNToastFrame", false) end
 		AddCheckBox("EventToastManagerFrame", false)
 		if TicketStatusFrame then AddCheckBox("TICKETSTATUSFRAME", false) end
+		AddCheckBox("DISABLEMOVEMENT", false)
 		if MoveAny:IsAddOnLoaded("!KalielsTracker") then
-			AddCategory("!KalielsTracker", 1, true)
+			AddCategory("!KalielsTracker", 1, true, "Interface\\Icons\\INV_Misc_Book_11", "LID_NAV_FEATURES")
 			AddCheckBox("!KalielsTrackerButtons", false)
 		end
 
-		AddCheckBox("DISABLEMOVEMENT", false)
+		AddCategory("GENERAL", 1, nil, "Interface\\Icons\\Trade_Engineering", "LID_NAV_ADDON")
+		MALock:AddAddonGeneralSettings({
+			["getDB"] = function() return MATAB end,
+			["designAdded"] = "2026-12-28",
+			["mmBtnName"] = "MoveAny",
+			["getMMBtn"] = function() return MoveAny:IsEnabled("SHOWMINIMAPBUTTON", MoveAny:GetWoWBuild() ~= "RETAIL", true) end,
+			["setMMBtn"] = function(value)
+				MoveAny:SetEnabled("SHOWMINIMAPBUTTON", value)
+				MoveAny:ClearReloadFor("SHOWMINIMAPBUTTON")
+				if value then
+					MoveAny:ShowMMBtn("MoveAny")
+				else
+					MoveAny:HideMMBtn("MoveAny")
+				end
+			end,
+			["compKey"] = "ADDONCOMPARTMENT",
+			["compAdded"] = "2026-12-28",
+			["whatsNew"] = MoveAny.WhatsNew,
+			["whatsNewAdded"] = "2026-12-28",
+		})
+
+		MoveAny:SetupMinimapButtonBagCheckBox(AddCheckBox("MINIMAPBUTTONBAG", false, function()
+			MoveAny:UpdateMinimapButtonBag()
+			MoveAny:ClearReloadFor("MINIMAPBUTTONBAG")
+		end, nil, nil, false))
+		AddDropdown("SNAPSIZE", 5, nil, gridChoices)
+		AddDropdown("GRIDSIZE", 10, MoveAny.UpdateGrid, gridChoices)
 		MALock:ResumeLayout()
 	end
 
@@ -1171,6 +1160,7 @@ function MoveAny:InitMALock()
 	MALock.Pipette = MoveAny:CreateButton("MALock_Pipette", MALock.header)
 	MALock.Pipette:SetSize(32, 32)
 	MALock.Pipette:SetText("")
+	if MALock.SkinButton then MALock:SkinButton(MALock.Pipette) end
 	MALock.Pipette.texture = MALock.Pipette:CreateTexture(nil, "OVERLAY")
 	MALock.Pipette.texture:SetTexture("Interface\\Addons\\MoveAny\\media\\toolbar_pipette")
 	MALock.Pipette.texture:SetVertexColor(1, 0.82, 0)
@@ -1214,6 +1204,7 @@ function MoveAny:InitMALock()
 		button:SetSize(32, 32)
 		button:SetText("")
 		button:SetPoint("LEFT", previousButton, "RIGHT", i == 1 and 9 or 2, 0)
+		if MALock.SkinButton then MALock:SkinButton(button) end
 		local icon = button:CreateTexture(nil, "OVERLAY")
 		icon:SetTexture("Interface\\Addons\\MoveAny\\media\\" .. visibilityIcons[i])
 		icon:SetSize(22, 22)
@@ -1240,6 +1231,7 @@ function MoveAny:InitMALock()
 	MALock.Profiles:SetPoint("RIGHT", MALock.header, "RIGHT", 12, 1)
 	MALock.Profiles:SetSize(100, 32)
 	MALock.Profiles:SetText(MoveAny:Trans("LID_PROFILES"))
+	if MALock.SkinButton then MALock:SkinButton(MALock.Profiles) end
 	MALock.Profiles:SetScript("OnClick", function()
 		if MoveAny.Lock then MoveAny:Lock() end
 		if MoveAny.HideMALock then MoveAny:HideMALock() end
@@ -1261,9 +1253,9 @@ function MoveAny:InitMALock()
 	MALock.save:SetPoint("LEFT", MALock.footer, "LEFT", 4, 0)
 	MALock.save:SetText(MoveAny:Trans("LID_SAVEANDCLOSE"))
 	MALock.save:SetWidth(math.max(120, MALock.save:GetTextWidth() + 24))
+	if MALock.SkinButton then MALock:SkinButton(MALock.save) end
 	MALock.save:SetScript("PreClick", function() if needReload and not InCombatLockdown() then MoveAny:Lock() end end)
 	MALock.save:SetScript("PostClick", function()
-		--MoveAny:TrySaveEditMode()
 		if not needReload then
 			if MALock.CloseButton then MALock.CloseButton:Enable() end
 			CloseMALock()
@@ -1276,8 +1268,10 @@ function MoveAny:InitMALock()
 	MALock.reload:SetPoint("LEFT", MALock.save, "RIGHT", 4, 0)
 	MALock.reload:SetText(MoveAny:Trans("LID_RELOADANDREOPEN"))
 	MALock.reload:SetWidth(math.max(120, MALock.reload:GetTextWidth() + 24))
+	if MALock.SkinButton then MALock:SkinButton(MALock.reload) end
 	MoveAny.LoadMark("MALock 3 toolbar/footer")
 	BuildElementList()
+	MoveAny:After(3, ShowWhatsNewSafe, "WhatsNew")
 	MoveAny.LoadMark("MALock 4 element list")
 	local finder = CreateFrame("Frame", "MoveAny_finder", UIParent)
 	local hovers = {}
@@ -2151,7 +2145,8 @@ function MoveAny:PlayerLogin()
 					MoveAny:MSG(MoveAny:Trans("LID_WINDOWSARENOWUNLOCKED"))
 				end
 			end,
-			["dbkey"] = "SHOWMINIMAPBUTTON"
+			["dbkey"] = "SHOWMINIMAPBUTTON",
+			["addoncompEnabled"] = MoveAny:GV(MATAB, "ADDONCOMPARTMENT", true)
 		})
 	end
 

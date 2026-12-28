@@ -147,8 +147,15 @@ function UI.WindowMixin:AddKeybind(tab)
 
 	button:SetScript("OnHide", function() if recording then StopRecording() end end)
 	button:EnableKeyboard(false)
+	if win.SkinButton then win:SkinButton(button) end
 	Display()
-	UI:Add(win, holder, UI.ROW, text, true, tab.search, tab.added, tab)
+	local element = UI:Add(win, holder, UI.ROW, text, true, tab.search, tab.added, tab)
+	function holder:UpdateLabel()
+		local newText = UI:Text(tab.label)
+		holder.Label:SetText(newText)
+		UI:SetLabel(element, newText)
+		Display()
+	end
 
 	return holder
 end

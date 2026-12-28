@@ -492,6 +492,15 @@ local function IsInternalCatcherLine(low)
     return low:find("d4errors.lua", 1, true) ~= nil or low:find("d4errorsui.lua", 1, true) ~= nil or low:find("buggrabber", 1, true) ~= nil
 end
 
+local function IsMissingFileLoadWarning(msg)
+    if type(msg) ~= "string" then return false end
+    local low = string.lower(msg)
+    if not low:find("lua_warning:", 1, true) then return false end
+    if not low:find("error loading ", 1, true) then return false end
+
+    return low:find("interface/addons/", 1, true) ~= nil or low:find("interface\\addons\\", 1, true) ~= nil
+end
+
 local function MatchAddonFromText(text)
     if type(text) ~= "string" or text == "" then return nil end
     for line in text:gmatch("[^\r\n]+") do
@@ -1188,8 +1197,9 @@ end
 
 local function MergeStoreLocalErrors(store)
     if type(store.localErrors) ~= "table" then return end
+    local isDev = reg.IsDeveloperUnlocked()
     for h, entry in pairs(store.localErrors) do
-        if type(h) == "string" and type(entry) == "table" and type(entry.addon) == "string" and entry.addon ~= "" then
+        if type(h) == "string" and type(entry) == "table" and type(entry.addon) == "string" and entry.addon ~= "" and (isDev or not IsMissingFileLoadWarning(entry.msg)) then
             local cur = reg.byHash[h]
             if cur == nil then
                 local copy = CopyLocalEntry(entry)
@@ -1471,7 +1481,7 @@ local IsAddonOutdated
 
 function reg.HasUnsentErrors()
     for hash, entry in pairs(reg.byHash) do
-        if not entry.sent and reg.sentHashes[hash] == nil and not IsAddonOutdated(entry.addon) then return true end
+        if not entry.sent and reg.sentHashes[hash] == nil and not IsMissingFileLoadWarning(entry.msg) and not IsAddonOutdated(entry.addon) then return true end
     end
 
     return false
@@ -1804,7 +1814,7 @@ local function HandlePullRequest(sender, knownCsv, isSelf)
                 reg.sentHashes[hash] = time()
                 DropQueuedForHash(hash)
                 markedAny = true
-            elseif not IsAddonOutdated(entry.addon) then
+            elseif not IsMissingFileLoadWarning(entry.msg) and not IsAddonOutdated(entry.addon) then
                 tinsert(toReport, entry)
             end
         end
@@ -1927,7 +1937,7 @@ local function HandleNeedPacket(sender, hash, targetShort, isSelf)
     local ownLow = string.lower(GetOwnShortName())
     if ownLow == "" or string.lower(targetShort or "") ~= ownLow then return end
     local entry = reg.byHash[hash]
-    if entry == nil or entry.sent or reg.sentHashes[hash] ~= nil then return end
+    if entry == nil or entry.sent or reg.sentHashes[hash] ~= nil or IsMissingFileLoadWarning(entry.msg) then return end
     if reg.uploading[hash] then return end
     reg.uploading[hash] = true
     local rawPayload = SanitizeField(entry.locale or "enUS")
@@ -2027,6 +2037,11 @@ local function HandleDataPacket(sender, hash, idxStr, totalStr, chunk)
     if pending and reg.GetSetting("D4ERRORS_DEV_LATEST_ONLY") and not reg.IsCurrentAddonVersion(pending.addon, pending.version) then
         return
     end
+    local msgText = UnsanitizeField(msg)
+    if IsMissingFileLoadWarning(msgText) then
+        SendAck(hash)
+        return
+    end
     local senders = pending and pending.senders or { [senderShort] = 1 }
     if senders[senderShort] == nil then senders[senderShort] = 1 end
     local nowEpoch = time()
@@ -2037,7 +2052,7 @@ local function HandleDataPacket(sender, hash, idxStr, totalStr, chunk)
         flavor = pending and pending.flavor or "WOW",
         build = UnsanitizeField(build),
         locale = UnsanitizeField(locale),
-        msg = UnsanitizeField(msg),
+        msg = msgText,
         stack = UnsanitizeField(stack),
         senders = senders,
         players = CountTable(senders),
@@ -2585,6 +2600,14 @@ function reg.CaptureError(rawMsg, preStack, kind, explicitAddon, preLocals)
     end
 
     if explicitAddon == nil and reg.ignoredRaw[rawKey] then return false end
+    if IsMissingFileLoadWarning(rawKey) and not reg.IsDeveloperUnlocked() then
+        if explicitAddon == nil and reg.ignoredRawCount < LIMITS.maxIgnoredRaw then
+            reg.ignoredRaw[rawKey] = true
+            reg.ignoredRawCount = reg.ignoredRawCount + 1
+        end
+
+        return false
+    end
     local now = GetTime and GetTime() or 0
     if now - reg.secWindow >= 1 then
         reg.secWindow = now
@@ -2723,7 +2746,7 @@ function reg.CaptureError(rawMsg, preStack, kind, explicitAddon, preLocals)
         tinsert(reg.byAddon[info.name], entry)
         reg.ScheduleSaveDB()
         reg.NotifyUI()
-        if not entry.sent then reg.UpdateChannelMembership() end
+        if not entry.sent and not IsMissingFileLoadWarning(entry.msg) then reg.UpdateChannelMembership() end
         return true
     end)
 

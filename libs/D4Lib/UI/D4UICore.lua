@@ -1450,6 +1450,7 @@ function UI.WindowMixin:RefreshLanguage()
     end
 
     if self.search and self.search.Hint then self.search.Hint:SetText(UI:Text(self.search.hintLabel or "LID_SEARCH")) end
+    if self.Language and self.Language.UpdateLanguage then self.Language:UpdateLanguage() end
     if self.RefreshNav then self:RefreshNav() end
     if self.RefreshSideTabs then self:RefreshSideTabs() end
     self:Layout()

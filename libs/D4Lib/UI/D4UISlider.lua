@@ -149,6 +149,26 @@ function UI.WindowMixin:AddSlider(tab)
     end
 
     UI:Add(win, holder, HEIGHT, text, true, tab.search, tab.added, tab)
+    if tab.tooltip then
+        local function ShowTooltip(sel)
+            GameTooltip:SetOwner(sel, "ANCHOR_RIGHT")
+            GameTooltip:SetText(UI:Text(tab.tooltip), 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end
+
+        local function HideTooltip(sel)
+            if GameTooltip:GetOwner() == sel then GameTooltip:Hide() end
+        end
+
+        holder:EnableMouse(true)
+        holder:HookScript("OnEnter", ShowTooltip)
+        holder:HookScript("OnLeave", HideTooltip)
+        holder:HookScript("OnHide", HideTooltip)
+        slider:HookScript("OnEnter", ShowTooltip)
+        slider:HookScript("OnLeave", HideTooltip)
+        slider:HookScript("OnHide", HideTooltip)
+    end
+
     if win.SkinSlider then win:SkinSlider(slider, box) end
 
     return holder

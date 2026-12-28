@@ -92,10 +92,27 @@ if registry.frame == nil then
     end)
 end
 
+local function MakeTag(options)
+    if type(options.id) == "string" and options.id ~= "" then return options.id end
+    local all = {}
+    for _, key in ipairs(options.keys or {}) do
+        tinsert(all, tostring(key))
+    end
+
+    for _, key in ipairs(options.rawKeys or {}) do
+        tinsert(all, tostring(key))
+    end
+
+    table.sort(all)
+    return table.concat(all, ",")
+end
+
 function D4:RegisterSharedSettings(options)
     if type(options) ~= "table" then return end
+    local tag = MakeTag(options)
     local entry = {
         ["owner"] = self,
+        ["tag"] = tag,
         ["getDB"] = options.getDB,
         ["get"] = options.get,
         ["set"] = options.set,
@@ -115,7 +132,7 @@ function D4:RegisterSharedSettings(options)
 
     local replaced = false
     for i = 1, #registry.entries do
-        if registry.entries[i].owner == self then
+        if registry.entries[i].owner == self and registry.entries[i].tag == tag then
             registry.entries[i] = entry
             replaced = true
             break

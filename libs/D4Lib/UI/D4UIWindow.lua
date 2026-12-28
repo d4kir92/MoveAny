@@ -1,4 +1,4 @@
-local _, D4 = ...
+local AddonName, D4 = ...
 local UI = D4.UI
 local windows = 0
 local TOP_INSET = 32
@@ -206,16 +206,25 @@ function UI.WindowMixin:UpdateBodyLayout()
         HideChild(self.nav)
         HideChild(self.scrollFrame)
         HideChild(self.scrollBar)
-        if self.themeChrome ~= nil and self.themeChrome.navBg ~= nil then self.themeChrome.navBg:Hide() end
+        if self.themeChrome ~= nil then
+            if self.themeChrome.navBg ~= nil then self.themeChrome.navBg:Hide() end
+            if self.themeChrome.headerBg ~= nil then self.themeChrome.headerBg:Hide() end
+            if self.themeChrome.headerLine ~= nil then self.themeChrome.headerLine:Hide() end
+            if self.themeChrome.footerShape ~= nil then self.themeChrome.footerShape:SetShown(false) end
+            if self.themeChrome.footerTop ~= nil then self.themeChrome.footerTop:Hide() end
+            if self.themeChrome.footerLine ~= nil then self.themeChrome.footerLine:Hide() end
+        end
         self:UpdateInset(0, 0)
         if self.LayoutSideTabPanels then self:LayoutSideTabPanels() end
 
         return
     end
 
+    local p = UI:GetPalette(self)
+    local isNative = p.native == true
     local topExtra = 0
     local bottomExtra = 0
-    local headerTop = TOP_INSET - HEADER_LIFT - HEADER_GROW / 2
+    local headerTop = isNative and (TOP_INSET - HEADER_LIFT - HEADER_GROW / 2) or TOP_INSET
     if self.headerHeight > 0 then topExtra = headerTop + self.headerHeight + HEADER_GROW + UI.SPACING - TOP_INSET end
     if self.footerHeight > 0 then bottomExtra = self.footerHeight + UI.SPACING - FOOTER_TRIM end
     local deferred = false
@@ -258,14 +267,52 @@ function UI.WindowMixin:UpdateBodyLayout()
     end
 
     if self.themeChrome ~= nil then
+        local chrome = self.themeChrome
+        local hasHeader = self.header ~= nil and self.headerHeight > 0
+        local hasFooter = self.footer ~= nil and self.footerHeight > 0
+        local bodyTop = hasHeader and (TOP_INSET + topExtra - 1) or 29
+        local bodyBottom = hasFooter and ((self.scrollInset and self.scrollInset.bottom or BOTTOM_INSET) + bottomExtra) or UI.RADIUS.window
+        if chrome.headerBg ~= nil then
+            chrome.headerBg:SetShown(hasHeader)
+            if chrome.headerLine ~= nil then chrome.headerLine:SetShown(hasHeader) end
+            if hasHeader then
+                chrome.headerBg:ClearAllPoints()
+                chrome.headerBg:SetPoint("TOPLEFT", self, "TOPLEFT", 1, -29)
+                chrome.headerBg:SetPoint("TOPRIGHT", self, "TOPRIGHT", -1, -29)
+                chrome.headerBg:SetHeight(math.max(1, bodyTop - 30))
+                if chrome.headerLine ~= nil then
+                    chrome.headerLine:ClearAllPoints()
+                    chrome.headerLine:SetPoint("TOPLEFT", self, "TOPLEFT", 1, -(bodyTop - 1))
+                    chrome.headerLine:SetPoint("TOPRIGHT", self, "TOPRIGHT", -1, -(bodyTop - 1))
+                end
+            end
+        end
+
+        if chrome.footerAnchor ~= nil then
+            if chrome.footerShape ~= nil then chrome.footerShape:SetShown(hasFooter) end
+            if chrome.footerTop ~= nil then chrome.footerTop:SetShown(hasFooter) end
+            if chrome.footerLine ~= nil then chrome.footerLine:SetShown(hasFooter) end
+            if hasFooter then
+                chrome.footerAnchor:ClearAllPoints()
+                chrome.footerAnchor:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", 1, 1)
+                chrome.footerAnchor:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -1, 1)
+                chrome.footerAnchor:SetHeight(math.max(UI.RADIUS.window, bodyBottom - 2))
+                if chrome.footerLine ~= nil then
+                    chrome.footerLine:ClearAllPoints()
+                    chrome.footerLine:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", 1, bodyBottom - 1)
+                    chrome.footerLine:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -1, bodyBottom - 1)
+                end
+            end
+        end
+
         local navW = self.GetNavWidth and self:GetNavWidth() or 0
-        if self.themeChrome.navBg ~= nil then
-            self.themeChrome.navBg:SetShown(navW > 0)
+        if chrome.navBg ~= nil then
+            chrome.navBg:SetShown(navW > 0)
             if navW > 0 then
-                self.themeChrome.navBg:ClearAllPoints()
-                self.themeChrome.navBg:SetPoint("TOPLEFT", self, "TOPLEFT", 1, -28)
-                self.themeChrome.navBg:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", 1, 6)
-                self.themeChrome.navBg:SetWidth(self.leftInset + navW - 2)
+                chrome.navBg:ClearAllPoints()
+                chrome.navBg:SetPoint("TOPLEFT", self, "TOPLEFT", 1, -bodyTop)
+                chrome.navBg:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", 1, bodyBottom)
+                chrome.navBg:SetWidth(math.max(1, self.leftInset + navW - 5))
             end
         end
     end
@@ -307,6 +354,16 @@ function UI.WindowMixin:AddFooter(tab)
     tab = tab or {}
     if self.footer == nil then self.footer = CreateFrame("Frame", D4:GetName(self, true) .. "Footer", self) end
     self.footerHeight = tab.height or UI.ROW
+    if (tab.showVersion or self.versionInFooter) and self.titleBar and self.titleBar.Version then
+        local ver = self.titleBar.Version
+        ver:SetParent(self.footer)
+        ver:ClearAllPoints()
+        ver:SetPoint("RIGHT", self.footer, "RIGHT", -4, 0)
+        ver:SetJustifyH("RIGHT")
+        self.versionInFooter = true
+        if self.titleBar.UpdateTitleWidth then self.titleBar.UpdateTitleWidth() end
+    end
+
     self:UpdateBodyLayout()
 
     return self.footer
@@ -600,11 +657,346 @@ function D4:CreateUIWindowFrame(name, parent, templates)
     return win
 end
 
+local function IsSettingsWindow(tab)
+    if type(tab) ~= "table" then return false end
+    if tab.sideTabs == false then return false end
+    if tab.sideTabs == true then return true end
+    if tab.parent ~= nil and tab.parent ~= UIParent then return false end
+    local name = tab.name
+    if type(name) ~= "string" or name == "" then return false end
+    local lower = string.lower(name)
+    return string.sub(lower, -8) == "settings" or string.sub(lower, -7) == "options"
+end
+
+local function CreateLanguagePopup(win, languages, getLang, onPick)
+    local list = CreateFrame("Frame", nil, UIParent)
+    list:SetFrameStrata("FULLSCREEN_DIALOG")
+    list:SetToplevel(true)
+    if list.SetClampedToScreen then list:SetClampedToScreen(true) end
+    list:SetWidth(178)
+    list:Hide()
+    list.bg = list:CreateTexture(nil, "BACKGROUND")
+    list.bg:SetAllPoints(list)
+    list.roundBorder = UI:CreateRoundShape(list, "BACKGROUND", -8, UI.RADIUS.panel, list, 0)
+    list.roundBg = UI:CreateRoundShape(list, "BACKGROUND", -7, UI.RADIUS.panel - 1, list, 1)
+    local function Edge(p1, p2, w, h)
+        local t = list:CreateTexture(nil, "BORDER")
+        t:SetPoint(p1, list, p1, 0, 0)
+        t:SetPoint(p2, list, p2, 0, 0)
+        if w then t:SetWidth(w) end
+        if h then t:SetHeight(h) end
+        return t
+    end
+
+    list.edges = {
+        Edge("TOPLEFT", "TOPRIGHT", nil, 1),
+        Edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1),
+        Edge("TOPLEFT", "BOTTOMLEFT", 1, nil),
+        Edge("TOPRIGHT", "BOTTOMRIGHT", 1, nil),
+    }
+
+    local itemH = 22
+    list.buttons = {}
+    for i, info in ipairs(languages) do
+        local btn = CreateFrame("Button", nil, list)
+        btn:SetHeight(itemH)
+        btn:SetPoint("TOPLEFT", list, "TOPLEFT", 2, -(2 + (i - 1) * itemH))
+        btn:SetPoint("TOPRIGHT", list, "TOPRIGHT", -2, -(2 + (i - 1) * itemH))
+        btn.langCode = info[2]
+        btn.selBg = btn:CreateTexture(nil, "BACKGROUND")
+        btn.selBg:SetAllPoints(btn)
+        btn.selBg:Hide()
+        btn.hl = btn:CreateTexture(nil, "HIGHLIGHT")
+        btn.hl:SetAllPoints(btn)
+        btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        btn.label:SetPoint("LEFT", btn, "LEFT", 8, 0)
+        btn.label:SetPoint("RIGHT", btn, "RIGHT", -8, 0)
+        btn.label:SetJustifyH("LEFT")
+        btn.label:SetWordWrap(false)
+        btn.label:SetText(format("%s (%s)", info[1], info[2]))
+        btn:SetScript("OnClick", function(sel)
+            UI:CloseDropdowns()
+            if onPick then onPick(sel.langCode) end
+        end)
+
+        list.buttons[i] = btn
+    end
+
+    list:SetHeight(#languages * itemH + 4)
+
+    function list:ApplyTheme(p)
+        p = p or UI:GetPalette(win)
+        local modern = p.native ~= true
+        self.bg:SetShown(not modern)
+        self.roundBorder:SetShown(modern)
+        self.roundBg:SetShown(modern)
+        for _, edge in ipairs(self.edges) do
+            edge:SetShown(not modern)
+            if not modern then UI:SetSolidColor(edge, unpack(p.cardBorder or p.windowBorder)) end
+        end
+
+        if modern then
+            self.roundBorder:Paint(p.cardBorder or p.windowBorder)
+            self.roundBg:Paint(p.cardBg or p.windowBg)
+        else
+            UI:SetSolidColor(self.bg, 0.05, 0.05, 0.05, 0.96)
+        end
+
+        local cur = getLang()
+        for _, btn in ipairs(self.buttons) do
+            local isSel = btn.langCode == cur
+            UI:SetSolidColor(btn.hl, unpack(p.rowHover))
+            UI:SetSolidColor(btn.selBg, unpack(p.accentSoft))
+            btn.selBg:SetShown(isSel)
+            btn.label:SetTextColor(unpack(isSel and p.textActive or p.text))
+        end
+    end
+
+    return list
+end
+
+function UI.WindowMixin:AddLanguageButton(opts)
+    if self.Language ~= nil then return self.Language end
+    opts = type(opts) == "table" and opts or {}
+    local win = self
+    local languages = opts.languages or D4.LANGUAGES
+    if type(languages) ~= "table" or #languages == 0 then return nil end
+    local getLang = opts.getLanguage or function() return D4.GetLanguage and D4:GetLanguage() or GetLocale() end
+    local getLangName = opts.getLanguageName or function() return D4.GetLanguageName and D4:GetLanguageName() or getLang() end
+    local setLang = opts.setLanguage or function(lang)
+        if D4.SetLanguage then D4:SetLanguage(lang) end
+    end
+
+    local parent = win.titleBar or win
+    local button = D4:CreateButton(nil, parent)
+    button:SetSize(122, 20)
+    button:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -4)
+    if win.SkinButton then win:SkinButton(button) end
+    local popup = CreateLanguagePopup(win, languages, getLang, function(lang)
+        setLang(lang)
+        if button.UpdateLanguage then button:UpdateLanguage() end
+    end)
+
+    button:SetScript("OnClick", function(sel)
+        if UI.openList == popup and UI.openListOwner == sel then
+            UI:CloseDropdowns()
+            return
+        end
+
+        popup:ClearAllPoints()
+        popup:SetPoint("TOPLEFT", sel, "BOTTOMLEFT", 0, -2)
+        popup:ApplyTheme(UI:GetPalette(win))
+        UI:OpenDropdown(popup, sel)
+    end)
+
+    button:SetScript("OnEnter", function(sel)
+        GameTooltip:SetOwner(sel, "ANCHOR_RIGHT")
+        GameTooltip:SetText(UI:Text("LID_LANGUAGE"))
+        GameTooltip:Show()
+    end)
+
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    function button:UpdateLanguage()
+        self:SetText(getLangName())
+        if popup and popup:IsShown() then popup:ApplyTheme(UI:GetPalette(win)) end
+    end
+
+    button:UpdateLanguage()
+    win.Language = button
+    win.LanguagePopup = popup
+    if win.titleBar and win.titleBar.UpdateTitleWidth then win.titleBar.UpdateTitleWidth() end
+    return button
+end
+
+local VALID_DESIGNS = {
+    ["modern"] = true,
+    ["materialdark"] = true,
+    ["materiallight"] = true,
+    ["forever"] = true,
+}
+
+local DESIGN_CHOICES = {
+    {["value"] = "modern", ["label"] = "LID_DESIGNMODERN"},
+    {["value"] = "materialdark", ["label"] = "LID_DESIGNMATERIALDARK"},
+    {["value"] = "materiallight", ["label"] = "LID_DESIGNMATERIALLIGHT"},
+    {["value"] = "forever", ["label"] = "LID_DESIGNFOREVER"},
+}
+
+local function ResolveOptDB(opts)
+    if type(opts) ~= "table" then return nil end
+    if type(opts.getDB) == "function" then
+        local db = opts.getDB()
+        if type(db) == "table" then return db end
+    end
+
+    if type(opts.db) == "table" then return opts.db end
+    return nil
+end
+
+function D4:InitAddonDesign(opts)
+    opts = type(opts) == "table" and opts or {}
+    local key = opts.key or "DESIGN"
+    local defaultDesign = opts.default or "modern"
+    if not VALID_DESIGNS[defaultDesign] then defaultDesign = "modern" end
+    self.d4DesignOpts = opts
+    self.d4DesignKey = key
+    self.d4DesignDefault = defaultDesign
+
+    function self:GetDesign()
+        local db = ResolveOptDB(self.d4DesignOpts)
+        local value = db ~= nil and db[self.d4DesignKey] or nil
+        if type(value) ~= "string" or not VALID_DESIGNS[value] then value = self.d4DesignDefault end
+        return value
+    end
+
+    function self:SetDesign(value, fromShared)
+        if type(value) ~= "string" or not VALID_DESIGNS[value] then value = self.d4DesignDefault end
+        local db = ResolveOptDB(self.d4DesignOpts)
+        if db ~= nil then db[self.d4DesignKey] = value end
+        if self.SetUIDesign ~= nil then self:SetUIDesign(value) end
+        for win in pairs(UI.windows) do
+            if win.SyncDesignControl then win:SyncDesignControl(value) end
+        end
+
+        if type(self.d4DesignOpts.onChange) == "function" then self.d4DesignOpts.onChange(value, fromShared) end
+        if not fromShared and self.SetSharedSetting ~= nil then self:SetSharedSetting("DESIGN", value) end
+    end
+
+    if self.RegisterSharedSettings ~= nil then
+        self:RegisterSharedSettings({
+            ["id"] = "DESIGN",
+            ["rawKeys"] = {"DESIGN"},
+            ["getDB"] = function() return ResolveOptDB(self.d4DesignOpts) end,
+            ["get"] = function(k)
+                if k == "DESIGN" then return self:GetDesign() end
+                return nil
+            end,
+            ["set"] = function(k, val)
+                local db = ResolveOptDB(self.d4DesignOpts)
+                if db ~= nil and k == "DESIGN" then db[self.d4DesignKey] = val end
+            end,
+            ["onChange"] = function(k, val)
+                if k == "DESIGN" then self:SetDesign(val, true) end
+            end,
+        })
+    end
+
+    return self:GetDesign()
+end
+
+function UI.WindowMixin:SyncDesignControl(value)
+    if self.designDropdown ~= nil and self.designDropdown.SetValue ~= nil and self.designDropdown.value ~= value then
+        self.designDropdown:SetValue(value)
+    end
+end
+
+function UI.WindowMixin:SyncMMBtn(name, shown)
+    if self.mmBtnCheckbox == nil then return end
+    if self.mmBtnName ~= nil and name ~= nil and self.mmBtnName ~= name then return end
+    if self.mmBtnCheckbox.SetChecked then self.mmBtnCheckbox:SetChecked(shown == true) end
+end
+
+function UI.WindowMixin:AddAddonGeneralSettings(opts)
+    opts = type(opts) == "table" and opts or {}
+    local win = self
+    local mmName = opts.mmBtnName or AddonName
+    local mmKey = opts.mmBtnKey or "MMBTN"
+    local compKey = opts.compKey or "ADDONCOMPARTMENT"
+    local defaultMM = opts.mmBtnDefault
+    if defaultMM == nil then defaultMM = D4:GetWoWBuild() ~= "RETAIL" end
+
+    if D4.GetDesign == nil or opts.initDesign then
+        D4:InitAddonDesign({
+            ["getDB"] = opts.getDB,
+            ["db"] = opts.db,
+            ["key"] = opts.designKey or "DESIGN",
+            ["default"] = opts.defaultDesign or "modern",
+            ["onChange"] = opts.onDesignChange,
+        })
+    end
+
+    local getDesign = opts.getDesign or function() return D4:GetDesign() end
+    local setDesign = opts.setDesign or function(val) D4:SetDesign(val) end
+    local designVal = getDesign()
+    if win.design ~= designVal and win.SetDesign then win:SetDesign(designVal) end
+    win.designDropdown = win:AddDropdown({
+        ["label"] = "LID_DESIGN",
+        ["search"] = "DESIGN theme modern material forever",
+        ["added"] = opts.designAdded,
+        ["value"] = designVal,
+        ["choices"] = DESIGN_CHOICES,
+        ["func"] = function(value) setDesign(value) end,
+    })
+
+    if opts.showMinimapButton ~= false then
+        local getMM = opts.getMMBtn or function()
+            local db = ResolveOptDB(opts)
+            if db == nil then return defaultMM end
+            if db[mmKey] == nil then db[mmKey] = defaultMM end
+            return db[mmKey] ~= false
+        end
+
+        local setMM = opts.setMMBtn or function(value)
+            local db = ResolveOptDB(opts)
+            if db ~= nil then db[mmKey] = value end
+            if value then
+                if D4.ShowMMBtn then D4:ShowMMBtn(mmName) end
+            else
+                if D4.HideMMBtn then D4:HideMMBtn(mmName) end
+            end
+        end
+
+        win.mmBtnName = mmName
+        win.mmBtnCheckbox = win:AddCheckbox({
+            ["label"] = opts.mmBtnLabel or "LID_MMBTN",
+            ["search"] = "MMBTN minimap button",
+            ["added"] = opts.mmBtnAdded,
+            ["value"] = getMM(),
+            ["func"] = function(value) setMM(value) end,
+        })
+    end
+
+    if opts.showAddonCompartment ~= false and AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon and D4.SetAddonCompartmentEnabled then
+        local getComp = opts.getComp or function()
+            local db = ResolveOptDB(opts)
+            if db == nil then return true end
+            return db[compKey] ~= false
+        end
+
+        local setComp = opts.setComp or function(value)
+            local db = ResolveOptDB(opts)
+            if db ~= nil then db[compKey] = value end
+            D4:SetAddonCompartmentEnabled(mmName, value)
+        end
+
+        win.compCheckbox = win:AddCheckbox({
+            ["label"] = "LID_ADDONCOMPARTMENT",
+            ["search"] = "ADDONCOMPARTMENT minimap addon menu compartment",
+            ["added"] = opts.compAdded,
+            ["value"] = getComp(),
+            ["func"] = function(value) setComp(value) end,
+        })
+    end
+
+    local wn = opts.whatsNew or D4.WhatsNew
+    if wn ~= nil and wn.AddSettingsCheckbox then
+        win.whatsNewCheckbox = wn:AddSettingsCheckbox(win, opts.whatsNewAdded)
+    end
+
+    return win.designDropdown, win.mmBtnCheckbox, win.compCheckbox, win.whatsNewCheckbox
+end
+
 local function ApplyWindowTitle(win, tab)
     local title = UI:Text(tab.title) or ""
     local name, version = title:match("^(.-)%s+(v%d[%w%.%-%_+]*)%s*$")
     if name then
         title = name:match("^(.-)%s+by%s+") or name
+    end
+
+    if (version == nil or version == "") and tab.showVersion ~= false and D4.GetVersion then
+        local ver = D4:GetVersion()
+        if type(ver) == "string" and ver ~= "" then version = "v" .. ver end
     end
 
     if win.TitleText then win.TitleText:Hide() end
@@ -630,11 +1022,15 @@ local function ApplyWindowTitle(win, tab)
     end
 
     local function UpdateTitleWidth()
-        local reserve = bar.Version:GetStringWidth() + 12
-        if win.CloseButton then reserve = reserve + win.CloseButton:GetWidth() end
+        local rightReserve = (not win.versionInFooter and bar.Version:GetStringWidth() or 0) + 12
+        if win.CloseButton then rightReserve = rightReserve + win.CloseButton:GetWidth() end
+        local leftReserve = 12
+        if win.Language then leftReserve = leftReserve + (win.Language:GetWidth() or 122) + 8 end
+        local reserve = math.max(leftReserve, rightReserve)
         bar.Title:SetWidth(math.max(1, win:GetWidth() - reserve * 2))
     end
 
+    bar.UpdateTitleWidth = UpdateTitleWidth
     win:HookScript("OnSizeChanged", UpdateTitleWidth)
     UpdateTitleWidth()
 end
@@ -687,6 +1083,25 @@ local function EnsureThemeChrome(win)
     chrome.titleLine:SetPoint("TOPLEFT", chrome, "TOPLEFT", 1, -28)
     chrome.titleLine:SetPoint("TOPRIGHT", chrome, "TOPRIGHT", -1, -28)
     chrome.titleLine:SetHeight(1)
+    chrome.headerBg = chrome:CreateTexture(nil, "BACKGROUND", nil, -5)
+    chrome.headerBg:Hide()
+    chrome.headerLine = chrome:CreateTexture(nil, "ARTWORK")
+    chrome.headerLine:SetHeight(1)
+    chrome.headerLine:Hide()
+    chrome.footerAnchor = chrome:CreateTexture(nil, "BACKGROUND")
+    chrome.footerAnchor:SetPoint("BOTTOMLEFT", chrome, "BOTTOMLEFT", 1, 1)
+    chrome.footerAnchor:SetPoint("BOTTOMRIGHT", chrome, "BOTTOMRIGHT", -1, 1)
+    chrome.footerAnchor:SetHeight(24)
+    chrome.footerShape = UI:CreateRoundShape(chrome, "BACKGROUND", -5, UI.RADIUS.window - 1, chrome.footerAnchor, 0)
+    chrome.footerShape:SetShown(false)
+    chrome.footerTop = chrome:CreateTexture(nil, "BACKGROUND", nil, -5)
+    chrome.footerTop:SetPoint("TOPLEFT", chrome.footerAnchor, "TOPLEFT", 0, 0)
+    chrome.footerTop:SetPoint("TOPRIGHT", chrome.footerAnchor, "TOPRIGHT", 0, 0)
+    chrome.footerTop:SetHeight(UI.RADIUS.window)
+    chrome.footerTop:Hide()
+    chrome.footerLine = chrome:CreateTexture(nil, "ARTWORK")
+    chrome.footerLine:SetHeight(1)
+    chrome.footerLine:Hide()
     chrome.navBg = chrome:CreateTexture(nil, "BACKGROUND", nil, -5)
     chrome.navBg:Hide()
     chrome:Hide()
@@ -711,6 +1126,11 @@ function UI.WindowMixin:ApplyDesign()
         chrome.titleShape:Paint(p.titleBg)
         UI:SetSolidColor(chrome.titleBottom, unpack(p.titleBg))
         UI:SetSolidColor(chrome.titleLine, unpack(p.windowBorder))
+        UI:SetSolidColor(chrome.headerBg, unpack(p.titleBg))
+        UI:SetSolidColor(chrome.headerLine, unpack(p.windowBorder))
+        chrome.footerShape:Paint(p.titleBg)
+        UI:SetSolidColor(chrome.footerTop, unpack(p.titleBg))
+        UI:SetSolidColor(chrome.footerLine, unpack(p.windowBorder))
         UI:SetSolidColor(chrome.navBg, unpack(p.navBg))
     end
 
@@ -729,6 +1149,7 @@ function UI.WindowMixin:ApplyDesign()
         if self.titleBar.Version then self.titleBar.Version:SetTextColor(unpack(p.muted)) end
     end
 
+    if self.LanguagePopup and self.LanguagePopup.ApplyTheme then self.LanguagePopup:ApplyTheme(p) end
     self:UpdateBodyLayout()
     self:ApplyThemeToElements()
 end
@@ -845,6 +1266,18 @@ function D4:CreateUIWindow(tab)
         win:SkinScrollBar(win.scrollBar)
     elseif win.scroll and _G[name .. "ScrollScrollBar"] then
         win:SkinScrollBar(_G[name .. "ScrollScrollBar"])
+    end
+
+    local isSettings = IsSettingsWindow(tab)
+    if tab.footerVersion == true or (tab.footerVersion ~= false and isSettings) then
+        win:AddFooter({
+            ["height"] = 24,
+            ["showVersion"] = true,
+        })
+    end
+
+    if tab.languageButton == true or (tab.languageButton ~= false and isSettings) then
+        win:AddLanguageButton()
     end
 
     win:Hide()

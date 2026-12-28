@@ -50,6 +50,14 @@ local function CreateRow(list, index)
     row.Down:SetPoint("RIGHT", row, "RIGHT", 0, 0)
     row.Up = CreateArrow(row, "Up", function() list:Move(row.entry, -1) end)
     row.Up:SetPoint("RIGHT", row.Down, "LEFT", -ARROW_GAP, 0)
+    if list.win then
+        if list.win.SkinCheckButton then list.win:SkinCheckButton(row.Check) end
+        if list.win.SkinButton then
+            list.win:SkinButton(row.Up, math.pi)
+            list.win:SkinButton(row.Down, 0)
+        end
+    end
+
     list.rowFrames[index] = row
 
     return row
@@ -102,10 +110,13 @@ function UI.OrderListMixin:Refresh()
         row.Label:SetPoint("LEFT", row, "LEFT", x + UI.ROW + 4, 0)
         row.Label:SetPoint("RIGHT", row.Up, "LEFT", -4, 0)
         row.Label:SetText(UI:Text(node.label))
+        local p = UI:GetPalette(self.win)
         if entry.enabled then
             row.Label:SetFontObject("GameFontNormal")
+            row.Label:SetTextColor(unpack(p.labelText or p.text))
         else
             row.Label:SetFontObject("GameFontDisable")
+            row.Label:SetTextColor(unpack(p.disabled))
         end
 
         local movable = node.movable ~= false and #entry.siblings > 1
@@ -153,6 +164,15 @@ function UI.OrderListMixin:OnCheck(entry, checked)
     entry.node.checked = checked
     self:Refresh()
     if self.func then self.func(self.items, entry.node) end
+end
+
+function UI.OrderListMixin:UpdateLabel()
+    self:Refresh()
+    if self.uiElement then self.uiElement.keywords = string.lower((self.search or "") .. " " .. table.concat(CollectLabels(self.items, {}), " ")) end
+end
+
+function UI.OrderListMixin:ApplyTheme()
+    self:Refresh()
 end
 
 function UI.WindowMixin:AddOrderList(tab)

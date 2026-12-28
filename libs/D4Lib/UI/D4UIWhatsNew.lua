@@ -39,7 +39,7 @@ local function CreateHideConfirm(win, db, getSettingsCheckbox)
     box:EnableMouse(true)
     box.Bg = box:CreateTexture(nil, "BACKGROUND")
     box.Bg:SetAllPoints(box)
-    UI:SetSolidColor(box.Bg, 0.08, 0.09, 0.12, 0.97)
+    box.Edges = {}
     local edges = {
         { "TOPLEFT", "TOPRIGHT", 0, 1 },
         { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 },
@@ -52,7 +52,7 @@ local function CreateHideConfirm(win, db, getSettingsCheckbox)
         line:SetPoint(edge[2], box, edge[2], 0, 0)
         if edge[3] > 0 then line:SetWidth(edge[3]) end
         if edge[4] > 0 then line:SetHeight(edge[4]) end
-        UI:SetSolidColor(line, 1, 0.82, 0, 0.7)
+        table.insert(box.Edges, line)
     end
 
     box.Text = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -64,6 +64,7 @@ local function CreateHideConfirm(win, db, getSettingsCheckbox)
     box.YesBtn:SetSize(110, 24)
     box.YesBtn:SetPoint("BOTTOMRIGHT", box, "BOTTOM", -6, 12)
     box.YesBtn:SetText(YES or "Yes")
+    if win.SkinButton then win:SkinButton(box.YesBtn) end
     box.YesBtn:SetScript("OnClick", function()
         box:Hide()
         db.enabled = false
@@ -76,7 +77,22 @@ local function CreateHideConfirm(win, db, getSettingsCheckbox)
     box.NoBtn:SetSize(110, 24)
     box.NoBtn:SetPoint("BOTTOMLEFT", box, "BOTTOM", 6, 12)
     box.NoBtn:SetText(NO or "No")
+    if win.SkinButton then win:SkinButton(box.NoBtn) end
     box.NoBtn:SetScript("OnClick", function() box:Hide() end)
+
+    function box:ApplyTheme(p)
+        p = p or UI:GetPalette(win)
+        local bgCol = p.native and {0.08, 0.09, 0.12, 0.97} or (p.cardBg or p.windowBg)
+        local borderCol = p.native and {1, 0.82, 0, 0.7} or (p.cardBorder or p.windowBorder)
+        UI:SetSolidColor(self.Bg, unpack(bgCol))
+        for _, line in ipairs(self.Edges) do
+            UI:SetSolidColor(line, unpack(borderCol))
+        end
+
+        self.Text:SetTextColor(unpack(p.text))
+    end
+
+    box:ApplyTheme(UI:GetPalette(win))
     win:HookScript("OnHide", function() box:Hide() end)
 
     return box
@@ -86,7 +102,7 @@ function D4:CreateUIWhatsNew(tab)
     local db = tab.db
     db.seen = db.seen or {}
     local notice = {}
-    local win, heading, hideButton, settingsCheckbox, refreshLanguageButton
+    local win, heading, hideButton, settingsCheckbox, refreshLanguageButton, confirmBox
     local rows = {}
 
     function notice:RefreshLanguage()
@@ -114,6 +130,7 @@ function D4:CreateUIWhatsNew(tab)
         end
 
         if refreshLanguageButton then refreshLanguageButton() end
+        if win.Language and win.Language.UpdateLanguage then win.Language:UpdateLanguage() end
         win:Layout()
     end
 
@@ -207,12 +224,14 @@ function D4:CreateUIWhatsNew(tab)
         end
         if #entries == 0 then return end
 
+        local targetDesign = (settings and settings.design) or tab.design or UI.design or "forever"
         if not win then
             win = D4:CreateUIWindow({
                 name = tab.name,
                 title = tab.title,
                 blizzOptions = false,
                 sideTabs = false,
+                design = targetDesign,
                 width = db.width or 520,
                 height = db.height or 500,
                 minWidth = 460,
@@ -223,7 +242,11 @@ function D4:CreateUIWhatsNew(tab)
                     notice:RefreshLanguage()
                 end
             })
-            if tab.addLanguageButton then refreshLanguageButton = tab.addLanguageButton(win) end
+            if tab.addLanguageButton then
+                refreshLanguageButton = tab.addLanguageButton(win)
+            elseif win.AddLanguageButton then
+                win:AddLanguageButton()
+            end
             local header = win:AddHeader()
             heading = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
             heading:SetPoint("LEFT", header, "LEFT", 8, 0)
@@ -232,12 +255,13 @@ function D4:CreateUIWhatsNew(tab)
             hideButton = D4:CreateButton(win:GetName() .. "Hide", footer)
             hideButton:SetSize(300, UI.ROW)
             hideButton:SetPoint("LEFT", footer, "LEFT", 4, 0)
-            local confirmBox = nil
+            if win.SkinButton then win:SkinButton(hideButton) end
             local function ShowHideConfirm()
                 if confirmBox == nil then
                     confirmBox = CreateHideConfirm(win, db, function() return settingsCheckbox end)
                 end
 
+                confirmBox:ApplyTheme(UI:GetPalette(win))
                 confirmBox.Text:SetText(UI:Text("LID_HIDEWHATSNEWCONFIRM"))
                 confirmBox:Show()
                 confirmBox:Raise()
@@ -249,7 +273,20 @@ function D4:CreateUIWhatsNew(tab)
             okButton:SetSize(100, UI.ROW)
             okButton:SetPoint("RIGHT", footer, "RIGHT", -4, 0)
             okButton:SetText(OKAY or "OK")
+            if win.SkinButton then win:SkinButton(okButton) end
             okButton:SetScript("OnClick", function() win:Hide() end)
+
+            local origApplyDesign = win.ApplyDesign
+            function win:ApplyDesign()
+                origApplyDesign(self)
+                local p = UI:GetPalette(self)
+                if heading then heading:SetTextColor(unpack(p.labelText or p.textActive)) end
+                if confirmBox and confirmBox.ApplyTheme then confirmBox:ApplyTheme(p) end
+            end
+
+            win:ApplyDesign()
+        elseif win.design ~= targetDesign and win.SetDesign then
+            win:SetDesign(targetDesign)
         end
 
         for _, row in pairs(rows) do
