@@ -44,6 +44,7 @@ function UI.WindowMixin:AddSearch(tab)
     box:SetScript("OnEnterPressed", function(sel) sel:ClearFocus() end)
     box.hintLabel = tab.label or "LID_SEARCH"
     win.search = box
+    if win.SkinEditBox then win:SkinEditBox(box, true) end
 
     return box
 end

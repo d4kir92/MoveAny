@@ -34,7 +34,7 @@ local function DeferProtected(frame, key, func)
 end
 
 local function KeepWindowOnScreen(win)
-    if win.screenBoundsUpdating then return end
+    if win.screenBoundsUpdating or win.d4Sizing then return end
     if IsProtectedInCombat(win) then
         DeferProtected(win, GetSafeKey(win, "KeepOnScreen"), function() KeepWindowOnScreen(win) end)
 
@@ -206,6 +206,7 @@ function UI.WindowMixin:UpdateBodyLayout()
         HideChild(self.nav)
         HideChild(self.scrollFrame)
         HideChild(self.scrollBar)
+        if self.themeChrome ~= nil and self.themeChrome.navBg ~= nil then self.themeChrome.navBg:Hide() end
         self:UpdateInset(0, 0)
         if self.LayoutSideTabPanels then self:LayoutSideTabPanels() end
 
@@ -254,6 +255,19 @@ function UI.WindowMixin:UpdateBodyLayout()
         self.nav:SetPoint("TOPLEFT", self, "TOPLEFT", self.leftInset + 4, -(TOP_INSET + topExtra))
         self.nav:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", self.leftInset + 4, (self.scrollInset and self.scrollInset.bottom or 7) + bottomExtra)
         self.nav:SetWidth(math.max(1, navWidth - 8))
+    end
+
+    if self.themeChrome ~= nil then
+        local navW = self.GetNavWidth and self:GetNavWidth() or 0
+        if self.themeChrome.navBg ~= nil then
+            self.themeChrome.navBg:SetShown(navW > 0)
+            if navW > 0 then
+                self.themeChrome.navBg:ClearAllPoints()
+                self.themeChrome.navBg:SetPoint("TOPLEFT", self, "TOPLEFT", 1, -28)
+                self.themeChrome.navBg:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", 1, 6)
+                self.themeChrome.navBg:SetWidth(self.leftInset + navW - 2)
+            end
+        end
     end
 
     if self.scrollFrame == nil then return end
@@ -384,6 +398,7 @@ local function CreateGrip(win, name)
     local grip = CreateFrame("Button", name .. "Resize", win)
     grip:SetSize(24, 24)
     grip:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -4, 4)
+    grip:SetFrameLevel((win:GetFrameLevel() or 0) + 520)
     grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
     grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
@@ -463,14 +478,14 @@ local function MakeResizable(win, name, tab)
     local grip = CreateGrip(win, name)
     local function FinishSizing()
         if not win.d4Sizing then return end
+        grip:SetScript("OnUpdate", nil)
+        win.d4Sizing = false
         if IsProtectedInCombat(win) then
             DeferProtected(win, name .. ":StopSizing", FinishSizing)
 
             return
         end
 
-        win.d4Sizing = false
-        win:StopMovingOrSizing()
         if tab.onResize then tab.onResize(math.floor(win:GetWidth() + 0.5), math.floor(win:GetHeight() + 0.5)) end
         if tab.onMove then
             local p1, _, p3, p4, p5 = win:GetPoint()
@@ -480,17 +495,49 @@ local function MakeResizable(win, name, tab)
 
     grip:SetScript(
         "OnMouseDown",
-        function()
+        function(_, button)
+            if button ~= nil and button ~= "LeftButton" then return end
             if IsProtectedInCombat(win) then return end
             local left = win:GetLeft()
             local top = win:GetTop()
-            if left and top then
-                win:ClearAllPoints()
-                win:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
-            end
-
+            local scale = win:GetEffectiveScale()
+            if left == nil or top == nil or scale == nil or scale <= 0 then return end
+            win:ClearAllPoints()
+            win:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+            local cx, cy = GetCursorPosition()
+            local startX = cx / scale
+            local startY = cy / scale
+            local startW = win:GetWidth()
+            local startH = win:GetHeight()
+            local shift = win.leftShift or 0
+            local parentScale = UIParent:GetEffectiveScale()
+            local screenW = UIParent:GetWidth() * parentScale / scale
+            local effMaxW = maxWidth > 0 and math.min(maxWidth + shift, screenW - left) or (screenW - left)
+            local effMaxH = maxHeight > 0 and math.min(maxHeight, top) or top
+            local effMinW = math.min(minWidth + shift, effMaxW)
+            local effMinH = math.min(minHeight, effMaxH)
             win.d4Sizing = true
-            win:StartSizing("BOTTOMRIGHT")
+            grip:SetScript(
+                "OnUpdate",
+                function()
+                    if IsProtectedInCombat(win) then
+                        FinishSizing()
+
+                        return
+                    end
+
+                    if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then
+                        FinishSizing()
+
+                        return
+                    end
+
+                    local nx, ny = GetCursorPosition()
+                    local w = math.max(effMinW, math.min(effMaxW, startW + (nx / scale - startX)))
+                    local h = math.max(effMinH, math.min(effMaxH, startH + (startY - ny / scale)))
+                    win:SetSize(w, h)
+                end
+            )
         end
     )
 
@@ -592,6 +639,106 @@ local function ApplyWindowTitle(win, tab)
     UpdateTitleWidth()
 end
 
+local function CaptureNativeChrome(win)
+    if win.nativeChrome ~= nil then return win.nativeChrome end
+    local list = {}
+    local function AddIfChrome(obj)
+        if obj == nil or obj == win.CloseButton or obj == win.titleBar or obj == win.header or obj == win.footer or obj == win.nav or obj == win.scrollFrame or obj == win.scrollBar or obj == win.grip or obj == win.themeChrome then return end
+        tinsert(list, obj)
+    end
+
+    for _, key in ipairs({"Bg", "TitleBg", "TopTileStreaks", "NineSlice", "Inset", "InsetBg", "PortraitContainer", "TopBorder", "BottomBorder", "LeftBorder", "RightBorder", "TopLeftCorner", "TopRightCorner", "BotLeftCorner", "BotRightCorner", "BtnCornerLeft", "BtnCornerRight", "ButtonBottomBorder"}) do
+        AddIfChrome(win[key])
+    end
+
+    if win.GetRegions then
+        local regions = {win:GetRegions()}
+        for _, reg in ipairs(regions) do
+            AddIfChrome(reg)
+        end
+    end
+
+    win.nativeChrome = list
+
+    return list
+end
+
+local function EnsureThemeChrome(win)
+    if win.themeChrome ~= nil then return win.themeChrome end
+    local chrome = CreateFrame("Frame", nil, win)
+    chrome:SetAllPoints(win)
+    chrome:SetFrameLevel(math.max(0, win:GetFrameLevel()))
+    chrome:EnableMouse(false)
+    chrome.edgeShape = UI:CreateRoundShape(chrome, "BACKGROUND", -8, UI.RADIUS.window, chrome, 0)
+    chrome.bgShape = UI:CreateRoundShape(chrome, "BACKGROUND", -7, UI.RADIUS.window - 1, chrome, 1)
+    chrome.edgeShape:SetShown(true)
+    chrome.bgShape:SetShown(true)
+    chrome.titleAnchor = chrome:CreateTexture(nil, "BACKGROUND")
+    chrome.titleAnchor:SetPoint("TOPLEFT", chrome, "TOPLEFT", 1, -1)
+    chrome.titleAnchor:SetPoint("TOPRIGHT", chrome, "TOPRIGHT", -1, -1)
+    chrome.titleAnchor:SetHeight(27)
+    chrome.titleShape = UI:CreateRoundShape(chrome, "BACKGROUND", -6, UI.RADIUS.window - 1, chrome.titleAnchor, 0)
+    chrome.titleShape:SetShown(true)
+    chrome.titleBottom = chrome:CreateTexture(nil, "BACKGROUND", nil, -6)
+    chrome.titleBottom:SetPoint("BOTTOMLEFT", chrome.titleAnchor, "BOTTOMLEFT", 0, 0)
+    chrome.titleBottom:SetPoint("BOTTOMRIGHT", chrome.titleAnchor, "BOTTOMRIGHT", 0, 0)
+    chrome.titleBottom:SetHeight(UI.RADIUS.window)
+    chrome.titleLine = chrome:CreateTexture(nil, "ARTWORK")
+    chrome.titleLine:SetPoint("TOPLEFT", chrome, "TOPLEFT", 1, -28)
+    chrome.titleLine:SetPoint("TOPRIGHT", chrome, "TOPRIGHT", -1, -28)
+    chrome.titleLine:SetHeight(1)
+    chrome.navBg = chrome:CreateTexture(nil, "BACKGROUND", nil, -5)
+    chrome.navBg:Hide()
+    chrome:Hide()
+    win.themeChrome = chrome
+
+    return chrome
+end
+
+function UI.WindowMixin:ApplyDesign()
+    local p = UI:GetPalette(self)
+    local isNative = p.native == true
+    local native = CaptureNativeChrome(self)
+    local chrome = EnsureThemeChrome(self)
+    for _, obj in ipairs(native) do
+        if obj.SetAlpha then obj:SetAlpha(isNative and 1 or 0) end
+    end
+
+    chrome:SetShown(not isNative)
+    if not isNative then
+        chrome.edgeShape:Paint(p.windowBorder)
+        chrome.bgShape:Paint(p.windowBg)
+        chrome.titleShape:Paint(p.titleBg)
+        UI:SetSolidColor(chrome.titleBottom, unpack(p.titleBg))
+        UI:SetSolidColor(chrome.titleLine, unpack(p.windowBorder))
+        UI:SetSolidColor(chrome.navBg, unpack(p.navBg))
+    end
+
+    if self.titleBar then
+        if self.titleBar.Title then
+            self.titleBar.Title:ClearAllPoints()
+            if isNative then
+                self.titleBar.Title:SetPoint("CENTER", self.titleBar, "TOP", 0, -12)
+            else
+                self.titleBar.Title:SetPoint("CENTER", self.titleBar, "CENTER", 0, 0)
+            end
+
+            self.titleBar.Title:SetTextColor(unpack(isNative and {1, 0.82, 0} or (p.title or p.textActive)))
+        end
+
+        if self.titleBar.Version then self.titleBar.Version:SetTextColor(unpack(p.muted)) end
+    end
+
+    self:UpdateBodyLayout()
+    self:ApplyThemeToElements()
+end
+
+function UI.WindowMixin:SetDesign(design)
+    if type(design) ~= "string" or UI.PALETTES[design] == nil then design = "forever" end
+    self.design = design
+    self:ApplyDesign()
+end
+
 function D4:CreateUIWindow(tab)
     tab = tab or {}
     windows = windows + 1
@@ -675,6 +822,10 @@ function D4:CreateUIWindow(tab)
     win.categoryStack = {}
     win.searching = false
     win.pages = tab.pages == true or tab.navigation == "pages"
+    win.navWidth = tab.navWidth
+    win.design = (type(tab.design) == "string" and UI.PALETTES[tab.design] ~= nil) and tab.design or "forever"
+    if type(tab.design) == "string" and UI.PALETTES[tab.design] ~= nil then UI.design = win.design end
+    UI.windows[win] = true
     win.activePage = nil
     win.layoutSuspended = false
     win.getCollapsed = tab.getCollapsed
@@ -686,7 +837,18 @@ function D4:CreateUIWindow(tab)
     local escClose = tab.escClose
     if escClose == nil then escClose = tab.onClose == nil end
     if escClose and not D4:IsGamepadUI() and UISpecialFrames and not tContains(UISpecialFrames, name) then tinsert(UISpecialFrames, name) end
+    if win.CloseButton then
+        win:SkinCloseButton(win.CloseButton)
+    end
+
+    if win.scrollBar then
+        win:SkinScrollBar(win.scrollBar)
+    elseif win.scroll and _G[name .. "ScrollScrollBar"] then
+        win:SkinScrollBar(_G[name .. "ScrollScrollBar"])
+    end
+
     win:Hide()
+    if win.design ~= "forever" then win:ApplyDesign() end
     if D4.MaybeRegisterBlizzOptions then D4:MaybeRegisterBlizzOptions(win, tab) end
     if D4.MaybeSetupSideTabs then D4:MaybeSetupSideTabs(win, tab) end
 

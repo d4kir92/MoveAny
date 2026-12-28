@@ -108,5 +108,7 @@ function UI.WindowMixin:AddEditbox(tab)
         box:HookScript("OnHide", HideTooltip)
     end
 
+    if win.SkinEditBox then win:SkinEditBox(box, false) end
+
     return holder
 end

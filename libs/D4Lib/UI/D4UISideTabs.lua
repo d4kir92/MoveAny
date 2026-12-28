@@ -23,6 +23,7 @@ local CLASSIC_TAB_GAP = 10
 local PANEL_TOP = 32
 local PANEL_BOTTOM = 8
 local PANEL_RIGHT = 10
+local GRIP_INSET = 32
 local CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 
 ST.DISCORD_ICON = DISCORD_ICON
@@ -579,6 +580,8 @@ function ST.CreatePanelScroll(panel, name)
         local view = CreateScrollBoxLinearView()
         view:SetPanExtent(50)
         ScrollUtil.InitScrollBoxWithScrollBar(scrollBox, scrollBar, view)
+        local win = panel and panel.GetParent and panel:GetParent()
+        if win and win.SkinScrollBar then win:SkinScrollBar(scrollBar) end
 
         return scrollBox, content, scrollBox, scrollBar
     end
@@ -593,6 +596,11 @@ function ST.CreatePanelScroll(panel, name)
     local content = CreateFrame("Frame", name .. "Content", scroll)
     content:SetSize(200, 1)
     scroll:SetScrollChild(content)
+    local win = panel and panel.GetParent and panel:GetParent()
+    if win and win.SkinScrollBar then
+        local bar = scroll.ScrollBar or _G[name .. "ScrollScrollBar"]
+        if bar then win:SkinScrollBar(bar) end
+    end
 
     return scroll, content, nil, nil
 end
@@ -775,6 +783,7 @@ local function CreateSideTabButton(win, def)
     end)
 
     tab:SetTabSelected(false)
+    if win and win.SkinSideTab then win:SkinSideTab(tab) end
 
     return tab
 end
@@ -787,6 +796,16 @@ local function IsProtectedInCombat(frame)
     return frame:IsProtected() == true
 end
 
+local function GetScrollBottomOffset(scrollFrame)
+    if scrollFrame == nil or scrollFrame.GetNumPoints == nil then return 6 end
+    for i = 1, scrollFrame:GetNumPoints() do
+        local point, _, _, _, y = scrollFrame:GetPoint(i)
+        if type(point) == "string" and string.find(point, "BOTTOM", 1, true) and type(y) == "number" then return y end
+    end
+
+    return 6
+end
+
 local function AnchorSideTabPanel(win, panel)
     if panel == nil then return end
     local bottom = PANEL_BOTTOM
@@ -797,6 +816,13 @@ local function AnchorSideTabPanel(win, panel)
     panel:ClearAllPoints()
     panel:SetPoint("TOPLEFT", win, "TOPLEFT", (win.leftInset or 4) + 4, -PANEL_TOP)
     panel:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -PANEL_RIGHT, bottom)
+    if panel.scrollBar ~= nil and panel.scrollFrame ~= nil then
+        local scrollBottom = GetScrollBottomOffset(panel.scrollFrame)
+        local gripLift = win.grip ~= nil and math.max(0, GRIP_INSET - bottom - scrollBottom) or 0
+        panel.scrollBar:ClearAllPoints()
+        panel.scrollBar:SetPoint("TOPLEFT", panel.scrollFrame, "TOPRIGHT", 6, 0)
+        panel.scrollBar:SetPoint("BOTTOMLEFT", panel.scrollFrame, "BOTTOMRIGHT", 6, gripLift)
+    end
 end
 
 local SetSettingsWidgetsShown
@@ -827,7 +853,9 @@ end
 SetSettingsWidgetsShown = function(win, shown)
     SetSettingsWidgetShown(win, win.header, shown)
     SetSettingsWidgetShown(win, win.footer, shown)
-    SetSettingsWidgetShown(win, win.nav, shown and (win.GetNavWidth and win:GetNavWidth() > 0 or false))
+    local showNav = shown and (win.GetNavWidth and win:GetNavWidth() > 0 or false)
+    SetSettingsWidgetShown(win, win.nav, showNav)
+    if win.themeChrome ~= nil and win.themeChrome.navBg ~= nil then win.themeChrome.navBg:SetShown(showNav) end
     SetSettingsWidgetShown(win, win.scrollFrame, shown)
     SetSettingsWidgetShown(win, win.scrollBar, shown)
 end
@@ -967,6 +995,13 @@ function UI.WindowMixin:SelectSideTab(tabId)
         panel:Show()
         if panel.Refresh then panel:Refresh() end
         if def and type(def.onShow) == "function" then def.onShow(panel, self) end
+        if self.SkinPanelControls then self:SkinPanelControls(panel) end
+        if panel.Refresh and not panel.d4RefreshHooked and hooksecurefunc ~= nil then
+            panel.d4RefreshHooked = true
+            hooksecurefunc(panel, "Refresh", function()
+                if self.SkinPanelControls then self:SkinPanelControls(panel) end
+            end)
+        end
     end
 end
 

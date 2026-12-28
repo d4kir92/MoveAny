@@ -84,5 +84,7 @@ function UI.WindowMixin:AddCheckbox(tab)
         end
     )
 
+    if win.SkinCheckButton then win:SkinCheckButton(cb) end
+
     return cb
 end

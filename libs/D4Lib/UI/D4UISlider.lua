@@ -149,6 +149,7 @@ function UI.WindowMixin:AddSlider(tab)
     end
 
     UI:Add(win, holder, HEIGHT, text, true, tab.search, tab.added, tab)
+    if win.SkinSlider then win:SkinSlider(slider, box) end
 
     return holder
 end

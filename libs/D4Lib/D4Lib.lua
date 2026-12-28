@@ -808,14 +808,19 @@ function D4:IsAddonLoaded(name, from)
     return D4:IsAddOnLoaded(name, from)
 end
 
+local atlasExistsCache = {}
 function D4:AtlasExists(atlas)
     if type(atlas) ~= "string" or atlas == "" then return false end
+    local cached = atlasExistsCache[atlas]
+    if cached ~= nil then return cached end
+    local exists = false
     if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
-        return true
+        exists = true
     elseif GetAtlasInfo and GetAtlasInfo(atlas) then
-        return true
+        exists = true
     end
-    return false
+    atlasExistsCache[atlas] = exists
+    return exists
 end
 
 local function InstallFixIconChat()
