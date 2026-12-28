@@ -2,10 +2,13 @@ local _, D4 = ...
 local deg, atan2 = math.deg, math.atan2
 local rad, cos, sin, sqrt, max, min = math.rad, math.cos, math.sin, math.sqrt, math.max, math.min
 local floor, ceil = math.floor, math.ceil
+local MM_VERSION = 2
 local mmRegistry = _G["D4MinimapRegistry"]
 if type(mmRegistry) ~= "table" then
     mmRegistry = {
+        version = 0,
         pos = {},
+        buttons = {},
         isMouseDown = {},
         hoverButtons = {},
         initButtons = {},
@@ -35,6 +38,8 @@ if type(mmRegistry) ~= "table" then
     _G["D4MinimapRegistry"] = mmRegistry
 end
 
+mmRegistry.pos = mmRegistry.pos or {}
+mmRegistry.buttons = mmRegistry.buttons or {}
 mmRegistry.isMouseDown = mmRegistry.isMouseDown or {}
 mmRegistry.hoverButtons = mmRegistry.hoverButtons or {}
 mmRegistry.initButtons = mmRegistry.initButtons or {}
@@ -71,17 +76,36 @@ end
 local BTNPREFIX = "MinimapButton_D4Lib_LibDBIcon_"
 local ALWAYSSHOWKEY = "D4MMBTNALWAYSSHOW"
 
+local function AddRegisteredButton(list, seen, child, skip)
+    if type(child) ~= "table" or child == skip or seen[child] then return end
+    if child.IsForbidden ~= nil and child:IsForbidden() then return end
+    if D4:GetParent(child) ~= Minimap then return end
+    local nam = D4:GetName(child)
+    if nam and string.find(nam, BTNPREFIX, 1, true) == 1 then
+        seen[child] = true
+        tinsert(list, child)
+    end
+end
+
 local function CollectD4Buttons(skip)
     local list = {}
-    D4:ForeachChildren(
-        Minimap,
-        function(child)
-            if child == skip then return end
-            local nam = D4:GetName(child)
-            if nam and string.find(nam, BTNPREFIX, 1, true) == 1 then tinsert(list, child) end
-        end,
-        "[D4] CollectD4Buttons"
-    )
+    if Minimap == nil then return list end
+    local seen = {}
+    for child in pairs(mmRegistry.buttons) do
+        AddRegisteredButton(list, seen, child, skip)
+    end
+
+    for child in pairs(mmRegistry.pos) do
+        AddRegisteredButton(list, seen, child, skip)
+    end
+
+    for child in pairs(mmRegistry.hoverButtons) do
+        AddRegisteredButton(list, seen, child, skip)
+    end
+
+    for child in pairs(mmRegistry.initButtons) do
+        AddRegisteredButton(list, seen, child, skip)
+    end
 
     return list
 end
@@ -441,6 +465,7 @@ function D4:CreateMinimapButton(params)
     params.dbtab[params.name] = params.dbtab[params.name] or {}
     _G["MinimapButton_D4Lib_LibDBIcon_" .. params.name] = CreateFrame("Button", "MinimapButton_D4Lib_LibDBIcon_" .. params.name, params.parent or Minimap)
     local btn = _G["MinimapButton_D4Lib_LibDBIcon_" .. params.name]
+    mmRegistry.buttons[btn] = true
     btn:SetFrameLevel(501)
     btn.d4Name = params.name
     btn.d4border = params.border
@@ -822,7 +847,11 @@ if mmRegistry.bagEvents == nil then
     mmRegistry.bagEvents = bagEvents
     bagEvents:RegisterEvent("PLAYER_LOGIN")
     bagEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
-    bagEvents:SetScript("OnEvent", function(sel, event)
+end
+
+if (mmRegistry.version or 0) < MM_VERSION then
+    mmRegistry.version = MM_VERSION
+    mmRegistry.bagEvents:SetScript("OnEvent", function(sel, event)
         sel:UnregisterEvent(event)
         local movedAny = false
         for _, child in ipairs(CollectD4Buttons()) do
