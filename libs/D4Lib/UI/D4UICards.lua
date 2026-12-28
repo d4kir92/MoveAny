@@ -4,6 +4,8 @@ local CARD_GAP = 8
 local CHECK_TEX = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local GEAR_ATLAS = "QuestLog-icon-setting"
 local GEAR_TEX = "Interface\\Buttons\\UI-OptionsButton"
+local NAV_ATLAS = "common-icon-forwardarrow"
+local NAV_TEX = "Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up"
 
 local function HasAtlas(name)
     return name ~= nil and C_Texture ~= nil and C_Texture.GetAtlasInfo ~= nil and C_Texture.GetAtlasInfo(name) ~= nil
@@ -682,7 +684,7 @@ local MATRIX_COL_ZONE = 48
 local MATRIX_COL_AZEROTH = 54
 local MATRIX_COL_MINIMAP = 54
 local MATRIX_COL_SIZE = 108
-local MATRIX_COL_CFG = 26
+local MATRIX_COL_BTN = 22
 
 local function SetCroppedIcon(tex, spec)
     if tex == nil or spec == nil then return false end
@@ -903,10 +905,34 @@ local function CreateCompactSizeBar(parent, cfg, onChange, win)
     return bar
 end
 
-local function CreateExtraRow(parent, win, extra, refreshAll)
+local function ApplyNavButtonTheme(btn, p)
+    if btn == nil then return end
+    if p.native ~= true and UI.MEDIA ~= nil then
+        btn.tex:SetSize(14, 14)
+        btn.tex:SetTexture(UI.MEDIA .. "chevron")
+        pcall(btn.tex.SetRotation, btn.tex, math.pi / 2)
+        local nc = btn.hovered and p.accent or p.muted
+        btn.tex:SetVertexColor(nc[1], nc[2], nc[3], 1)
+
+        return
+    end
+
+    btn.tex:SetSize(16, 16)
+    if HasAtlas(NAV_ATLAS) and btn.tex.SetAtlas then
+        btn.tex:SetAtlas(NAV_ATLAS)
+    else
+        btn.tex:SetTexture(NAV_TEX)
+    end
+
+    pcall(btn.tex.SetRotation, btn.tex, 0)
+    btn.tex:SetVertexColor(1, 1, 1, 1)
+end
+
+local function CreateExtraRow(parent, win, extra, refreshAll, rightOff)
     local row = CreateFrame("Frame", nil, parent)
     row:SetHeight(MATRIX_EXTRA_H)
     row.extra = extra
+    local controlRight = rightOff or 6
     if extra.kind == "checkbox" then
         local cb = D4:CreateCheckButton(UI:NextName(win, "MatExCB"), row)
         cb:SetSize(18, 18)
@@ -960,7 +986,7 @@ local function CreateExtraRow(parent, win, extra, refreshAll)
             if extra.set then extra.set(choices[nextIdx].value) end
             refreshAll()
         end, win)
-        pill:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+        pill:SetPoint("RIGHT", row, "RIGHT", -controlRight, 0)
         lbl:SetPoint("RIGHT", pill, "LEFT", -8, 0)
         row.lbl = lbl
         row.pill = pill
@@ -994,7 +1020,7 @@ local function CreateExtraRow(parent, win, extra, refreshAll)
             if extra.set then extra.set(v) end
             refreshAll()
         end, win)
-        sbar:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+        sbar:SetPoint("RIGHT", row, "RIGHT", -controlRight, 0)
         lbl:SetPoint("RIGHT", sbar, "LEFT", -8, 0)
         row.lbl = lbl
         row.sbar = sbar
@@ -1086,6 +1112,28 @@ function UI.WindowMixin:AddIconMatrix(tab)
     local showMinimap = cols.minimap ~= false
     local showSize = cols.size ~= false
     local showCfg = cols.configure ~= false
+
+    local hasExpandCol = false
+    local hasNavCol = false
+    if showCfg then
+        for _, gDef in ipairs(tab.groups or {}) do
+            for _, rDef in ipairs(gDef.rows or {}) do
+                if rDef.extras and #rDef.extras > 0 then hasExpandCol = true end
+                if rDef.onConfigure ~= nil then hasNavCol = true end
+            end
+        end
+    end
+
+    local navRight = 4
+    local expandRight = hasNavCol and (navRight + MATRIX_COL_BTN) or 4
+    local cfgColW = 4
+    if hasNavCol and hasExpandCol then
+        cfgColW = 4 + MATRIX_COL_BTN * 2 + 4
+    elseif hasNavCol or hasExpandCol then
+        cfgColW = 4 + MATRIX_COL_BTN + 4
+    end
+
+    local extraRightOff = showSize and math.max(6, cfgColW - 8) or 6
 
     local function RefreshAll()
         holder:Refresh()
@@ -1226,7 +1274,7 @@ function UI.WindowMixin:AddIconMatrix(tab)
         colHead.nameLbl:SetText(UI:Text(cols.nameLabel or "LID_CATEGORY"))
 
         colHead.cols = {}
-        local rightOff = showCfg and MATRIX_COL_CFG or 4
+        local rightOff = cfgColW
         if showSize then
             local h = MakeColHeader(cols.sizeLabel or "LID_PINSIZE", cols.sizeDesc, MATRIX_COL_SIZE)
             h:SetPoint("RIGHT", colHead, "RIGHT", -rightOff, 0)
@@ -1330,11 +1378,50 @@ function UI.WindowMixin:AddIconMatrix(tab)
             )
             rFrame:SetScript("OnLeave", function(sel) if GameTooltip:GetOwner() == sel then GameTooltip:Hide() end end)
 
-            local colOff = showCfg and MATRIX_COL_CFG or 4
-            if showCfg and (rDef.onConfigure or (rDef.extras and #rDef.extras > 0)) then
+            local colOff = cfgColW
+            if hasNavCol and rDef.onConfigure then
+                local navBtn = CreateFrame("Button", nil, rFrame)
+                navBtn:SetSize(18, 18)
+                navBtn:SetPoint("RIGHT", rFrame, "RIGHT", -navRight, 0)
+                navBtn.tex = navBtn:CreateTexture(nil, "ARTWORK")
+                navBtn.tex:SetPoint("CENTER", navBtn, "CENTER", 0, 0)
+                navBtn.tex:SetSize(14, 14)
+                navBtn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+                navBtn:SetScript("OnClick", function() rDef.onConfigure() end)
+                navBtn:SetScript(
+                    "OnEnter",
+                    function(sel)
+                        sel.hovered = true
+                        local pal = UI:GetPalette(win)
+                        if pal.native ~= true and UI.MEDIA ~= nil then
+                            sel.tex:SetVertexColor(pal.accent[1], pal.accent[2], pal.accent[3], 1)
+                        end
+
+                        GameTooltip:SetOwner(sel, "ANCHOR_RIGHT")
+                        GameTooltip:SetText(UI:Text("LID_OPENPAGE"), 1, 1, 1)
+                        if rDef.pageTooltip then GameTooltip:AddLine(UI:Text(rDef.pageTooltip), 0.78, 0.86, 0.96, true) end
+                        GameTooltip:Show()
+                    end
+                )
+                navBtn:SetScript(
+                    "OnLeave",
+                    function(sel)
+                        sel.hovered = false
+                        local pal = UI:GetPalette(win)
+                        if pal.native ~= true and UI.MEDIA ~= nil then
+                            sel.tex:SetVertexColor(pal.muted[1], pal.muted[2], pal.muted[3], 1)
+                        end
+
+                        if GameTooltip:GetOwner() == sel then GameTooltip:Hide() end
+                    end
+                )
+                rFrame.navBtn = navBtn
+            end
+
+            if hasExpandCol and rDef.extras and #rDef.extras > 0 then
                 local cfgBtn = CreateFrame("Button", nil, rFrame)
                 cfgBtn:SetSize(18, 18)
-                cfgBtn:SetPoint("RIGHT", rFrame, "RIGHT", -4, 0)
+                cfgBtn:SetPoint("RIGHT", rFrame, "RIGHT", -expandRight, 0)
                 cfgBtn.tex = cfgBtn:CreateTexture(nil, "ARTWORK")
                 cfgBtn.tex:SetAllPoints(cfgBtn)
                 if HasAtlas(GEAR_ATLAS) and cfgBtn.tex.SetAtlas then
@@ -1347,12 +1434,9 @@ function UI.WindowMixin:AddIconMatrix(tab)
                 cfgBtn:SetScript(
                     "OnClick",
                     function()
-                        if rDef.onConfigure then
-                            rDef.onConfigure()
-                        elseif rDef.extras and #rDef.extras > 0 then
-                            rWrap.expanded = not rWrap.expanded
-                            win:Layout()
-                        end
+                        rWrap.expanded = not rWrap.expanded
+                        holder:Refresh()
+                        win:Layout()
                     end
                 )
                 cfgBtn:SetScript(
@@ -1448,7 +1532,7 @@ function UI.WindowMixin:AddIconMatrix(tab)
                 drawer.bar:SetPoint("BOTTOMLEFT", drawer, "BOTTOMLEFT", 0, 0)
                 drawer.bar:SetWidth(2)
                 for eIdx, ex in ipairs(rDef.extras) do
-                    local er = CreateExtraRow(drawer, win, ex, RefreshAll)
+                    local er = CreateExtraRow(drawer, win, ex, RefreshAll, extraRightOff)
                     er:SetPoint("TOPLEFT", drawer, "TOPLEFT", 4, -(2 + (eIdx - 1) * MATRIX_EXTRA_H))
                     er:SetPoint("TOPRIGHT", drawer, "TOPRIGHT", -2, -(2 + (eIdx - 1) * MATRIX_EXTRA_H))
                     rWrap.extraRows[eIdx] = er
@@ -1545,6 +1629,8 @@ function UI.WindowMixin:AddIconMatrix(tab)
                 if rf.hl then UI:SetSolidColor(rf.hl, unpack(p.rowHover)) end
                 rf.title:SetTextColor(unpack(enabled and p.text or p.disabled))
                 if rf.sizeBar then rf.sizeBar:ApplyTheme(p) end
+                if rf.cfgBtn then rf.cfgBtn.tex:SetVertexColor(unpack(rWrap.expanded and p.accent or {1, 1, 1, 1})) end
+                ApplyNavButtonTheme(rf.navBtn, p)
                 if rWrap.drawer then
                     UI:SetSolidColor(rWrap.drawer.bg, unpack(p.drawerBg))
                     if rWrap.drawer.bar then UI:SetSolidColor(rWrap.drawer.bar, unpack(p.accent)) end
