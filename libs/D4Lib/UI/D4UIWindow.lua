@@ -697,32 +697,43 @@ local function CreateLanguagePopup(win, languages, getLang, onPick)
 
     local itemH = 22
     list.buttons = {}
-    for i, info in ipairs(languages) do
-        local btn = CreateFrame("Button", nil, list)
-        btn:SetHeight(itemH)
-        btn:SetPoint("TOPLEFT", list, "TOPLEFT", 2, -(2 + (i - 1) * itemH))
-        btn:SetPoint("TOPRIGHT", list, "TOPRIGHT", -2, -(2 + (i - 1) * itemH))
-        btn.langCode = info[2]
-        btn.selBg = btn:CreateTexture(nil, "BACKGROUND")
-        btn.selBg:SetAllPoints(btn)
-        btn.selBg:Hide()
-        btn.hl = btn:CreateTexture(nil, "HIGHLIGHT")
-        btn.hl:SetAllPoints(btn)
-        btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        btn.label:SetPoint("LEFT", btn, "LEFT", 8, 0)
-        btn.label:SetPoint("RIGHT", btn, "RIGHT", -8, 0)
-        btn.label:SetJustifyH("LEFT")
-        btn.label:SetWordWrap(false)
-        btn.label:SetText(format("%s (%s)", info[1], info[2]))
-        btn:SetScript("OnClick", function(sel)
-            UI:CloseDropdowns()
-            if onPick then onPick(sel.langCode) end
-        end)
+    for _, info in ipairs(languages) do
+        local langName, langCode
+        if type(info) == "table" then
+            langName, langCode = info[1], info[2]
+        elseif type(info) == "string" then
+            langCode = info
+            langName = (D4.LanguageNames and D4.LanguageNames[info]) or info
+        end
 
-        list.buttons[i] = btn
+        if type(langCode) == "string" and langCode ~= "" then
+            local i = #list.buttons + 1
+            local btn = CreateFrame("Button", nil, list)
+            btn:SetHeight(itemH)
+            btn:SetPoint("TOPLEFT", list, "TOPLEFT", 2, -(2 + (i - 1) * itemH))
+            btn:SetPoint("TOPRIGHT", list, "TOPRIGHT", -2, -(2 + (i - 1) * itemH))
+            btn.langCode = langCode
+            btn.selBg = btn:CreateTexture(nil, "BACKGROUND")
+            btn.selBg:SetAllPoints(btn)
+            btn.selBg:Hide()
+            btn.hl = btn:CreateTexture(nil, "HIGHLIGHT")
+            btn.hl:SetAllPoints(btn)
+            btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            btn.label:SetPoint("LEFT", btn, "LEFT", 8, 0)
+            btn.label:SetPoint("RIGHT", btn, "RIGHT", -8, 0)
+            btn.label:SetJustifyH("LEFT")
+            btn.label:SetWordWrap(false)
+            btn.label:SetText(format("%s (%s)", tostring(langName or langCode), langCode))
+            btn:SetScript("OnClick", function(sel)
+                UI:CloseDropdowns()
+                if onPick then onPick(sel.langCode) end
+            end)
+
+            list.buttons[i] = btn
+        end
     end
 
-    list:SetHeight(#languages * itemH + 4)
+    list:SetHeight(#list.buttons * itemH + 4)
 
     function list:ApplyTheme(p)
         p = p or UI:GetPalette(win)
