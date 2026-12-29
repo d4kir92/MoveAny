@@ -717,13 +717,88 @@ function MoveAny:GetFinder()
 	return find
 end
 
+local function IsForbiddenFinderFrame(frame)
+	if type(frame) ~= "table" then return true end
+	if type(frame.IsForbidden) == "function" then
+		local ok, forbidden = pcall(frame.IsForbidden, frame)
+		if not ok or forbidden then return true end
+	end
+	return false
+end
+
+local function GetSafeFinderName(frame)
+	local name = MoveAny:GetName(frame)
+	if name == nil or not MoveAny:CanAccessValues(name) or type(name) ~= "string" then return nil end
+	return name
+end
+
+local function IsFinderHoverFrame(frame)
+	local name = GetSafeFinderName(frame)
+	return name ~= nil and string.sub(name, 1, 13) == "Moveany_hover"
+end
+
+local function IsFiniteFinderNumber(val)
+	if val == nil or not MoveAny:CanAccessValues(val) or type(val) ~= "number" then return false end
+	return val == val and val ~= math.huge and val ~= -math.huge
+end
+
+local function GetSafeFinderSize(frame)
+	if type(frame.GetWidth) == "function" and type(frame.GetHeight) == "function" then
+		local okW, w = pcall(frame.GetWidth, frame)
+		local okH, h = pcall(frame.GetHeight, frame)
+		if okW and okH and IsFiniteFinderNumber(w) and IsFiniteFinderNumber(h) and w >= 0 and h >= 0 then return w, h end
+	end
+	if type(frame.GetSize) == "function" then
+		local ok, w, h = pcall(frame.GetSize, frame)
+		if ok and IsFiniteFinderNumber(w) and IsFiniteFinderNumber(h) and w >= 0 and h >= 0 then return w, h end
+	end
+	return nil, nil
+end
+
+local function ApplyFinderHover(hover, hoverFrame)
+	if not hover or IsForbiddenFinderFrame(hoverFrame) then return false end
+	local w, h = GetSafeFinderSize(hoverFrame)
+	if not w or not h then return false end
+	if type(hoverFrame.GetPoint) ~= "function" then return false end
+	local okPoint, p1, p2, p3, p4, p5 = pcall(hoverFrame.GetPoint, hoverFrame)
+	if not okPoint or p1 == nil or not MoveAny:CanAccessValues(p1, p2, p3, p4, p5) or type(p1) ~= "string" then return false end
+	if p2 ~= nil then
+		if type(p2) == "table" then
+			if IsForbiddenFinderFrame(p2) then return false end
+		elseif type(p2) ~= "string" then
+			return false
+		end
+	end
+	if p3 ~= nil and type(p3) ~= "string" then return false end
+	if p4 ~= nil and not IsFiniteFinderNumber(p4) then return false end
+	if p5 ~= nil and not IsFiniteFinderNumber(p5) then return false end
+	local scale = 1
+	if type(hoverFrame.GetScale) == "function" then
+		local okScale, s = pcall(hoverFrame.GetScale, hoverFrame)
+		if okScale and IsFiniteFinderNumber(s) and s > 0 then scale = s end
+	end
+	hover:SetSize(w, h)
+	hover:ClearAllPoints()
+	local okSetPoint = pcall(hover.SetPoint, hover, p1, p2, p3, p4, p5)
+	if not okSetPoint then return false end
+	hover:SetScale(scale)
+	hover.t:SetText(GetSafeFinderName(hoverFrame))
+	hover:Show()
+	return true
+end
+
 function MoveAny:GetAllParents(hoverFrame)
 	local parents = {}
 	local currentFrame = hoverFrame
-	if currentFrame and MoveAny:GetName(currentFrame) ~= "Moveany_hover" then
+	if currentFrame and not IsForbiddenFinderFrame(currentFrame) and not IsFinderHoverFrame(currentFrame) then
 		table.insert(parents, currentFrame)
-		while currentFrame and currentFrame:GetParent() and currentFrame:GetParent() ~= UIParent and currentFrame:GetParent() ~= MoveAny:GetMainPanel() and MoveAny:GetName(currentFrame:GetParent()) ~= "Moveany_hover" do
-			currentFrame = currentFrame:GetParent()
+		local mainPanel = MoveAny:GetMainPanel()
+		local depth = 0
+		while currentFrame and depth < 50 do
+			local parent = MoveAny:GetParent(currentFrame)
+			if not parent or parent == currentFrame or IsForbiddenFinderFrame(parent) or parent == UIParent or parent == mainPanel or IsFinderHoverFrame(parent) then break end
+			depth = depth + 1
+			currentFrame = parent
 			table.insert(parents, currentFrame)
 		end
 	end
@@ -1299,20 +1374,22 @@ function MoveAny:InitMALock()
 
 	local hoverFrames = nil
 	local finding = false
+	local function OnFinderKeyDown(sel, key)
+		if key ~= "ESCAPE" then return end
+		MoveAny:SetFinder(false)
+		MoveAny:Unlock()
+		MoveAny:ShowMALock()
+		local foundName = hovers[1] and hovers[1].t and hovers[1].t:GetText()
+		if foundName and MoveAny:CanAccessValues(foundName) and foundName ~= "" then MALock.Search:SetText(foundName) end
+		finder:SetScript("OnKeyDown", nil)
+	end
+
 	function MoveAny:HoverLogic()
 		if MoveAny:GetFinder() then
 			hoverFrames = MoveAny:GetAllParents(MoveAny:GetMouseFocus())
 			if finder:GetScript("OnKeyDown") == nil then
 				if not InCombatLockdown() then finder:SetPropagateKeyboardInput(true) end
-				finder:SetScript("OnKeyDown", function(sel, key, ...)
-					if key == "ESCAPE" then
-						MoveAny:SetFinder(false)
-						MoveAny:Unlock()
-						MoveAny:ShowMALock()
-						if hovers[1].t:GetText() then MALock.Search:SetText(hovers[1].t:GetText()) end
-						finder:SetScript("OnKeyDown", nil)
-					end
-				end)
+				finder:SetScript("OnKeyDown", OnFinderKeyDown)
 			end
 
 			MoveAny:After(0.3, function() MoveAny:HoverLogic() end, "HoverLogic FINDER FOUND")
@@ -1322,24 +1399,13 @@ function MoveAny:InitMALock()
 	function MoveAny:FinderThink()
 		if MoveAny:GetFinder() then
 			finding = true
-			if hoverFrames then
-				for i = 1, 10 do
-					if hovers[i] then hovers[i]:Hide() end
-				end
+			for i = 1, 10 do
+				if hovers[i] then hovers[i]:Hide() end
+			end
 
+			if hoverFrames then
 				for i, hoverFrame in pairs(hoverFrames) do
-					if hovers[i] and hoverFrame then
-						hovers[i]:Show()
-						hovers[i]:SetSize(hoverFrame:GetSize())
-						hovers[i]:ClearAllPoints()
-						hovers[i]:SetPoint(hoverFrame:GetPoint())
-						hovers[i]:SetScale(hoverFrame:GetScale())
-						hovers[i].t:SetText(MoveAny:GetName(hoverFrame))
-					end
-				end
-			else
-				for i = 1, 10 do
-					if hovers[i] then hovers[i]:Hide() end
+					if hovers[i] and hoverFrame then ApplyFinderHover(hovers[i], hoverFrame) end
 				end
 			end
 
