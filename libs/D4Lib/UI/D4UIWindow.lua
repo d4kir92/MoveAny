@@ -823,6 +823,10 @@ local DESIGN_CHOICES = {
     {["value"] = "forever", ["label"] = "LID_DESIGNFOREVER"},
 }
 
+function D4:GetUIDesignChoices()
+    return DESIGN_CHOICES
+end
+
 local function ResolveOptDB(opts)
     if type(opts) ~= "table" then return nil end
     if type(opts.getDB) == "function" then
