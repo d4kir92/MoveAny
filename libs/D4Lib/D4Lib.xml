@@ -20,6 +20,13 @@
 <Script file="D4Menus.lua"/>
 <Script file="D4SharedSettings.lua"/>
 <Script file="D4Waypoints.lua"/>
+<Script file="Nav\D4NavData_forever.lua"/>
+<Script file="Nav\D4NavData_era.lua"/>
+<Script file="Nav\D4NavData_tbc.lua"/>
+<Script file="Nav\D4NavData_wrath.lua"/>
+<Script file="Nav\D4NavData_cata.lua"/>
+<Script file="Nav\D4NavData_mists.lua"/>
+<Script file="D4Nav.lua"/>
 <Script file="D4GuildMap.lua"/>
 <Script file="D4GuildInvite.lua"/>
 <Script file="D4FrameTools.lua"/>

@@ -460,6 +460,108 @@ function UI.WindowMixin:AddActionRow(tab)
     return holder
 end
 
+function UI.WindowMixin:AddWarningBanner(tab)
+    tab = tab or {}
+    local win = self
+    local holder = CreateFrame("Frame", nil, win.content)
+    holder:SetWidth(math.max(120, win.contentWidth - 8))
+    holder.bg = holder:CreateTexture(nil, "BACKGROUND")
+    holder.bg:SetAllPoints(holder)
+    holder.accent = holder:CreateTexture(nil, "BORDER")
+    holder.accent:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
+    holder.accent:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT", 0, 0)
+    holder.accent:SetWidth(4)
+    holder.borderTop = holder:CreateTexture(nil, "BORDER")
+    holder.borderTop:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
+    holder.borderTop:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, 0)
+    holder.borderTop:SetHeight(1)
+    holder.borderBottom = holder:CreateTexture(nil, "BORDER")
+    holder.borderBottom:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT", 0, 0)
+    holder.borderBottom:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", 0, 0)
+    holder.borderBottom:SetHeight(1)
+    holder.borderRight = holder:CreateTexture(nil, "BORDER")
+    holder.borderRight:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, 0)
+    holder.borderRight:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", 0, 0)
+    holder.borderRight:SetWidth(1)
+
+    holder.icon = holder:CreateTexture(nil, "ARTWORK")
+    holder.icon:SetSize(28, 28)
+    holder.icon:SetPoint("TOPLEFT", holder, "TOPLEFT", 12, -11)
+    holder.icon:SetTexture(tab.icon or "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew")
+
+    holder.title = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    holder.title:SetPoint("TOPLEFT", holder, "TOPLEFT", 48, -10)
+    holder.title:SetPoint("TOPRIGHT", holder, "TOPRIGHT", -12, -10)
+    holder.title:SetJustifyH("LEFT")
+    holder.title:SetWordWrap(true)
+
+    holder.body = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    holder.body:SetPoint("TOPLEFT", holder.title, "BOTTOMLEFT", 0, -4)
+    holder.body:SetPoint("TOPRIGHT", holder, "TOPRIGHT", -12, -28)
+    holder.body:SetJustifyH("LEFT")
+    holder.body:SetWordWrap(true)
+
+    local function SetTexCol(tex, r, g, b, a)
+        if tex.SetColorTexture ~= nil then
+            tex:SetColorTexture(r, g, b, a or 1)
+        else
+            tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+            tex:SetVertexColor(r, g, b, a or 1)
+        end
+    end
+
+    function holder:ApplyTheme(p)
+        local isLight = p ~= nil and p.isLight == true
+        if isLight then
+            SetTexCol(self.bg, 0.99, 0.92, 0.86, 0.98)
+            SetTexCol(self.accent, 0.85, 0.28, 0.06, 1)
+            SetTexCol(self.borderTop, 0.85, 0.42, 0.16, 0.8)
+            SetTexCol(self.borderBottom, 0.85, 0.42, 0.16, 0.8)
+            SetTexCol(self.borderRight, 0.85, 0.42, 0.16, 0.8)
+            self.title:SetTextColor(0.75, 0.20, 0.04)
+            self.body:SetTextColor(0.28, 0.14, 0.06)
+        else
+            SetTexCol(self.bg, 0.25, 0.09, 0.04, 0.92)
+            SetTexCol(self.accent, 0.96, 0.42, 0.10, 1)
+            SetTexCol(self.borderTop, 0.82, 0.36, 0.10, 0.78)
+            SetTexCol(self.borderBottom, 0.82, 0.36, 0.10, 0.78)
+            SetTexCol(self.borderRight, 0.82, 0.36, 0.10, 0.78)
+            self.title:SetTextColor(1, 0.72, 0.22)
+            self.body:SetTextColor(0.96, 0.89, 0.80)
+        end
+    end
+
+    function holder:OnLayout(availWidth)
+        local w = math.max(160, availWidth or self:GetWidth())
+        self:SetWidth(w)
+        local textW = math.max(80, w - 60)
+        self.title:SetWidth(textW)
+        self.body:SetWidth(textW)
+        local titleH = math.max(16, self.title:GetStringHeight() or 16)
+        local bodyH = math.max(24, self.body:GetStringHeight() or 28)
+        local totalHeight = math.max(54, math.ceil(titleH + bodyH + 24))
+        self:SetHeight(totalHeight)
+        if self.uiElement ~= nil then self.uiElement.height = totalHeight end
+
+        return totalHeight
+    end
+
+    function holder:UpdateLabel()
+        self.title:SetText(UI:Text(tab.title or ""))
+        self.body:SetText(UI:Text(tab.text or ""))
+        self:OnLayout(self:GetWidth())
+    end
+
+    holder:UpdateLabel()
+    holder:ApplyTheme(win.GetPalette and win:GetPalette() or nil)
+    local keywords = (tab.search or "") .. " " .. UI:Text(tab.title or "") .. " " .. UI:Text(tab.text or "")
+    local totalH = holder:OnLayout(math.max(160, win.contentWidth - 8))
+    local element = UI:Add(win, holder, totalH, UI:Text(tab.title or ""), true, keywords, tab.added, tab)
+    holder.uiElement = element
+
+    return holder
+end
+
 function UI.WindowMixin:AddModuleGrid(tab)
     tab = tab or {}
     local win = self
