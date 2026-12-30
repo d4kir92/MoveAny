@@ -219,6 +219,7 @@ MoveAny:AddTrans("itIT", "LID_OVERRIDEACTIONBAR", "Sovrascrivi barra d'azione (b
 MoveAny:AddTrans("itIT", "LID_PALADINPOWERBAR", "Barra del potere del paladino (Potere Sacro)")
 MoveAny:AddTrans("itIT", "LID_PALADINPOWERBARFRAME", "Barra del potere del paladino (Potere Sacro)")
 MoveAny:AddTrans("itIT", "LID_PARTYFRAME", "Cornice del partito")
+MoveAny:AddTrans("itIT", "LID_PARTYMEMBERBUFFTOOLTIP", "Tooltip potenziamenti del gruppo")
 MoveAny:AddTrans("itIT", "LID_PARTYMEMBERFRAME", "Cornice membro del partito %s")
 MoveAny:AddTrans("itIT", "LID_PARTYMEMBERFRAMES", "Sposta i membri del gruppo separatamente")
 MoveAny:AddTrans("itIT", "LID_PARTYMEMBERFRAMESDESC", "Sostituisce il mover della cornice del gruppo con 4 mover, uno per membro del gruppo.")

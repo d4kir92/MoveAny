@@ -219,6 +219,7 @@ MoveAny:AddTrans("ptBR", "LID_OVERRIDEACTIONBAR", "Barra de Ação de \"Sobrepos
 MoveAny:AddTrans("ptBR", "LID_PALADINPOWERBAR", "Barra de Poder do Paladino (Poder Sagrado)")
 MoveAny:AddTrans("ptBR", "LID_PALADINPOWERBARFRAME", "Barra de Poder do Paladino (Poder Sagrado)")
 MoveAny:AddTrans("ptBR", "LID_PARTYFRAME", "Quadro de Grupo")
+MoveAny:AddTrans("ptBR", "LID_PARTYMEMBERBUFFTOOLTIP", "Dica de benefícios do grupo")
 MoveAny:AddTrans("ptBR", "LID_PARTYMEMBERFRAME", "Quadro de Membro do Grupo %s")
 MoveAny:AddTrans("ptBR", "LID_PARTYMEMBERFRAMES", "Mover membros do grupo separadamente")
 MoveAny:AddTrans("ptBR", "LID_PARTYMEMBERFRAMESDESC", "Substitui o movedor do Quadro de Grupo por 4 movedores, um por membro do grupo.")

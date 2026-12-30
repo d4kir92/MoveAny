@@ -219,6 +219,7 @@ MoveAny:AddTrans("koKR", "LID_OVERRIDEACTIONBAR", "액션 바(차량 바) 재정
 MoveAny:AddTrans("koKR", "LID_PALADINPOWERBAR", "팔라딘 파워 바 (성스러운 힘)")
 MoveAny:AddTrans("koKR", "LID_PALADINPOWERBARFRAME", "성기사 파워 바 (신성력)")
 MoveAny:AddTrans("koKR", "LID_PARTYFRAME", "파티 프레임")
+MoveAny:AddTrans("koKR", "LID_PARTYMEMBERBUFFTOOLTIP", "파티원 버프 툴팁")
 MoveAny:AddTrans("koKR", "LID_PARTYMEMBERFRAME", "파티원 프레임 %s")
 MoveAny:AddTrans("koKR", "LID_PARTYMEMBERFRAMES", "파티원 개별 이동")
 MoveAny:AddTrans("koKR", "LID_PARTYMEMBERFRAMESDESC", "파티 프레임 이동기를 파티원마다 하나씩, 4개의 개별 이동기로 바꿉니다.")

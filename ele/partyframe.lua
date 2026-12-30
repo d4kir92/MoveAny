@@ -1,6 +1,244 @@
 local _, MoveAny = ...
 local hooksecurefunc = MoveAny.hooksecurefunc
+local TOOLTIP_PROXY_NAME = "MAPartyMemberBuffTooltip"
+local tooltipHooksInstalled = false
+local tooltipProxyHooksInstalled = false
+local tooltipProxy = nil
+local tooltipActive = false
+local inTooltipSetPoint = false
+local inTooltipSetScale = false
+local inTooltipSetAlpha = false
+
+local function IsPartyBuffTooltipHidden()
+	return tooltipActive and MoveAny:GetEleOption(TOOLTIP_PROXY_NAME, "Hide", false) == true
+end
+
+local function SetPartyBuffTooltipMouse(enabled)
+	if not PartyMemberBuffTooltip then return end
+	if PartyMemberBuffTooltip.EnableMouse then PartyMemberBuffTooltip:EnableMouse(enabled) end
+	if PartyMemberBuffTooltip.BuffContainer then
+		MoveAny:ForeachChildren(PartyMemberBuffTooltip.BuffContainer, function(child)
+			if child and child.EnableMouse then child:EnableMouse(enabled) end
+		end, "PartyMemberBuffTooltip BuffContainer")
+	end
+
+	if PartyMemberBuffTooltip.DebuffContainer then
+		MoveAny:ForeachChildren(PartyMemberBuffTooltip.DebuffContainer, function(child)
+			if child and child.EnableMouse then child:EnableMouse(enabled) end
+		end, "PartyMemberBuffTooltip DebuffContainer")
+	end
+
+	for i = 1, 16 do
+		local b = _G["PartyMemberBuffTooltipBuff" .. i]
+		if b and b.EnableMouse then b:EnableMouse(enabled) end
+	end
+
+	for i = 1, 8 do
+		local d = _G["PartyMemberBuffTooltipDebuff" .. i]
+		if d and d.EnableMouse then d:EnableMouse(enabled) end
+	end
+end
+
+local function ApplyPartyBuffTooltipPosition()
+	if not tooltipActive or not tooltipProxy or not PartyMemberBuffTooltip then return end
+	if inTooltipSetPoint then return end
+	inTooltipSetPoint = true
+	local p1, _, p3 = tooltipProxy:GetPoint()
+	p1 = p1 or "TOPLEFT"
+	p3 = p3 or p1
+	PartyMemberBuffTooltip:ClearAllPoints()
+	PartyMemberBuffTooltip:SetPoint(p1, tooltipProxy, p3, 0, 0)
+	inTooltipSetPoint = false
+end
+
+local function ApplyPartyBuffTooltipScale()
+	if not tooltipActive or not tooltipProxy or not PartyMemberBuffTooltip then return end
+	if inTooltipSetScale then return end
+	local scale = tooltipProxy:GetScale()
+	if not scale or scale <= 0 then return end
+	inTooltipSetScale = true
+	PartyMemberBuffTooltip:SetScale(scale)
+	inTooltipSetScale = false
+end
+
+local function ApplyPartyBuffTooltipAlpha()
+	if not tooltipActive or not tooltipProxy or not PartyMemberBuffTooltip then return end
+	if inTooltipSetAlpha then return end
+	local alpha = tooltipProxy:GetAlpha()
+	inTooltipSetAlpha = true
+	PartyMemberBuffTooltip:SetAlpha(alpha)
+	if PartyMemberBuffTooltip.NineSlice then PartyMemberBuffTooltip.NineSlice:SetAlpha(alpha) end
+	inTooltipSetAlpha = false
+end
+
+local function ApplyPartyBuffTooltipLayer()
+	if not tooltipActive or not PartyMemberBuffTooltip then return end
+	local strata, level = MoveAny:GetEleLayer(TOOLTIP_PROXY_NAME)
+	if strata and strata ~= "" then
+		PartyMemberBuffTooltip:SetFrameStrata(strata)
+	else
+		PartyMemberBuffTooltip:SetFrameStrata("TOOLTIP")
+	end
+
+	if level and level > 0 then PartyMemberBuffTooltip:SetFrameLevel(level) end
+end
+
+local function ApplyPartyBuffTooltipMouse()
+	if not tooltipActive then return end
+	local clickThrough = MoveAny:GetEleOption(TOOLTIP_PROXY_NAME, "ClickThrough", false) == true
+	SetPartyBuffTooltipMouse(not clickThrough)
+end
+
+local function ApplyPartyBuffTooltipState()
+	if not tooltipActive or not PartyMemberBuffTooltip then return end
+	if IsPartyBuffTooltipHidden() then
+		PartyMemberBuffTooltip:Hide()
+		return
+	end
+
+	ApplyPartyBuffTooltipScale()
+	ApplyPartyBuffTooltipAlpha()
+	ApplyPartyBuffTooltipLayer()
+	ApplyPartyBuffTooltipMouse()
+	ApplyPartyBuffTooltipPosition()
+end
+
+local function IsScaledBuffTooltipOwner(frame)
+	if type(frame) ~= "table" or frame.GetEffectiveScale == nil then return false end
+	if PartyFrame and frame.GetParent and frame:GetParent() == PartyFrame then return MoveAny:IsEnabled("PARTYFRAME", false) end
+	if PetFrame and frame == PetFrame then return MoveAny:IsEnabled("MAPETFRAME", false) end
+	local name = frame.GetName and frame:GetName()
+	if type(name) == "string" and string.sub(name, 1, 16) == "PartyMemberFrame" then return MoveAny:IsEnabled("PARTYFRAME", false) end
+	return false
+end
+
+function MoveAny:InitPartyMemberBuffTooltipHooks()
+	if tooltipHooksInstalled or not PartyMemberBuffTooltip then return end
+	tooltipHooksInstalled = true
+	hooksecurefunc(PartyMemberBuffTooltip, "SetPoint", function(sel, point, relativeTo, relativePoint, xOfs, yOfs)
+		if inTooltipSetPoint then return end
+		if tooltipActive then
+			ApplyPartyBuffTooltipPosition()
+			return
+		end
+
+		if type(point) ~= "string" or type(relativePoint) ~= "string" or type(xOfs) ~= "number" or type(yOfs) ~= "number" then return end
+		if not IsScaledBuffTooltipOwner(relativeTo) then return end
+		local ownerScale = relativeTo:GetEffectiveScale()
+		local ttScale = sel:GetEffectiveScale()
+		if not MoveAny:CanAccessValues(ownerScale, ttScale) or not ownerScale or not ttScale or ownerScale <= 0 or ttScale <= 0 then return end
+		local ratio = ownerScale / ttScale
+		if math.abs(ratio - 1) <= 0.001 then return end
+		inTooltipSetPoint = true
+		sel:ClearAllPoints()
+		sel:SetPoint(point, relativeTo, relativePoint, xOfs * ratio, yOfs * ratio)
+		inTooltipSetPoint = false
+	end)
+
+	hooksecurefunc(PartyMemberBuffTooltip, "SetScale", function()
+		if tooltipActive and not inTooltipSetScale then ApplyPartyBuffTooltipScale() end
+	end)
+
+	hooksecurefunc(PartyMemberBuffTooltip, "SetAlpha", function()
+		if tooltipActive and not inTooltipSetAlpha then ApplyPartyBuffTooltipAlpha() end
+	end)
+
+	hooksecurefunc(PartyMemberBuffTooltip, "Show", function(sel)
+		if IsPartyBuffTooltipHidden() then sel:Hide() end
+	end)
+
+	if PartyMemberBuffTooltip.UpdateTooltip then
+		hooksecurefunc(PartyMemberBuffTooltip, "UpdateTooltip", function()
+			if tooltipActive then ApplyPartyBuffTooltipState() end
+		end)
+	elseif type(PartyMemberBuffTooltip_Update) == "function" then
+		hooksecurefunc("PartyMemberBuffTooltip_Update", function()
+			if tooltipActive then ApplyPartyBuffTooltipState() end
+		end)
+	end
+end
+
+function MoveAny:InitPartyMemberBuffTooltipMover()
+	if not PartyMemberBuffTooltip then return false end
+	if not MoveAny:IsEnabled("PARTYMEMBERBUFFTOOLTIP", false) then return false end
+	MoveAny:InitPartyMemberBuffTooltipHooks()
+	local proxy = _G[TOOLTIP_PROXY_NAME]
+	if proxy == nil then
+		proxy = CreateFrame("Frame", TOOLTIP_PROXY_NAME, MoveAny:GetMainPanel())
+		proxy:SetSize(151, 49)
+		proxy:SetPoint("TOPLEFT", MoveAny:GetMainPanel(), "TOPLEFT", 200, -150)
+	end
+
+	proxy:Show()
+	tooltipProxy = proxy
+	function proxy:GetMAEle()
+		return PartyMemberBuffTooltip
+	end
+
+	function PartyMemberBuffTooltip:GetMAEle()
+		return proxy
+	end
+
+	if not tooltipProxyHooksInstalled then
+		tooltipProxyHooksInstalled = true
+		hooksecurefunc(proxy, "SetPoint", function()
+			if tooltipActive and PartyMemberBuffTooltip:IsShown() then ApplyPartyBuffTooltipPosition() end
+		end)
+
+		hooksecurefunc(proxy, "SetScale", function()
+			if tooltipActive then ApplyPartyBuffTooltipScale() end
+		end)
+
+		hooksecurefunc(proxy, "SetAlpha", function()
+			if not tooltipActive then return end
+			if IsPartyBuffTooltipHidden() then
+				PartyMemberBuffTooltip:Hide()
+			else
+				ApplyPartyBuffTooltipAlpha()
+			end
+		end)
+
+		hooksecurefunc(proxy, "EnableMouse", function()
+			if tooltipActive then ApplyPartyBuffTooltipMouse() end
+		end)
+
+		hooksecurefunc(proxy, "SetFrameStrata", function()
+			if tooltipActive then ApplyPartyBuffTooltipLayer() end
+		end)
+
+		hooksecurefunc(proxy, "SetFrameLevel", function()
+			if tooltipActive then ApplyPartyBuffTooltipLayer() end
+		end)
+	end
+
+	tooltipActive = true
+	MoveAny:RegisterWidget({
+		["name"] = TOOLTIP_PROXY_NAME,
+		["lstr"] = "LID_PARTYMEMBERBUFFTOOLTIP",
+		["userplaced"] = true,
+		["onRelease"] = function()
+			tooltipActive = false
+			if PartyMemberBuffTooltip then
+				PartyMemberBuffTooltip.GetMAEle = nil
+				inTooltipSetScale = true
+				PartyMemberBuffTooltip:SetScale(1)
+				inTooltipSetScale = false
+				inTooltipSetAlpha = true
+				PartyMemberBuffTooltip:SetAlpha(1)
+				if PartyMemberBuffTooltip.NineSlice then PartyMemberBuffTooltip.NineSlice:SetAlpha(1) end
+				inTooltipSetAlpha = false
+				PartyMemberBuffTooltip:SetFrameStrata("TOOLTIP")
+				SetPartyBuffTooltipMouse(true)
+			end
+		end
+	})
+
+	ApplyPartyBuffTooltipState()
+	return true
+end
+
 function MoveAny:InitPartyFrame()
+	MoveAny:InitPartyMemberBuffTooltipHooks()
 end
 
 function MoveAny:IsRaidStylePartyFrames()

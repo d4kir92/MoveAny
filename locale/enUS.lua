@@ -219,6 +219,7 @@ MoveAny:AddTrans("enUS", "LID_OVERRIDEACTIONBAR", "Override Action Bar (Vehicle 
 MoveAny:AddTrans("enUS", "LID_PALADINPOWERBAR", "Paladin Power Bar (Holy Power)")
 MoveAny:AddTrans("enUS", "LID_PALADINPOWERBARFRAME", "Paladin Power Bar (Holy Power)")
 MoveAny:AddTrans("enUS", "LID_PARTYFRAME", "Party Frame")
+MoveAny:AddTrans("enUS", "LID_PARTYMEMBERBUFFTOOLTIP", "Party Member Buff Tooltip")
 MoveAny:AddTrans("enUS", "LID_PARTYMEMBERFRAME", "Party Member Frame %s")
 MoveAny:AddTrans("enUS", "LID_PARTYMEMBERFRAMES", "Move party members separately")
 MoveAny:AddTrans("enUS", "LID_PARTYMEMBERFRAMESDESC", "Replaces the Party Frame mover with 4 separate movers, one per party member.")

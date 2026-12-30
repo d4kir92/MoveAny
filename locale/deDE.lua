@@ -219,6 +219,7 @@ MoveAny:AddTrans("deDE", "LID_OVERRIDEACTIONBAR", "\"Überschreiben\" Aktionslei
 MoveAny:AddTrans("deDE", "LID_PALADINPOWERBAR", "Paladin Machtleiste (Heilige Macht)")
 MoveAny:AddTrans("deDE", "LID_PALADINPOWERBARFRAME", "Paladin Machtleiste (Heilige Macht)")
 MoveAny:AddTrans("deDE", "LID_PARTYFRAME", "Gruppenfenster")
+MoveAny:AddTrans("deDE", "LID_PARTYMEMBERBUFFTOOLTIP", "Gruppenmitglied-Buff-Tooltip")
 MoveAny:AddTrans("deDE", "LID_PARTYMEMBERFRAME", "Gruppenmitgliedfenster %s")
 MoveAny:AddTrans("deDE", "LID_PARTYMEMBERFRAMES", "Gruppenmitglieder einzeln verschieben")
 MoveAny:AddTrans("deDE", "LID_PARTYMEMBERFRAMESDESC", "Ersetzt den Gruppenfenster-Mover durch 4 einzelne Mover, einen pro Gruppenmitglied.")

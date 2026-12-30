@@ -478,7 +478,7 @@ local function GetRaidFramesHint(key)
 	return format(MoveAny:Trans("LID_RAIDFRAMESEDITMODEHINT"), HUD_EDIT_MODE_RAID_FRAMES_LABEL or MoveAny:Trans("LID_COMPACTRAIDFRAMECONTAINER"), HUD_EDIT_MODE_RESET_POSITION or "Reset To Default Position")
 end
 
-local function AddCheckBox(key, val, func, id, editModeEnum, showReload, requiresFor, requiredFor)
+local function AddCheckBox(key, val, func, id, editModeEnum, showReload, requiresFor, requiredFor, added)
 	local lkey = key
 	if id then key = key .. id end
 	local oldVal = MoveAny:IsEnabled(key, val, true) or false
@@ -496,6 +496,7 @@ local function AddCheckBox(key, val, func, id, editModeEnum, showReload, require
 	local cb = MALock:AddCheckbox({
 		["value"] = oldVal,
 		["search"] = key,
+		["added"] = added,
 		["textFunc"] = function(sel)
 			local checked = false
 			if sel then checked = sel:GetChecked() or false end
@@ -1084,6 +1085,7 @@ function MoveAny:InitMALock()
 		AddCategory("CATPARTYRAID", 3)
 		if PartyFrame or PartyMemberFrame1 then AddCheckBox("PARTYFRAME", false, nil, nil, "ShowPartyFrames") end
 		if MoveAny:CanMovePartyMembers() then MoveAny:SetupPartyMembersCheckBox(AddCheckBox("PARTYMEMBERFRAMES", false, nil, nil, nil, nil, "PARTYFRAME")) end
+		if PartyMemberBuffTooltip then AddCheckBox("PARTYMEMBERBUFFTOOLTIP", false, nil, nil, nil, nil, nil, nil, "2026-12-30") end
 		if CompactRaidFrameContainer then AddCheckBox("COMPACTRAIDFRAMECONTAINER", false, nil, nil, "ShowRaidFrames") end
 		AddCategory("CATCHAT", 2)
 		for i = 1, 10 do
@@ -4893,6 +4895,10 @@ function MoveAny:LoadAddon()
 					end
 				end
 			end
+		end)
+
+		MoveAny:AddElementLoader(function()
+			if MoveAny:IsEnabled("PARTYMEMBERBUFFTOOLTIP", false) then MoveAny:InitPartyMemberBuffTooltipMover() end
 		end)
 
 		MoveAny.LoadMark("widgets 5 ActionBars-QuestTimer")

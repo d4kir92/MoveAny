@@ -219,6 +219,7 @@ MoveAny:AddTrans("frFR", "LID_OVERRIDEACTIONBAR", "Barre d'action \"Remplacement
 MoveAny:AddTrans("frFR", "LID_PALADINPOWERBAR", "Barre de puissance du paladin (Pouvoir sacré)")
 MoveAny:AddTrans("frFR", "LID_PALADINPOWERBARFRAME", "Barre de puissance du paladin (Pouvoir sacré)")
 MoveAny:AddTrans("frFR", "LID_PARTYFRAME", "Cadre de la fête")
+MoveAny:AddTrans("frFR", "LID_PARTYMEMBERBUFFTOOLTIP", "Info-bulle des buffs du groupe")
 MoveAny:AddTrans("frFR", "LID_PARTYMEMBERFRAME", "Cadre de membre du groupe %s")
 MoveAny:AddTrans("frFR", "LID_PARTYMEMBERFRAMES", "Déplacer les membres du groupe séparément")
 MoveAny:AddTrans("frFR", "LID_PARTYMEMBERFRAMESDESC", "Remplace le déplaceur du cadre de groupe par 4 déplaceurs, un par membre du groupe.")

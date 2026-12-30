@@ -219,6 +219,7 @@ MoveAny:AddTrans("esES", "LID_OVERRIDEACTIONBAR", "Barra de acción de \"Anular\
 MoveAny:AddTrans("esES", "LID_PALADINPOWERBAR", "Barra de poder del paladín (Poder sagrado)")
 MoveAny:AddTrans("esES", "LID_PALADINPOWERBARFRAME", "Barra de poder del paladín (Poder sagrado)")
 MoveAny:AddTrans("esES", "LID_PARTYFRAME", "Marco de fiesta")
+MoveAny:AddTrans("esES", "LID_PARTYMEMBERBUFFTOOLTIP", "Información de beneficios del grupo")
 MoveAny:AddTrans("esES", "LID_PARTYMEMBERFRAME", "Marco de miembro de party %s")
 MoveAny:AddTrans("esES", "LID_PARTYMEMBERFRAMES", "Mover miembros del grupo por separado")
 MoveAny:AddTrans("esES", "LID_PARTYMEMBERFRAMESDESC", "Sustituye el movedor del marco de grupo por 4 movedores, uno por miembro del grupo.")

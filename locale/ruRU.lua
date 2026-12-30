@@ -219,6 +219,7 @@ MoveAny:AddTrans("ruRU", "LID_OVERRIDEACTIONBAR", "Панель действий
 MoveAny:AddTrans("ruRU", "LID_PALADINPOWERBAR", "Паладин - Энергия Света")
 MoveAny:AddTrans("ruRU", "LID_PALADINPOWERBARFRAME", "Паладин - Энергия Света")
 MoveAny:AddTrans("ruRU", "LID_PARTYFRAME", "Группа")
+MoveAny:AddTrans("ruRU", "LID_PARTYMEMBERBUFFTOOLTIP", "Подсказка баффов группы")
 MoveAny:AddTrans("ruRU", "LID_PARTYMEMBERFRAME", "Член группы %s")
 MoveAny:AddTrans("ruRU", "LID_PARTYMEMBERFRAMES", "Перемещать участников группы по отдельности")
 MoveAny:AddTrans("ruRU", "LID_PARTYMEMBERFRAMESDESC", "Заменяет перемещатель рамки группы на 4 отдельных, по одному на участника группы.")
