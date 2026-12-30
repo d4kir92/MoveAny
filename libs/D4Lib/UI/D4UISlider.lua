@@ -99,9 +99,35 @@ function UI.WindowMixin:AddSlider(tab)
             label:SetText(FormatText(text, newValue))
             holder.value = newValue
             if not box:HasFocus() then ShowValue() end
-            if tab.func and not holder.dragging then tab.func(newValue) end
+            if tab.func and not holder.dragging and not holder.suppressFunc then tab.func(newValue) end
         end
     )
+
+    local resetBtn = nil
+    if tab.onReset then
+        resetBtn = D4:CreateButton(name .. "Reset", holder)
+        resetBtn:SetSize(60, 16)
+        resetBtn:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, 0)
+        resetBtn:SetText(RESET or "Reset")
+        local fs = resetBtn.GetFontString and resetBtn:GetFontString()
+        if fs then D4:SetFontSize(fs, 10) end
+        if win.SkinButton then win:SkinButton(resetBtn) end
+        resetBtn:SetEnabled(tab.isCustom == true)
+        resetBtn:SetScript("OnClick", function() tab.onReset(holder) end)
+        label:SetPoint("RIGHT", resetBtn, "LEFT", -6, 0)
+        label:SetJustifyH("LEFT")
+        holder.resetButton = resetBtn
+    end
+
+    function holder:SetValue(newVal, silent)
+        self.suppressFunc = silent == true
+        slider:SetValue(Round(SnapToStep(slider, newVal, step), decimals))
+        self.suppressFunc = false
+    end
+
+    function holder:SetResetEnabled(enabled)
+        if resetBtn then resetBtn:SetEnabled(enabled == true) end
+    end
 
     if tab.commitOnRelease then
         slider:HookScript("OnMouseDown", function() holder.dragging = true end)

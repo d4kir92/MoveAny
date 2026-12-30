@@ -89,19 +89,15 @@ local dbtab = {}
 				local bottom = bp1 == "BOTTOMLEFT" or bp1 == "BOTTOM" or bp1 == "BOTTOMRIGHT"
 				if left then
 					if bottom then
-						DebuffFrame:ClearAllPoints()
-						DebuffFrame:SetPoint("BOTTOMLEFT", MABuffBar, "BOTTOMLEFT", 0, MADEBUFFSPACING + 2 * MABUFFSPACINGY)
+						MoveAny:SetPoint(DebuffFrame, "BOTTOMLEFT", MABuffBar, "BOTTOMLEFT", 0, MADEBUFFSPACING + 2 * MABUFFSPACINGY)
 					else
-						DebuffFrame:ClearAllPoints()
-						DebuffFrame:SetPoint("TOPLEFT", MABuffBar, "TOPLEFT", 0, -(MADEBUFFSPACING + 2 * MABUFFSPACINGY))
+						MoveAny:SetPoint(DebuffFrame, "TOPLEFT", MABuffBar, "TOPLEFT", 0, -(MADEBUFFSPACING + 2 * MABUFFSPACINGY))
 					end
 				else
 					if bottom then
-						DebuffFrame:ClearAllPoints()
-						DebuffFrame:SetPoint("BOTTOMRIGHT", MABuffBar, "BOTTOMRIGHT", 0, MADEBUFFSPACING + 2 * MABUFFSPACINGY)
+						MoveAny:SetPoint(DebuffFrame, "BOTTOMRIGHT", MABuffBar, "BOTTOMRIGHT", 0, MADEBUFFSPACING + 2 * MABUFFSPACINGY)
 					else
-						DebuffFrame:ClearAllPoints()
-						DebuffFrame:SetPoint("TOPRIGHT", MABuffBar, "TOPRIGHT", 0, -(MADEBUFFSPACING + 2 * MABUFFSPACINGY))
+						MoveAny:SetPoint(DebuffFrame, "TOPRIGHT", MABuffBar, "TOPRIGHT", 0, -(MADEBUFFSPACING + 2 * MABUFFSPACINGY))
 					end
 				end
 
@@ -184,10 +180,7 @@ local dbtab = {}
 			local f = CreateFrame("FRAME")
 			MoveAny:RegisterEvent(f, "UNIT_AURA", "player")
 			MoveAny:OnEvent(f, function(sel, event, ...) if event == "UNIT_AURA" and MoveAny.UpdateDebuffs then MoveAny:UpdateDebuffs("event 2") end end, "UNIT_AURA 2")
-			if not InCombatLockdown() then
-				DebuffFrame:ClearAllPoints()
-				DebuffFrame:SetPoint("TOPRIGHT", MABuffBar, "TOPRIGHT", 0, -128)
-			end
+			if not InCombatLockdown() then MoveAny:SetPoint(DebuffFrame, "TOPRIGHT", MABuffBar, "TOPRIGHT", 0, -128) end
 		end
 
 		hooksecurefunc(BuffFrame, "SetPoint", function(sel, ...)
@@ -201,8 +194,7 @@ local dbtab = {}
 			ma_buffsetpoint[sel] = false
 		end)
 
-		BuffFrame:ClearAllPoints()
-		BuffFrame:SetPoint("TOPRIGHT", MABuffBar, "TOPRIGHT", 0, 0)
+		MoveAny:SetPoint(BuffFrame, "TOPRIGHT", MABuffBar, "TOPRIGHT", 0, 0)
 		if MoveAny:DEBUG() then
 			local bft = BuffFrame:CreateTexture()
 			bft:SetAllPoints(BuffFrame)

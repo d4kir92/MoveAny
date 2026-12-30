@@ -374,12 +374,14 @@ function MoveAny:InitAlphas()
     MoveAny:SafeUpdateAlphas(MoveAny:GetEnumAlpha().INIT)
 end
 
+local function ApplyMouseEleAlpha(ele, last)
+    if ele then eleAlphaCache[ele] = nil end
+    MoveAny:UpdateAlphas("SETMOUSEELE", ele, lastEle)
+    lastEle = last
+end
+
 function MoveAny:SetMouseEleAlpha(ele, last)
-    pcall(function()
-        if ele then eleAlphaCache[ele] = nil end
-        MoveAny:UpdateAlphas("SETMOUSEELE", ele, lastEle)
-        lastEle = last
-    end)
+    pcall(ApplyMouseEleAlpha, ele, last)
 end
 
 function MoveAny:UpdateAlpha(ele, mouseEle)

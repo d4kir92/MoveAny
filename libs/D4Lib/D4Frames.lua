@@ -45,17 +45,19 @@ function D4:GetText(frame)
     return nil
 end
 
+local function ApplyClampedToScreen(frame, value)
+    if frame == nil then return false end
+    if InCombatLockdown() and frame:IsProtected() then return false end
+    if type(frame) == "table" and type(frame.SetClampedToScreen) == "function" then
+        frame:SetClampedToScreen(value)
+        return true
+    end
+end
+
 function D4:SetClampedToScreen(frame, value, from)
     if frame == nil then return end
     if value == nil then return end
-    local ok = pcall(function()
-        if frame == nil then return false end
-        if InCombatLockdown() and frame:IsProtected() then return false end
-        if type(frame) == "table" and type(frame.SetClampedToScreen) == "function" then
-            frame:SetClampedToScreen(value)
-            return true
-        end
-    end)
+    local ok = pcall(ApplyClampedToScreen, frame, value)
     return ok
 end
 

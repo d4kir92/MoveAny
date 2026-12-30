@@ -837,20 +837,38 @@ local function AddEleCategory(win, key, label, level)
 	})
 end
 
-local function AddEleSlider(win, name, key, value, vmin, vmax, step, decimals, func, label)
-	return win:AddSlider({
+local function AddEleSlider(win, name, key, value, vmin, vmax, step, decimals, func, label, resetMode)
+	local saved = MoveAny:GetEleOption(name, key, nil, "MenuOptions " .. key)
+	local isCustom = resetMode == "nil" and saved ~= nil or (saved ~= nil and saved ~= value)
+	local sl
+	sl = win:AddSlider({
 		["label"] = label or ("LID_" .. key),
 		["search"] = key,
-		["value"] = MoveAny:GetEleOption(name, key, value, "MenuOptions " .. key),
+		["value"] = saved ~= nil and saved or value,
 		["min"] = vmin,
 		["max"] = vmax,
 		["step"] = step,
 		["decimals"] = decimals,
+		["isCustom"] = isCustom,
 		["func"] = function(val)
 			MoveAny:SetEleOption(name, key, val)
+			if sl then sl:SetResetEnabled(resetMode == "nil" or val ~= value) end
 			if func then func(val) end
 		end,
+		["onReset"] = function(holder)
+			if resetMode == "value" then
+				MoveAny:SetEleOption(name, key, value)
+			else
+				MoveAny:SetEleOption(name, key, nil)
+			end
+
+			holder:SetValue(value, true)
+			holder:SetResetEnabled(false)
+			if func then func(value) end
+		end,
 	})
+
+	return sl
 end
 
 local function AuraChoices(map, cur, example)
@@ -916,15 +934,22 @@ local function AuraTextApply(refresh)
 	end
 end
 
-local function AddEleColorPicker(win, name, prefix, apply)
+local DURATION_DEFAULT_COLOR = {r = 1, g = 0.82, b = 0, a = 1}
+local COUNT_DEFAULT_COLOR = {r = 1, g = 1, b = 1, a = 1}
+
+local function AddEleColorPicker(win, name, prefix, defaultColor, apply)
+	local def = defaultColor or COUNT_DEFAULT_COLOR
+	local hasCustom = MoveAny:GetEleOption(name, prefix .. "COLOR_R", nil) ~= nil
 	win:AddColorPicker({
 		["label"] = "LID_COLOR",
 		["search"] = prefix .. "COLOR",
+		["isCustom"] = hasCustom,
+		["defaultColor"] = def,
 		["value"] = {
-			["r"] = MoveAny:GetEleOption(name, prefix .. "COLOR_R", 1),
-			["g"] = MoveAny:GetEleOption(name, prefix .. "COLOR_G", 1),
-			["b"] = MoveAny:GetEleOption(name, prefix .. "COLOR_B", 1),
-			["a"] = MoveAny:GetEleOption(name, prefix .. "COLOR_A", 1),
+			["r"] = MoveAny:GetEleOption(name, prefix .. "COLOR_R", def.r),
+			["g"] = MoveAny:GetEleOption(name, prefix .. "COLOR_G", def.g),
+			["b"] = MoveAny:GetEleOption(name, prefix .. "COLOR_B", def.b),
+			["a"] = MoveAny:GetEleOption(name, prefix .. "COLOR_A", def.a),
 		},
 		["func"] = function(r, g, b, a)
 			MoveAny:SetEleOption(name, prefix .. "COLOR_R", r)
@@ -933,16 +958,33 @@ local function AddEleColorPicker(win, name, prefix, apply)
 			MoveAny:SetEleOption(name, prefix .. "COLOR_A", a)
 			apply()
 		end,
+		["onReset"] = function()
+			MoveAny:SetEleOption(name, prefix .. "COLOR_R", nil)
+			MoveAny:SetEleOption(name, prefix .. "COLOR_G", nil)
+			MoveAny:SetEleOption(name, prefix .. "COLOR_B", nil)
+			MoveAny:SetEleOption(name, prefix .. "COLOR_A", nil)
+			apply()
+		end,
 	})
 end
 
 local function AddEleOutline(win, name, prefix, default, apply)
-	win:AddCheckbox({
+	local saved = MoveAny:GetEleOption(name, prefix .. "OUTLINE", nil, "MenuOptions OUTLINE")
+	local cb
+	cb = win:AddCheckbox({
 		["label"] = "LID_OUTLINE",
 		["search"] = prefix .. "OUTLINE",
-		["value"] = MoveAny:GetEleOption(name, prefix .. "OUTLINE", default, "MenuOptions OUTLINE"),
+		["value"] = saved ~= nil and saved or default,
+		["isCustom"] = saved ~= nil,
 		["func"] = function(value)
 			MoveAny:SetEleOption(name, prefix .. "OUTLINE", value)
+			if cb then cb:SetResetEnabled(true) end
+			apply()
+		end,
+		["onReset"] = function(sel)
+			MoveAny:SetEleOption(name, prefix .. "OUTLINE", nil)
+			sel:SetChecked(default == true)
+			sel:SetResetEnabled(false)
 			apply()
 		end,
 	})
@@ -952,21 +994,21 @@ local function AddCountOptions(win, name, prefix, refresh)
 	local apply = AuraTextApply(refresh)
 	AddEleDropdown(win, name, prefix .. "ANCHOR", 0, MoveAny.DurationAnchors, apply, "LID_ANCHOR")
 	AddEleSlider(win, name, prefix .. "SPACING", 0, -30, 30, 1, 0, apply, "LID_SPACING")
-	AddEleSlider(win, name, prefix .. "SIZE", MoveAny:GetCountDefaultSize(name), 4, 16, 1, 0, apply, "LID_TEXTSIZE")
+	AddEleSlider(win, name, prefix .. "SIZE", MoveAny:GetCountDefaultSize(name), 4, 16, 1, 0, apply, "LID_TEXTSIZE", "nil")
 	AddEleOutline(win, name, prefix, MoveAny:GetCountDefaultOutline(name), apply)
 	AddEleDropdown(win, name, prefix .. "FONT", 0, MoveAny.DurationFonts, apply, "LID_FONT")
-	AddEleColorPicker(win, name, prefix, apply)
+	AddEleColorPicker(win, name, prefix, COUNT_DEFAULT_COLOR, apply)
 end
 
 local function AddDurationOptions(win, name, prefix, refresh)
 	local apply = AuraTextApply(refresh)
 	AddEleDropdown(win, name, prefix .. "ANCHOR", 0, MoveAny.DurationAnchors, apply, "LID_ANCHOR")
 	AddEleSlider(win, name, prefix .. "SPACING", 0, -30, 30, 1, 0, apply, "LID_SPACING")
-	AddEleSlider(win, name, prefix .. "SIZE", MoveAny:GetDurationDefaultSize(name), 4, 16, 1, 0, apply, "LID_TEXTSIZE")
+	AddEleSlider(win, name, prefix .. "SIZE", MoveAny:GetDurationDefaultSize(name), 4, 16, 1, 0, apply, "LID_TEXTSIZE", "nil")
 	AddEleOutline(win, name, prefix, MoveAny:GetDurationDefaultOutline(name), apply)
 	AddEleDropdown(win, name, prefix .. "FONT", 0, MoveAny.DurationFonts, apply, "LID_FONT")
 	AddEleDropdown(win, name, prefix .. "FORMAT", 0, MoveAny.DurationFormats, apply, "LID_FORMAT", DurationFormatExample)
-	AddEleColorPicker(win, name, prefix, apply)
+	AddEleColorPicker(win, name, prefix, DURATION_DEFAULT_COLOR, apply)
 end
 
 local function AddLayerOptions(win, name, frame)
@@ -997,7 +1039,8 @@ local function AddLayerOptions(win, name, frame)
 		end,
 	})
 
-	win:AddSlider({
+	local levelSlider
+	levelSlider = win:AddSlider({
 		["label"] = MoveAny:Trans("LID_FRAMELEVEL"),
 		["search"] = "FRAMELEVEL",
 		["value"] = level,
@@ -1005,8 +1048,16 @@ local function AddLayerOptions(win, name, frame)
 		["max"] = MoveAny.EleFrameLevelMax,
 		["step"] = 1,
 		["decimals"] = 0,
+		["isCustom"] = level ~= 0,
 		["func"] = function(value)
 			MoveAny:SetEleLayer(name, nil, value)
+			if levelSlider then levelSlider:SetResetEnabled(value ~= 0) end
+			MoveAny:ApplyEleLayer(name, frame, true)
+		end,
+		["onReset"] = function(holder)
+			MoveAny:SetEleLayer(name, nil, 0)
+			holder:SetValue(0, true)
+			holder:SetResetEnabled(false)
 			MoveAny:ApplyEleLayer(name, frame, true)
 		end,
 	})
@@ -1569,7 +1620,7 @@ local function AddCastBarOptions(win, name, frame)
 	AddEleCategory(win, "CASTBAR", MoveAny:Trans("LID_CASTINGBAR"))
 	local fs = castBarState[frame]
 	local base = MoveAny:MathR((fs and fs.base) or frame:GetWidth())
-	AddEleSlider(win, name, "CASTBARWIDTH", base, 50, 600, 1, 0, function() MoveAny:UpdateCastBarWidth(name) end, "LID_WIDTH")
+	AddEleSlider(win, name, "CASTBARWIDTH", base, 50, 600, 1, 0, function() MoveAny:UpdateCastBarWidth(name) end, "LID_WIDTH", "value")
 end
 
 local function AddBagOptions(win, name)

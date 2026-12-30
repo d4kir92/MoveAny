@@ -312,11 +312,12 @@ local function LayoutButtonBag()
     bagResizing = false
 end
 
+local hookedButtonBags = setmetatable({}, {__mode = "k"})
 local function MoveToButtonBag(btn, skipLayout)
     local bag = GetButtonBag()
     if bag == nil or btn.d4NoBag or D4:GetParent(btn) == bag or IsExcludedByLeatrix(btn) then return false end
-    if not bag.d4Hooked then
-        bag.d4Hooked = true
+    if not hookedButtonBags[bag] then
+        hookedButtonBags[bag] = true
         bag:HookScript("OnShow", function() D4:After(0, LayoutButtonBag, "[D4] ButtonBagLayout") end)
         hooksecurefunc(bag, "SetHeight", function()
             if not bagResizing then LayoutButtonBag() end

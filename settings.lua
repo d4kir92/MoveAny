@@ -28,6 +28,7 @@ local cbs = {}
 local dds = {}
 local gridChoices = {}
 local scaleChoices = {}
+local MAProfiles, MAAddProfile, MARenameProfile, MAImportProfile, MAExportProfile
 local EMMapForced = {}
 local keybinds = {}
 local keybindChoices = {}
@@ -908,7 +909,7 @@ function MoveAny:InitMALock()
 		["default"] = "modern",
 	})
 
-	MALock = MoveAny:CreateUIWindow({
+	MoveAny:CreateUIWindow({
 		["name"] = "MALock",
 		["parent"] = MoveAny:GetMainPanel(),
 		["pTab"] = {"CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0},
@@ -1445,7 +1446,7 @@ function MoveAny:InitMALock()
 	end
 
 	MoveAny:After(0.1, function()
-		MAGridFrame = CreateFrame("Frame", "MAGridFrame", MoveAny:GetMainPanel())
+		CreateFrame("Frame", "MAGridFrame", MoveAny:GetMainPanel())
 		MAGridFrame:Hide()
 		function MoveAny:GridFrameThink()
 			if MACurrentEle then
@@ -3610,17 +3611,17 @@ function MoveAny:LoadAddon()
 		MoveAny:AddElementLoader(function()
 			if (MonkHarmonyBar or MonkHarmonyBarFrame) and MoveAny:IsEnabled("MONKHARMONYBARFRAME", false) and class == "MONK" then
 				if MonkHarmonyBarFrame == nil and MonkHarmonyBar then
-					MonkHarmonyBarFrame = CreateFrame("Frame", "MonkHarmonyBarFrame", UIParent)
-					MonkHarmonyBarFrame:SetSize(118, 28)
-					MonkHarmonyBarFrame:SetPoint(MonkHarmonyBar:GetPoint())
-					MoveAny:SetPoint(MonkHarmonyBar, "CENTER", MonkHarmonyBarFrame, "CENTER", 0, 0)
-					MonkHarmonyBar:SetParent(MonkHarmonyBarFrame)
+					local mhb = CreateFrame("Frame", "MonkHarmonyBarFrame", UIParent)
+					mhb:SetSize(118, 28)
+					mhb:SetPoint(MonkHarmonyBar:GetPoint())
+					MoveAny:SetPoint(MonkHarmonyBar, "CENTER", mhb, "CENTER", 0, 0)
+					MonkHarmonyBar:SetParent(mhb)
 					local mhb_setpoint = false
 					hooksecurefunc(MonkHarmonyBar, "SetPoint", function()
 						if mhb_setpoint then return end
 						mhb_setpoint = true
-						MoveAny:SetPoint(MonkHarmonyBar, "CENTER", MonkHarmonyBarFrame, "CENTER", 0, 0)
-						MonkHarmonyBar:SetParent(MonkHarmonyBarFrame)
+						MoveAny:SetPoint(MonkHarmonyBar, "CENTER", mhb, "CENTER", 0, 0)
+						MonkHarmonyBar:SetParent(mhb)
 						mhb_setpoint = false
 					end)
 				end
@@ -4636,9 +4637,9 @@ function MoveAny:LoadAddon()
 								["secure"] = true,
 							})
 						elseif ObjectiveTrackerFrame2 == nil then
-							ObjectiveTrackerFrame2 = CreateFrame("Frame", "ObjectiveTrackerFrame2", MoveAny:GetMainPanel())
-							ObjectiveTrackerFrame2:SetSize(240, 600)
-							ObjectiveTrackerFrame2:SetPoint("TOPRIGHT", MoveAny:GetMainPanel(), "TOPRIGHT", -85, -180)
+							local otf2 = CreateFrame("Frame", "ObjectiveTrackerFrame2", MoveAny:GetMainPanel())
+							otf2:SetSize(240, 600)
+							otf2:SetPoint("TOPRIGHT", MoveAny:GetMainPanel(), "TOPRIGHT", -85, -180)
 							if QuestWatchFrame then
 								local qwfsetpoint = false
 								hooksecurefunc(QuestWatchFrame, "SetPoint", function(sel, ...)
@@ -4646,8 +4647,8 @@ function MoveAny:LoadAddon()
 									qwfsetpoint = true
 									sel:SetMovable(true)
 									if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
-									sel:SetParent(ObjectiveTrackerFrame2)
-									MoveAny:SetPoint(sel, "TOPLEFT", ObjectiveTrackerFrame2, "TOPLEFT", 0, 0)
+									sel:SetParent(otf2)
+									MoveAny:SetPoint(sel, "TOPLEFT", otf2, "TOPLEFT", 0, 0)
 									qwfsetpoint = false
 								end)
 
@@ -4918,7 +4919,7 @@ function MoveAny:LoadAddon()
 					if updateItems then return end
 					updateItems = true
 					C_Timer.After(0.3, MoveAny.Profile("timer QuestBar Update", function()
-						pcall(function() Update() end)
+						pcall(Update)
 						updateItems = false
 					end))
 				end))
@@ -5244,11 +5245,11 @@ function MoveAny:LoadAddon()
 				})
 
 				if BuffTimer1 == nil then
-					BuffTimer1 = CreateFrame("Frame", "BuffTimer" .. 1, UIParent, "UnitPowerBarAltTemplate")
-					BuffTimer1.unit = "player"
-					BuffTimer1:SetScript("OnEvent", nil)
-					BuffTimer1:SetScript("OnUpdate", PlayerBuffTimer_OnUpdate)
-					BuffTimer1:SetSize(256, 64)
+					local bt1 = CreateFrame("Frame", "BuffTimer" .. 1, UIParent, "UnitPowerBarAltTemplate")
+					bt1.unit = "player"
+					bt1:SetScript("OnEvent", nil)
+					bt1:SetScript("OnUpdate", PlayerBuffTimer_OnUpdate)
+					bt1:SetSize(256, 64)
 				end
 
 				MoveAny:RegisterWidget({

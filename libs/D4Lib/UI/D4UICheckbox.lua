@@ -38,6 +38,7 @@ function UI.WindowMixin:AddCheckbox(tab)
         if not row then
             local function UpdateHitRect()
                 local w = holder:GetWidth() or UI.ROW
+                if tab.onReset then w = math.max(UI.ROW, w - 68) end
                 cb:SetHitRectInsets(0, math.min(0, UI.ROW - w), 0, 0)
             end
 
@@ -55,9 +56,26 @@ function UI.WindowMixin:AddCheckbox(tab)
         UI:SetLabel(element, newText)
     end
 
+    local resetBtn = nil
+    if tab.onReset then
+        resetBtn = D4:CreateButton(name .. "Reset", holder)
+        resetBtn:SetSize(64, 20)
+        resetBtn:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+        resetBtn:SetText(RESET or "Reset")
+        if win.SkinButton then win:SkinButton(resetBtn) end
+        resetBtn:SetEnabled(tab.isCustom == true)
+        resetBtn:SetScript("OnClick", function() tab.onReset(cb) end)
+        cb.resetButton = resetBtn
+    end
+
+    function cb:SetResetEnabled(enabled)
+        if resetBtn then resetBtn:SetEnabled(enabled == true) end
+    end
+
     local oldSetEnabled = cb.SetEnabled
     function cb:SetEnabled(value)
         oldSetEnabled(self, value)
+        if resetBtn and not value then resetBtn:SetEnabled(false) end
         if row == nil then return end
         if value then
             row:Enable()

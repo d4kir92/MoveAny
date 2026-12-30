@@ -331,8 +331,12 @@ function MoveAny:IsOffScreenPoint(...)
 	return false
 end
 
+local function CheckOffScreenPoint(frameObj)
+	return MoveAny:IsOffScreenPoint(select(2, frameObj:GetPoint(1)))
+end
+
 function MoveAny:IsFrameParkedOffScreen(frameObj)
-	local ok, res = pcall(function() return MoveAny:IsOffScreenPoint(select(2, frameObj:GetPoint(1))) end)
+	local ok, res = pcall(CheckOffScreenPoint, frameObj)
 
 	return ok and res == true
 end

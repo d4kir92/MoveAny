@@ -348,32 +348,34 @@ local function GetExampleFormat()
 	return "%d m", 53
 end
 
-function MoveAny:GetDurationFormatExample(mode)
-	local ok, res = pcall(function()
-		if IsTimeMode(mode) then return RenderTime(mode, EXAMPLESECONDS) end
-		local fmt, value = GetExampleFormat()
-		if mode == 0 then return format(fmt, value) end
-		local new = nil
-		if mode == 3 then new = ShortenSpaced(fmt) end
-		if new == nil then new = (string.gsub(fmt, "%s+", "")) end
-		return format(new, value)
-	end)
+local function FormatDurationExample(mode)
+	if IsTimeMode(mode) then return RenderTime(mode, EXAMPLESECONDS) end
+	local fmt, value = GetExampleFormat()
+	if mode == 0 then return format(fmt, value) end
+	local new = nil
+	if mode == 3 then new = ShortenSpaced(fmt) end
+	if new == nil then new = (string.gsub(fmt, "%s+", "")) end
+	return format(new, value)
+end
 
+function MoveAny:GetDurationFormatExample(mode)
+	local ok, res = pcall(FormatDurationExample, mode)
 	if ok and type(res) == "string" then return res end
 	return nil
 end
 
 local refreshTex = {}
 local refreshStamp = 0
+local function ReadAuraIconId(aura)
+	local id = aura.icon
+	if type(id) ~= "number" then return nil end
+
+	return id
+end
+
 local function NoteRefreshTex(aura)
 	if type(aura) ~= "table" then return end
-	local ok, tex = pcall(function()
-		local id = aura.icon
-		if type(id) ~= "number" then return nil end
-
-		return id
-	end)
-
+	local ok, tex = pcall(ReadAuraIconId, aura)
 	if not ok or type(tex) ~= "number" then return end
 
 	refreshStamp = GetTime()
@@ -457,8 +459,20 @@ end
 
 local function ApplyColor(fs)
 	if coloring[fs] then return end
+	local fstate = fsState[fs]
 	local r, g, b, a = GetColor(fs)
-	if r == nil then return end
+	if r == nil then
+		if fstate and fstate.colored then
+			fstate.colored = false
+			coloring[fs] = true
+			fs:SetTextColor(fstate.origColorR or 1, fstate.origColorG or 0.82, fstate.origColorB or 0, fstate.origColorA or 1)
+			coloring[fs] = false
+		end
+
+		return
+	end
+
+	if fstate then fstate.colored = true end
 	coloring[fs] = true
 	fs:SetTextColor(r, g, b, a)
 	coloring[fs] = false
@@ -511,7 +525,8 @@ local function ApplyLook(fs)
 	local fontOpt = Opt(fstate.ele, keys.FONT, 0)
 	local sizeOpt = Opt(fstate.ele, keys.SIZE, nil)
 	local outlineOpt = Opt(fstate.ele, keys.OUTLINE, nil)
-	if (fontOpt == nil or fontOpt == 0) and sizeOpt == nil and outlineOpt == nil and not fstate.resized then
+	local isDefault = (fontOpt == nil or fontOpt == 0) and sizeOpt == nil and outlineOpt == nil
+	if isDefault and not fstate.resized then
 		ApplyColor(fs)
 
 		return
@@ -523,7 +538,7 @@ local function ApplyLook(fs)
 	local size = sizeOpt or fstate.origSize
 	local flags = GetOutlineFlags(fstate.origFlags, outlineOpt)
 	if type(path) == "string" and path ~= "" and type(size) == "number" and size > 0 then
-		fstate.resized = true
+		fstate.resized = not isDefault
 		if fs:SetFont(path, size, flags) == false and type(fstate.origFont) == "string" and fstate.origFont ~= "" then fs:SetFont(fstate.origFont, size, flags) end
 		ApplyShadow(fs, flags)
 	end
@@ -718,6 +733,14 @@ local function SafePoint(p1, p2, p3, p4, p5, fp1, fp2, fp3, fp4, fp5)
 	return p1, p2, p3, p4, p5
 end
 
+local function ReadSafeColor(fs, fr, fg, fb, fa)
+	if fs.GetTextColor == nil then return fr, fg, fb, fa end
+	local r, g, b, a = fs:GetTextColor()
+	if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(r, g, b, a) then return fr, fg, fb, fa end
+	if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then return fr, fg, fb, fa end
+	return r, g, b, type(a) == "number" and a or fa
+end
+
 local function CaptureOriginals(fs, btn)
 	local fstate = GetFSState(fs)
 	local font, size, flags = fs:GetFont()
@@ -737,6 +760,7 @@ local function CaptureOriginals(fs, btn)
 	fstate.origFlags = type(flags) == "string" and flags or ""
 	fstate.origJH = (type(jh) == "string" and jh ~= "") and jh or "CENTER"
 	fstate.origJV = (type(jv) == "string" and jv ~= "") and jv or "MIDDLE"
+	fstate.origColorR, fstate.origColorG, fstate.origColorB, fstate.origColorA = ReadSafeColor(fs, 1, 0.82, 0, 1)
 	local rel = GetIconRegion(btn) or btn
 	fstate.origP1, fstate.origP2, fstate.origP3, fstate.origP4, fstate.origP5 = SafePoint(p1, p2, p3, p4, p5, "TOP", rel, "BOTTOM", 0, 0)
 end
@@ -749,6 +773,7 @@ local function FallbackOriginals(fs, btn)
 	fstate.origFlags = ""
 	fstate.origJH = "CENTER"
 	fstate.origJV = "MIDDLE"
+	fstate.origColorR, fstate.origColorG, fstate.origColorB, fstate.origColorA = 1, 0.82, 0, 1
 	fstate.origP1 = "TOP"
 	fstate.origP2 = rel
 	fstate.origP3 = "BOTTOM"
@@ -770,14 +795,15 @@ end
 
 local countOrigSize = {}
 local countOrigSizeSet = {}
-local function ClampDefaultSize(size, fallback)
-	local ok, res = pcall(function()
-		local val = size or fallback
-		if val < 4 then val = 4 end
-		if val > 16 then val = 16 end
-		return math.floor(val + 0.5)
-	end)
+local function ComputeClampedSize(size, fallback)
+	local val = size or fallback
+	if val < 4 then val = 4 end
+	if val > 16 then val = 16 end
+	return math.floor(val + 0.5)
+end
 
+local function ClampDefaultSize(size, fallback)
+	local ok, res = pcall(ComputeClampedSize, size, fallback)
 	if ok and type(res) == "number" then return res end
 	return fallback
 end
@@ -810,6 +836,7 @@ local function CaptureCountOriginals(fs, btn)
 	fstate.countOrigFont = (type(font) == "string" and font ~= "") and font or (STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF")
 	fstate.countOrigSize = (type(size) == "number" and size > 0) and size or 12
 	fstate.countOrigFlags = type(flags) == "string" and flags or "OUTLINE"
+	fstate.countOrigColorR, fstate.countOrigColorG, fstate.countOrigColorB, fstate.countOrigColorA = ReadSafeColor(fs, 1, 1, 1, 1)
 	local rel = GetIconRegion(btn) or btn
 	fstate.countOrigP1, fstate.countOrigP2, fstate.countOrigP3, fstate.countOrigP4, fstate.countOrigP5 = SafePoint(p1, p2, p3, p4, p5, "BOTTOMRIGHT", rel, "BOTTOMRIGHT", -2, 2)
 end
@@ -820,6 +847,7 @@ local function FallbackCountOriginals(fs, btn)
 	fstate.countOrigFont = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 	fstate.countOrigSize = 12
 	fstate.countOrigFlags = "OUTLINE"
+	fstate.countOrigColorR, fstate.countOrigColorG, fstate.countOrigColorB, fstate.countOrigColorA = 1, 1, 1, 1
 	fstate.countOrigP1 = "BOTTOMRIGHT"
 	fstate.countOrigP2 = rel
 	fstate.countOrigP3 = "BOTTOMRIGHT"
@@ -833,12 +861,13 @@ local function ApplyCountLook(fs, ele, prefix)
 	local size = Opt(ele, keys.SIZE, nil, "ApplyCountLook")
 	local outline = Opt(ele, keys.OUTLINE, nil, "ApplyCountLook")
 	local font = Opt(ele, keys.FONT, nil, "ApplyCountLook")
-	if size == nil and outline == nil and font == nil and not fstate.countResized then return end
+	local isDefault = size == nil and outline == nil and (font == nil or font == 0)
+	if isDefault and not fstate.countResized then return end
 	if size == nil then size = fstate.countOrigSize end
 	local path = fstate.countOrigFont
 	if MoveAny.DurationFonts[font] == "PROTOTYPE" then path = PROTOTYPEFONT end
 	local flags = GetOutlineFlags(fstate.countOrigFlags, outline)
-	fstate.countResized = true
+	fstate.countResized = not isDefault
 	if fs:SetFont(path, size, flags) == false then fs:SetFont(fstate.countOrigFont, size, flags) end
 	ApplyShadow(fs, flags)
 end
@@ -872,7 +901,18 @@ local function ApplyCountColor(fs)
 	if fstate == nil or fstate.countEle == nil or fstate.countKey == nil then return end
 	local keys = GetPrefixKeys(fstate.countKey)
 	local r = Opt(fstate.countEle, keys.COLOR_R, nil, "ApplyCountColor")
-	if r == nil then return end
+	if r == nil then
+		if fstate.countColored then
+			fstate.countColored = false
+			countColoring[fs] = true
+			fs:SetTextColor(fstate.countOrigColorR or 1, fstate.countOrigColorG or 1, fstate.countOrigColorB or 1, fstate.countOrigColorA or 1)
+			countColoring[fs] = false
+		end
+
+		return
+	end
+
+	fstate.countColored = true
 	countColoring[fs] = true
 	fs:SetTextColor(r, Opt(fstate.countEle, keys.COLOR_G, 1), Opt(fstate.countEle, keys.COLOR_B, 1), Opt(fstate.countEle, keys.COLOR_A, 1))
 	countColoring[fs] = false
@@ -932,21 +972,27 @@ local function IsSecretTable(tab)
 	return false
 end
 
+local function ReadTableLen(tab)
+	return #tab
+end
+
 local function SafeLen(tab)
 	if type(tab) ~= "table" or IsSecretTable(tab) then return 0 end
-	local n = 0
-	if pcall(function() n = #tab end) and type(n) == "number" then return n end
+	local ok, n = pcall(ReadTableLen, tab)
+	if ok and type(n) == "number" then return n end
 
 	return 0
+end
+
+local function ReadUpdateInfoFields(updateInfo)
+	return updateInfo.addedAuras, updateInfo.updatedAuraInstanceIDs
 end
 
 local function NoteAuraUpdate(unit, updateInfo)
 	if unit ~= "player" then return end
 	if type(updateInfo) ~= "table" or IsSecretTable(updateInfo) then return end
-	local added = nil
-	local updated = nil
-	pcall(function() added = updateInfo.addedAuras end)
-	pcall(function() updated = updateInfo.updatedAuraInstanceIDs end)
+	local okFields, added, updated = pcall(ReadUpdateInfoFields, updateInfo)
+	if not okFields then return end
 	for i = 1, SafeLen(added) do
 		NoteRefreshTex(added[i])
 	end
@@ -955,9 +1001,8 @@ local function NoteAuraUpdate(unit, updateInfo)
 	for i = 1, SafeLen(updated) do
 		local id = updated[i]
 		if type(id) == "number" then
-			local data = nil
-			pcall(function() data = C_UnitAuras.GetAuraDataByAuraInstanceID("player", id) end)
-			NoteRefreshTex(data)
+			local okData, data = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, "player", id)
+			if okData then NoteRefreshTex(data) end
 		end
 	end
 end

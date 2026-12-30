@@ -42,25 +42,26 @@ local function NormalizeAutoAnchor(p1)
     return "TOPRIGHT"
 end
 
+local function ReadAutoAnchorFromRect(root, main)
+    local rx, ry = root:GetCenter()
+    local rs = root:GetEffectiveScale()
+    local mx, my = main:GetCenter()
+    local ms = main:GetEffectiveScale()
+    if type(rx) ~= "number" or type(ry) ~= "number" or type(rs) ~= "number" then return nil end
+    if type(mx) ~= "number" or type(my) ~= "number" or type(ms) ~= "number" then return nil end
+    if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(rx, ry, rs, mx, my, ms) then return nil end
+    if rs <= 0 or ms <= 0 then return nil end
+    local v = (ry * rs >= my * ms) and "TOP" or "BOTTOM"
+    local h = (rx * rs >= mx * ms) and "RIGHT" or "LEFT"
+
+    return v .. h
+end
+
 local function ResolveAutoAnchorFromRect(root)
     if root == nil or root.GetCenter == nil or root.GetEffectiveScale == nil then return nil end
     local main = MoveAny:GetMainPanel()
     if main == nil or main.GetCenter == nil or main.GetEffectiveScale == nil then return nil end
-    local ok, anchor = pcall(function()
-        local rx, ry = root:GetCenter()
-        local rs = root:GetEffectiveScale()
-        local mx, my = main:GetCenter()
-        local ms = main:GetEffectiveScale()
-        if type(rx) ~= "number" or type(ry) ~= "number" or type(rs) ~= "number" then return nil end
-        if type(mx) ~= "number" or type(my) ~= "number" or type(ms) ~= "number" then return nil end
-        if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(rx, ry, rs, mx, my, ms) then return nil end
-        if rs <= 0 or ms <= 0 then return nil end
-        local v = (ry * rs >= my * ms) and "TOP" or "BOTTOM"
-        local h = (rx * rs >= mx * ms) and "RIGHT" or "LEFT"
-
-        return v .. h
-    end)
-
+    local ok, anchor = pcall(ReadAutoAnchorFromRect, root, main)
     if ok and type(anchor) == "string" then return anchor end
 
     return nil
@@ -91,20 +92,25 @@ local function GridOrder(btn, walkIndex)
     return walkIndex
 end
 
+local function ReadSafeSize(frame)
+    local a, b = frame:GetSize()
+    if type(a) ~= "number" or type(b) ~= "number" then return nil end
+    if a < 1 then return nil end
+    if b < 1 then b = a end
+
+    return a, b
+end
+
 local function SafeSize(frame)
     if frame == nil or frame.GetSize == nil then return nil end
-    local ok, w, h = pcall(function()
-        local a, b = frame:GetSize()
-        if type(a) ~= "number" or type(b) ~= "number" then return nil end
-        if a < 1 then return nil end
-        if b < 1 then b = a end
-
-        return a, b
-    end)
-
+    local ok, w, h = pcall(ReadSafeSize, frame)
     if ok and type(w) == "number" then return w, h end
 
     return nil
+end
+
+local function IsTallIconTexture(icon)
+    return icon:GetObjectType() == "Texture" and icon:GetHeight() > 1
 end
 
 local function AuraIconRegion(btn)
@@ -116,11 +122,18 @@ local function AuraIconRegion(btn)
     end
 
     if icon and icon.GetObjectType and icon.GetHeight then
-        local ok, tall = pcall(function() return icon:GetObjectType() == "Texture" and icon:GetHeight() > 1 end)
+        local ok, tall = pcall(IsTallIconTexture, icon)
         if ok and tall == true then return icon end
     end
 
     return nil
+end
+
+local function ReadIconTextureId(icon)
+    local id = icon:GetTexture()
+    if type(id) ~= "number" then return nil end
+
+    return id
 end
 
 function MoveAny:GetAuraIconTexture(btn)
@@ -132,33 +145,40 @@ function MoveAny:GetAuraIconTexture(btn)
     end
 
     if icon == nil or icon.GetTexture == nil then return nil end
-    local ok, tex = pcall(function()
-        local id = icon:GetTexture()
-        if type(id) ~= "number" then return nil end
-
-        return id
-    end)
-
+    local ok, tex = pcall(ReadIconTextureId, icon)
     if ok and type(tex) == "number" then return tex end
 
     return false
 end
 
+local function ReadAuraIconInsets(btn, icon)
+    local bl, br, bt, bb = btn:GetLeft(), btn:GetRight(), btn:GetTop(), btn:GetBottom()
+    local il, ir, it, ib = icon:GetLeft(), icon:GetRight(), icon:GetTop(), icon:GetBottom()
+    if type(bl) ~= "number" or type(br) ~= "number" or type(bt) ~= "number" or type(bb) ~= "number" then return nil end
+    if type(il) ~= "number" or type(ir) ~= "number" or type(it) ~= "number" or type(ib) ~= "number" then return nil end
+
+    return math.max(0, il - bl), math.max(0, br - ir), math.max(0, bt - it), math.max(0, ib - bb)
+end
+
 local function AuraIconInsets(btn)
     local icon = AuraIconRegion(btn)
     if icon == nil then return 0, 0, 0, 0 end
-    local ok, left, right, top, bottom = pcall(function()
-        local bl, br, bt, bb = btn:GetLeft(), btn:GetRight(), btn:GetTop(), btn:GetBottom()
-        local il, ir, it, ib = icon:GetLeft(), icon:GetRight(), icon:GetTop(), icon:GetBottom()
-        if type(bl) ~= "number" or type(br) ~= "number" or type(bt) ~= "number" or type(bb) ~= "number" then return nil end
-        if type(il) ~= "number" or type(ir) ~= "number" or type(it) ~= "number" or type(ib) ~= "number" then return nil end
-
-        return math.max(0, il - bl), math.max(0, br - ir), math.max(0, bt - it), math.max(0, ib - bb)
-    end)
-
+    local ok, left, right, top, bottom = pcall(ReadAuraIconInsets, btn, icon)
     if ok and type(left) == "number" then return left, right, top, bottom end
 
     return 0, 0, 0, 0
+end
+
+local function IsGridBtnAtPoint(btn, anchor, root, x, y, tol)
+    local cp1, cp2, cp3, cp4, cp5 = btn:GetPoint()
+    if cp1 ~= anchor or cp2 ~= root or cp3 ~= anchor then return false end
+    if type(cp4) ~= "number" or type(cp5) ~= "number" then return false end
+    return math.abs(cp4 - x) <= tol and math.abs(cp5 - y) <= tol
+end
+
+local function SetGridBtnPoint(btn, anchor, root, x, y)
+    btn:ClearAllPoints()
+    btn:SetPoint(anchor, root, anchor, x, y)
 end
 
 local firstPlace = {}
@@ -220,21 +240,10 @@ local function ApplyAuraGrid(btn)
     end
 
     local tol = (unit or 1) * 0.05
-    local same = false
-    pcall(function()
-        local cp1, cp2, cp3, cp4, cp5 = btn:GetPoint()
-        if cp1 ~= anchor or cp2 ~= info.root or cp3 ~= anchor then return end
-        if type(cp4) ~= "number" or type(cp5) ~= "number" then return end
-        same = math.abs(cp4 - x) <= tol and math.abs(cp5 - y) <= tol
-    end)
-
-    if same then return true end
+    local okSame, same = pcall(IsGridBtnAtPoint, btn, anchor, info.root, x, y, tol)
+    if okSame and same then return true end
     gridBusy[btn] = true
-    local ok = pcall(function()
-        btn:ClearAllPoints()
-        btn:SetPoint(anchor, info.root, anchor, x, y)
-    end)
-
+    local ok = pcall(SetGridBtnPoint, btn, anchor, info.root, x, y)
     gridBusy[btn] = false
 
     return ok
@@ -252,6 +261,16 @@ local COLLAPSE_GAP = 2
 local collapseBusy = {}
 local collapseHooked = {}
 local collapseInfo = {}
+local function IsCollapseBtnAtPoint(cb, p1, root, p3, px, py)
+    local cp1, cp2, cp3, cp4, cp5 = cb:GetPoint()
+    return cp1 == p1 and cp2 == root and cp3 == p3 and cp4 == px and cp5 == py
+end
+
+local function SetCollapseBtnPoint(cb, p1, root, p3, px, py)
+    cb:ClearAllPoints()
+    cb:SetPoint(p1, root, p3, px, py)
+end
+
 local function ApplyCollapseButton(cb)
     if cb == nil or collapseBusy[cb] then return false end
     local info = collapseInfo[cb]
@@ -277,19 +296,10 @@ local function ApplyCollapseButton(cb)
 
     local p1, px = "RIGHT", iconLeft - COLLAPSE_GAP
     if string.find(info.anchor, "RIGHT", 1, true) then p1, px = "LEFT", iconLeft + iconW + COLLAPSE_GAP end
-    local same = false
-    pcall(function()
-        local cp1, cp2, cp3, cp4, cp5 = cb:GetPoint()
-        same = cp1 == p1 and cp2 == info.root and cp3 == place.a and cp4 == px and cp5 == iconMid
-    end)
-
-    if same then return true end
+    local okSame, same = pcall(IsCollapseBtnAtPoint, cb, p1, info.root, place.a, px, iconMid)
+    if okSame and same then return true end
     collapseBusy[cb] = true
-    local ok = pcall(function()
-        cb:ClearAllPoints()
-        cb:SetPoint(p1, info.root, place.a, px, iconMid)
-    end)
-
+    local ok = pcall(SetCollapseBtnPoint, cb, p1, info.root, place.a, px, iconMid)
     collapseBusy[cb] = false
 
     return ok

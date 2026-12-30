@@ -21,6 +21,12 @@ local function ReadColor(value)
     return r, g, b, a
 end
 
+local function GetDefaultTag()
+    local translated = D4.Trans and D4:Trans("LID_DEFAULT") or nil
+    if type(translated) == "string" and translated ~= "" and translated ~= "LID_DEFAULT" then return translated end
+    return DEFAULT or "Default"
+end
+
 function UI.WindowMixin:AddColorPicker(tab)
     tab = tab or {}
     local win = self
@@ -49,9 +55,28 @@ function UI.WindowMixin:AddColorPicker(tab)
     holder.Label = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     holder.Label:SetPoint("LEFT", swatch, "RIGHT", 6, 0)
     holder.Label:SetJustifyH("LEFT")
-    holder.Label:SetText(text)
     holder.control = swatch
     swatch.holder = holder
+    local resetBtn = nil
+    local function UpdateLabelText()
+        text = UI:Text(tab.label)
+        if resetBtn and not holder.isCustom then
+            holder.Label:SetText(text .. " |cff9d9d9d(" .. GetDefaultTag() .. ")|r")
+        else
+            holder.Label:SetText(text)
+        end
+    end
+
+    if tab.onReset then
+        resetBtn = D4:CreateButton(name .. "Reset", holder)
+        resetBtn:SetSize(64, 20)
+        resetBtn:SetPoint("RIGHT", holder, "RIGHT", 0, 0)
+        resetBtn:SetText(RESET or "Reset")
+        if win.SkinButton then win:SkinButton(resetBtn) end
+        holder.Label:SetPoint("RIGHT", resetBtn, "LEFT", -6, 0)
+        holder.resetButton = resetBtn
+    end
+
     local function Refresh()
         UI:SetSolidColor(swatch.Color, holder.r, holder.g, holder.b, holder.a)
     end
@@ -65,13 +90,41 @@ function UI.WindowMixin:AddColorPicker(tab)
         Refresh()
     end
 
+    function holder:SetResetEnabled(enabled)
+        self.isCustom = enabled == true
+        UpdateLabelText()
+        if resetBtn then resetBtn:SetEnabled(self.isCustom) end
+    end
+
     function holder:SetEnabled(value)
         swatch:SetEnabled(value == true)
+        if resetBtn then resetBtn:SetEnabled(value == true and self.isCustom) end
+    end
+
+    function holder:UpdateLabel()
+        UpdateLabelText()
+        if resetBtn then resetBtn:SetText(RESET or "Reset") end
+        if self.uiElement then UI:SetLabel(self.uiElement, text) end
+    end
+
+    holder.isCustom = tab.isCustom == true
+    UpdateLabelText()
+    if resetBtn then
+        resetBtn:SetEnabled(holder.isCustom)
+        resetBtn:SetScript(
+            "OnClick",
+            function()
+                holder:SetValue(ReadColor(tab.defaultColor))
+                holder:SetResetEnabled(false)
+                tab.onReset(holder)
+            end
+        )
     end
 
     holder:SetValue(ReadColor(tab.value))
     local function Commit(r, g, b, a)
         holder:SetValue(r, g, b, a)
+        if resetBtn then holder:SetResetEnabled(true) end
         if tab.func then tab.func(holder.r, holder.g, holder.b, holder.a) end
     end
 
@@ -85,6 +138,7 @@ function UI.WindowMixin:AddColorPicker(tab)
             end
 
             local origR, origG, origB, origA = holder.r, holder.g, holder.b, holder.a
+            local origCustom = holder.isCustom
             local legacy = ColorPickerFrame.SetupColorPickerAndShow == nil
             local opacity = legacy and (1 - origA) or origA
             D4:ShowColorPicker(
@@ -106,14 +160,21 @@ function UI.WindowMixin:AddColorPicker(tab)
                     Commit(r, g, b, alpha)
                 end,
                 function()
-                    Commit(origR, origG, origB, origA)
+                    if resetBtn and not origCustom then
+                        holder:SetValue(origR, origG, origB, origA)
+                        holder:SetResetEnabled(false)
+                        tab.onReset(holder)
+                    else
+                        Commit(origR, origG, origB, origA)
+                    end
                 end,
                 hasOpacity
             )
         end
     )
 
-    UI:Add(win, holder, UI.ROW, text, true, tab.search, tab.added, tab)
+    local element = UI:Add(win, holder, UI.ROW, text, true, tab.search, tab.added, tab)
+    holder.uiElement = element
 
     return holder
 end

@@ -151,13 +151,15 @@ local noHiddenParent = {
 	["FocusFrameToT"] = true,
 }
 
+local function ApplyHiddenParent(frame)
+	local parent = frame:GetParent()
+	if parent ~= MoveAny:GetHidden() and oldsethiddenparent[frame] == nil then oldsethiddenparent[frame] = parent end
+	frame:SetParent(MoveAny:GetHidden())
+end
+
 local function TrySetHiddenParent(frame)
 	if not MoveAny:CanModify(frame) then return false end
-	return pcall(function()
-		local parent = frame:GetParent()
-		if parent ~= MoveAny:GetHidden() and oldsethiddenparent[frame] == nil then oldsethiddenparent[frame] = parent end
-		frame:SetParent(MoveAny:GetHidden())
-	end)
+	return pcall(ApplyHiddenParent, frame)
 end
 
 local function onCreateFrameHideCheck(_, _, parent)
