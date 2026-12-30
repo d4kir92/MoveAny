@@ -499,7 +499,7 @@ local dbtab = {}
 						if btn and not MoveAny:GetMasqueButtonData(btn) then
 							local data = {
 								Button = btn,
-								Icon = _G["BuffButton" .. "IconTexture"],
+								Icon = _G["BuffButton" .. i .. "Icon"] or _G["BuffButton" .. i .. "IconTexture"] or btn.Icon,
 							}
 
 							MoveAny:SetMasqueButtonData(btn, data)
@@ -510,7 +510,7 @@ local dbtab = {}
 						if btn2 and not MoveAny:GetMasqueButtonData(btn2) then
 							local data2 = {
 								Button = btn2,
-								Icon = _G["DebuffButton" .. "IconTexture"],
+								Icon = _G["DebuffButton" .. i .. "Icon"] or _G["DebuffButton" .. i .. "IconTexture"] or btn2.Icon,
 							}
 
 							MoveAny:SetMasqueButtonData(btn2, data2)

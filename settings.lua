@@ -5658,12 +5658,16 @@ function MoveAny:LoadAddon()
 						end
 					end
 
-					local bossEventFrame = CreateFrame("Frame")
-					MoveAny:RegisterEvent(bossEventFrame, "INSTANCE_ENCOUNTER_ENGAGE_UNIT")
-					MoveAny:RegisterEvent(bossEventFrame, "BOSS_KILL")
-					MoveAny:RegisterEvent(bossEventFrame, "ENCOUNTER_END")
-					MoveAny:RegisterEvent(bossEventFrame, "PLAYER_ENTERING_WORLD")
-					MoveAny:OnEvent(bossEventFrame, function(sel, event) MoveAny:HandleBossFrames() end, "HandleBossFrames")
+					if not maHooked.bossEventFrame then
+						maHooked.bossEventFrame = true
+						local bossEventFrame = CreateFrame("Frame")
+						MoveAny:RegisterEvent(bossEventFrame, "INSTANCE_ENCOUNTER_ENGAGE_UNIT")
+						MoveAny:RegisterEvent(bossEventFrame, "BOSS_KILL")
+						MoveAny:RegisterEvent(bossEventFrame, "ENCOUNTER_END")
+						MoveAny:RegisterEvent(bossEventFrame, "PLAYER_ENTERING_WORLD")
+						MoveAny:OnEvent(bossEventFrame, function(sel, event) MoveAny:HandleBossFrames() end, "HandleBossFrames")
+					end
+
 					MoveAny:HandleBossFrames()
 				end
 			end

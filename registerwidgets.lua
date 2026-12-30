@@ -6,6 +6,23 @@ local ma_enablemouse = {}
 local ma_scri = {}
 local ma_setscale_ele = {}
 local ma_setlayer_ele = {}
+local maAuraClickThroughSetup = setmetatable({}, {__mode = "k"})
+local function SafeDisableAuraMouse(btn)
+	if btn and MoveAny:CanModify(btn) then btn:EnableMouse(false) end
+end
+
+local function SetupAuraClickThrough(frame, name, unit, updater, tag)
+	if not maAuraClickThroughSetup[frame] then
+		maAuraClickThroughSetup[frame] = true
+		local bbf = CreateFrame("FRAME")
+		MoveAny:RegisterEvent(bbf, "UNIT_AURA", unit)
+		MoveAny:OnEvent(bbf, function()
+			if MoveAny:GetEleOption(name, "ClickThrough", false, "ClickThroughAura") then updater() end
+		end, tag)
+	end
+
+	updater()
+end
 local framelevel = 1100
 local btnsize = 24
 local ses = {}
@@ -2586,62 +2603,35 @@ function MoveAny:RegisterWidgetRaw(tab)
 		elseif MoveAny:GetEleOption(name, "ClickThrough", false, "ClickThrough2") then
 			dragf.t:SetVertexColor(MoveAny:GetColor("clickthrough"))
 			if frame == MABuffBar then
-				function frame:UpdateBuffMouse()
+				SetupAuraClickThrough(frame, name, "player", function()
 					for i = 1, 32 do
-						local bb = _G["BuffButton" .. i]
-						if bb then bb:EnableMouse(false) end
-						if not MoveAny:IsEnabled("DEBUFFS", false) then
-							local db = _G["DebuffButton" .. i]
-							if db then db:EnableMouse(false) end
-						end
+						SafeDisableAuraMouse(_G["BuffButton" .. i])
+						if not MoveAny:IsEnabled("DEBUFFS", false) then SafeDisableAuraMouse(_G["DebuffButton" .. i]) end
 					end
-				end
-
-				local bbf = CreateFrame("FRAME")
-				MoveAny:RegisterEvent(bbf, "UNIT_AURA", "player")
-				MoveAny:OnEvent(bbf, function() frame:UpdateBuffMouse() end, "bbf 12")
-				frame:UpdateBuffMouse()
+				end, "bbf 12")
 			elseif frame == MoveAny:GetDebuffBar() then
-				function frame:UpdateDebuffMouse()
+				SetupAuraClickThrough(frame, name, "player", function()
 					for i = 1, 32 do
-						local db = _G["DebuffButton" .. i]
-						if db then db:EnableMouse(false) end
+						SafeDisableAuraMouse(_G["DebuffButton" .. i])
 					end
-				end
-
-				local bbf = CreateFrame("FRAME")
-				MoveAny:RegisterEvent(bbf, "UNIT_AURA", "player")
-				MoveAny:OnEvent(bbf, function() frame:UpdateDebuffMouse() end, "bbf 11")
-				frame:UpdateDebuffMouse()
+				end, "bbf 11")
 			elseif frame == TargetFrameBuffMover then
-				function frame:UpdateBuffMouse()
-					for i, bb in pairs(MoveAny:UpdateTargetFrameBuffs()) do
-						if bb then bb:EnableMouse(false) end
+				SetupAuraClickThrough(frame, name, "target", function()
+					for _, bb in pairs(MoveAny:UpdateTargetFrameBuffs()) do
+						SafeDisableAuraMouse(bb)
 					end
 
-					for i, db in pairs(MoveAny:UpdateTargetFrameDebuffs()) do
-						if db then db:EnableMouse(false) end
+					for _, db in pairs(MoveAny:UpdateTargetFrameDebuffs()) do
+						SafeDisableAuraMouse(db)
 					end
-				end
-
-				local bbf = CreateFrame("FRAME")
-				MoveAny:RegisterEvent(bbf, "UNIT_AURA", "target")
-				MoveAny:OnEvent(bbf, function() frame:UpdateBuffMouse() end, "bbf 10")
-				frame:UpdateBuffMouse()
+				end, "bbf 10")
 			elseif frame == _G["FocusFrameBuffMover"] then
-				function frame:UpdateBuffMouse()
+				SetupAuraClickThrough(frame, name, "focus", function()
 					for i = 1, 32 do
-						local bb = _G["FocusFrameBuff" .. i]
-						if bb then bb:EnableMouse(false) end
-						local db = _G["FocusFrameDebuff" .. i]
-						if db then db:EnableMouse(false) end
+						SafeDisableAuraMouse(_G["FocusFrameBuff" .. i])
+						SafeDisableAuraMouse(_G["FocusFrameDebuff" .. i])
 					end
-				end
-
-				local bbf = CreateFrame("FRAME")
-				MoveAny:RegisterEvent(bbf, "UNIT_AURA", "focus")
-				MoveAny:OnEvent(bbf, function() frame:UpdateBuffMouse() end, "bbf 9")
-				frame:UpdateBuffMouse()
+				end, "bbf 9")
 			end
 		else
 			dragf.t:SetVertexColor(MoveAny:GetColor("el"))

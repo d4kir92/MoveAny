@@ -239,7 +239,6 @@ local DebuffButton1 = _G["DebuffButton1"]
 				end
 			end
 
-			-- Masque
 			if LibStub then
 				local MSQ = LibStub("Masque", true)
 				if MSQ then
@@ -254,7 +253,7 @@ local DebuffButton1 = _G["DebuffButton1"]
 						if btn and not MoveAny:GetMasqueButtonData(btn) then
 							local data = {
 								Button = btn,
-								Icon = _G["DebuffButton" .. "IconTexture"],
+								Icon = _G["DebuffButton" .. i .. "Icon"] or _G["DebuffButton" .. i .. "IconTexture"] or btn.Icon,
 							}
 
 							MoveAny:SetMasqueButtonData(btn, data)
