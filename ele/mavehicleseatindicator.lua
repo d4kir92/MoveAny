@@ -1,11 +1,14 @@
 local _, MoveAny = ...
 local hooksecurefunc = MoveAny.hooksecurefunc
-local ma_vsisetpoint = {}
+local ma_vsisetpoint = setmetatable({}, {__mode = "k"})
 local tries = 0
+local vsiInitialized = false
 function MoveAny:InitMAVehicleSeatIndicator()
+	if vsiInitialized or not MoveAny:IsEnabled("VEHICLESEATINDICATOR", false) then return end
 	tries = tries + 1
-	if VehicleSeatIndicator and MoveAny:IsEnabled("VEHICLESEATINDICATOR", false) then
-		local MAVehicleSeatIndicator = CreateFrame("Frame", "MAVehicleSeatIndicator", MoveAny:GetMainPanel())
+	if VehicleSeatIndicator then
+		vsiInitialized = true
+		local MAVehicleSeatIndicator = _G["MAVehicleSeatIndicator"] or CreateFrame("Frame", "MAVehicleSeatIndicator", MoveAny:GetMainPanel())
 		MAVehicleSeatIndicator:SetSize(100, 100)
 		MAVehicleSeatIndicator:SetPoint("TOPRIGHT", MoveAny:GetMainPanel(), "TOPRIGHT", -300, -300)
 		hooksecurefunc(MAVehicleSeatIndicator, "SetPoint", function(sel, ...)

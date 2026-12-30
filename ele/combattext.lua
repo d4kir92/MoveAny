@@ -13,8 +13,10 @@ function MoveAny:UpdateMACombatText()
 	local wcx = WorldFrame:GetCenter()
 	local wbottom = WorldFrame:GetBottom()
 	if startY == nil or cx == nil or cy == nil or wcx == nil or wbottom == nil then return end
-	if issecretvalue and (issecretvalue(cx) or issecretvalue(cy) or issecretvalue(startX) or issecretvalue(startY)) then return end
+	if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(cx, cy, wcx, wbottom, startX, startY) then return end
+	if issecretvalue and (issecretvalue(cx) or issecretvalue(cy) or issecretvalue(wcx) or issecretvalue(wbottom) or issecretvalue(startX) or issecretvalue(startY)) then return end
 	local k = CombatText:GetEffectiveScale()
+	if type(k) ~= "number" or k <= 0 then return end
 	local mScale = frame:GetEffectiveScale() / k
 	local wScale = WorldFrame:GetEffectiveScale() / k
 	local dx = cx * mScale - wcx * wScale - startX
