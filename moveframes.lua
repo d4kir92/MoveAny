@@ -620,7 +620,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 						MoveAny:MAFrameStopMoving(sel, name)
 					end)
 
-					function frame:MA_OnMouseDown(sel, btn)
+					local function OnFrameMouseDown(sel, btn)
 						if ma_externalmove[frame] then return end
 						if frame:GetPoint() then
 							fm:SetSize(frame:GetSize())
@@ -676,32 +676,33 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 						end
 					end
 
-					function frame:MA_OnMouseUp(sel, btn)
+					local function OnFrameMouseUp(sel, btn)
 						MoveAny:MAFrameStopMoving(sel, name)
 					end
 
+					MoveAny:SetFrameMouseHandlers(frame, OnFrameMouseDown, OnFrameMouseUp)
 					if frame.Header and not gamepadUI then
-						if frame.Header:HasScript("OnMouseDown") then frame.Header:SetScript("OnMouseDown", function(sel, btn) frame:MA_OnMouseDown(frame, btn) end) end
-						if frame.Header:HasScript("OnMouseUp") then frame.Header:SetScript("OnMouseUp", function(sel, btn) frame:MA_OnMouseUp(frame, btn) end) end
+						if frame.Header:HasScript("OnMouseDown") then MAHookScript(frame.Header, "OnMouseDown", function(sel, btn) OnFrameMouseDown(frame, btn) end) end
+						if frame.Header:HasScript("OnMouseUp") then MAHookScript(frame.Header, "OnMouseUp", function(sel, btn) OnFrameMouseUp(frame, btn) end) end
 					end
 
 					if frame == CharacterFrame and frame.TitleContainer and not gamepadUI then
-						if frame.TitleContainer:HasScript("OnMouseDown") then frame.TitleContainer:SetScript("OnMouseDown", function(sel, btn) frame:MA_OnMouseDown(frame, btn) end) end
-						if frame.TitleContainer:HasScript("OnMouseUp") then frame.TitleContainer:SetScript("OnMouseUp", function(sel, btn) frame:MA_OnMouseUp(frame, btn) end) end
+						if frame.TitleContainer:HasScript("OnMouseDown") then MAHookScript(frame.TitleContainer, "OnMouseDown", function(sel, btn) OnFrameMouseDown(frame, btn) end) end
+						if frame.TitleContainer:HasScript("OnMouseUp") then MAHookScript(frame.TitleContainer, "OnMouseUp", function(sel, btn) OnFrameMouseUp(frame, btn) end) end
 					end
 
 					if CharacterNameText and frame == CharacterFrame and PaperDollItemsFrame then
-						MAHookScript(CharacterNameText, "OnMouseDown", function(sel, btn) frame:MA_OnMouseDown(frame, btn) end)
-						MAHookScript(CharacterNameText, "OnMouseUp", function(sel, btn) frame:MA_OnMouseUp(frame, btn) end)
+						MAHookScript(CharacterNameText, "OnMouseDown", function(sel, btn) OnFrameMouseDown(frame, btn) end)
+						MAHookScript(CharacterNameText, "OnMouseUp", function(sel, btn) OnFrameMouseUp(frame, btn) end)
 					end
 
 					if name == "StopwatchFrame" and C_Widget.IsWidget(StopwatchTabFrame) then
-						MAHookScript(StopwatchTabFrame, "OnMouseDown", function(sel, btn) frame:MA_OnMouseDown(frame, btn) end)
-						MAHookScript(StopwatchTabFrame, "OnMouseUp", function(sel, btn) frame:MA_OnMouseUp(frame, btn) end)
+						MAHookScript(StopwatchTabFrame, "OnMouseDown", function(sel, btn) OnFrameMouseDown(frame, btn) end)
+						MAHookScript(StopwatchTabFrame, "OnMouseUp", function(sel, btn) OnFrameMouseUp(frame, btn) end)
 					end
 
-					MAHookScript(frame, "OnMouseDown", function(sel, btn) frame:MA_OnMouseDown(sel, btn) end)
-					MAHookScript(frame, "OnMouseUp", function(sel, btn) frame:MA_OnMouseUp(sel, btn) end)
+					MAHookScript(frame, "OnMouseDown", function(sel, btn) OnFrameMouseDown(sel, btn) end)
+					MAHookScript(frame, "OnMouseUp", function(sel, btn) OnFrameMouseUp(sel, btn) end)
 					hooksecurefunc(frame, "SetPoint", function(sel, p1, p2, p3, p4, p5)
 						if maframesetpoint[sel] or ma_externalmove[sel] then return end
 						if MoveAny:IsOffScreenPoint(p2, p3, p4, p5) then

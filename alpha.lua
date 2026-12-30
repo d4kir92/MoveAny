@@ -423,7 +423,7 @@ function MoveAny:InvalidateAlphaOptionsCache(name)
     if name then
         alphaOptionsCache[name] = nil
     else
-        alphaOptionsCache = {}
+        wipe(alphaOptionsCache)
     end
 end
 

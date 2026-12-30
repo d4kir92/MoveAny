@@ -296,57 +296,60 @@ local function ApplyCollapseButton(cb)
 end
 
 MoveAny.lastAuraGrid = {}
+local gridList = {}
+local gridSeen = {}
+local gridEntryPool = {}
+local gridWalk = 0
+local function CollectGridChild(child)
+    if gridSeen[child] or not UsableAuraButton(child) then return end
+    gridSeen[child] = true
+    gridWalk = gridWalk + 1
+    local entry = gridEntryPool[gridWalk]
+    if entry == nil then
+        entry = {}
+        gridEntryPool[gridWalk] = entry
+    end
+
+    entry.btn = child
+    entry.order = GridOrder(child, gridWalk)
+    entry.walk = gridWalk
+    gridList[gridWalk] = entry
+end
+
+local function SortGridEntries(a, b)
+    if a.order ~= b.order then return a.order < b.order end
+    return a.walk < b.walk
+end
+
 function MoveAny:LayoutAuraGrid(root, ele, prefix, globalPrefix)
     if root == nil or ele == nil then return 0 end
     local container = root.AuraContainer or root
     if container == nil or container.GetChildren == nil then return 0 end
-    local list = {}
-    local walk = 0
-    local seen = {}
-    local function collect(child)
-        if seen[child] or not UsableAuraButton(child) then return end
-        seen[child] = true
-        walk = walk + 1
-        tinsert(
-            list,
-            {
-                ["btn"] = child,
-                ["order"] = GridOrder(child, walk),
-                ["walk"] = walk
-            }
-        )
-    end
-
-    MoveAny:ForeachChildren(container, collect, "MoveAny LayoutAuraGrid")
-    if #list == 0 and globalPrefix then
+    wipe(gridList)
+    wipe(gridSeen)
+    gridWalk = 0
+    MoveAny:ForeachChildren(container, CollectGridChild, "MoveAny LayoutAuraGrid")
+    if #gridList == 0 and globalPrefix then
         for i = 1, 40 do
-            collect(_G[globalPrefix .. i])
+            CollectGridChild(_G[globalPrefix .. i])
         end
     end
 
-    table.sort(
-        list,
-        function(a, b)
-            if a.order ~= b.order then return a.order < b.order end
-
-            return a.walk < b.walk
-        end
-    )
-
+    table.sort(gridList, SortGridEntries)
     local now = GetTime()
     local gen = MoveAny.eleOptionGen or 0
     local anchor = ResolveGridAnchor(ele, root, MoveAny:GetEleOptionFast(ele, prefix .. "ANCHOR", 0))
     local last = MoveAny.lastAuraGrid[root]
-    if last and last.stamp == now and last.gen == gen and last.anchor == anchor and last.n == #list then
+    if last and last.stamp == now and last.gen == gen and last.anchor == anchor and last.n == #gridList then
         local same = true
-        for i = 1, #list do
-            if last[i] ~= list[i].btn then
+        for i = 1, #gridList do
+            if last[i] ~= gridList[i].btn then
                 same = false
                 break
             end
         end
 
-        if same then return #list end
+        if same then return #gridList end
     end
 
     last = last or {}
@@ -354,30 +357,28 @@ function MoveAny:LayoutAuraGrid(root, ele, prefix, globalPrefix)
     last.stamp = now
     last.gen = gen
     last.anchor = anchor
-    last.n = #list
-    for i = 1, #list do
-        last[i] = list[i].btn
+    last.n = #gridList
+    for i = 1, #gridList do
+        last[i] = gridList[i].btn
     end
 
     MoveAny.lastAuraGrid[root] = last
-    for index, entry in ipairs(list) do
-        local btn = entry.btn
-        gridInfo[btn] = {
-            ["ele"] = ele,
-            ["prefix"] = prefix,
-            ["root"] = root,
-            ["index"] = index
-        }
+    for index = 1, #gridList do
+        local btn = gridList[index].btn
+        local info = gridInfo[btn]
+        if info == nil then
+            info = {}
+            gridInfo[btn] = info
+        end
+
+        info.ele = ele
+        info.prefix = prefix
+        info.root = root
+        info.index = index
 
         if gridHooked[btn] == nil then
             gridHooked[btn] = true
             hooksecurefunc(btn, "SetPoint", function(sel) ApplyAuraGrid(sel) end)
-        end
-
-        if btn.GetMAEle == nil then
-            function btn:GetMAEle()
-                return root
-            end
         end
 
         if MoveAny.RegisterChildAlphaFrame then MoveAny:RegisterChildAlphaFrame(btn, root) end
@@ -385,13 +386,17 @@ function MoveAny:LayoutAuraGrid(root, ele, prefix, globalPrefix)
     end
 
     local cb = root.CollapseAndExpandButton
-    if cb and cb.SetPoint and list[1] then
-        collapseInfo[cb] = {
-            ["ele"] = ele,
-            ["first"] = list[1].btn,
-            ["root"] = root,
-            ["anchor"] = anchor
-        }
+    if cb and cb.SetPoint and gridList[1] then
+        local cinfo = collapseInfo[cb]
+        if cinfo == nil then
+            cinfo = {}
+            collapseInfo[cb] = cinfo
+        end
+
+        cinfo.ele = ele
+        cinfo.first = gridList[1].btn
+        cinfo.root = root
+        cinfo.anchor = anchor
 
         if collapseHooked[cb] == nil then
             collapseHooked[cb] = true
@@ -402,7 +407,7 @@ function MoveAny:LayoutAuraGrid(root, ele, prefix, globalPrefix)
         ApplyCollapseButton(cb)
     end
 
-    return #list
+    return #gridList
 end
 
 function MoveAny:RefreshAuraGrid(ele, force)
@@ -420,6 +425,20 @@ function MoveAny:RefreshAuraGrid(ele, force)
     return 0
 end
 
+
+local AURA_UPDATE_METHODS = {"UpdateAuras", "UpdateAuraPositions", "UpdateAuraFrames"}
+local function IsAuraButtonAtPoint(sel, frame, posX, posY)
+    local cp1, cp2, cp3, cp4, cp5 = sel:GetPoint()
+    if cp1 ~= "CENTER" or cp2 ~= frame or cp3 ~= "CENTER" then return false end
+    if type(cp4) ~= "number" or type(cp5) ~= "number" then return false end
+    if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(cp4, cp5) then return false end
+    return math.abs(cp4 - posX) <= 0.05 and math.abs(cp5 - posY) <= 0.05
+end
+
+local function SetAuraButtonPoint(sel, frame, posX, posY)
+    sel:ClearAllPoints()
+    sel:SetPoint("CENTER", frame, "CENTER", posX, posY)
+end
 
 function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, targetFrameName, configPrefix)
     return function()
@@ -451,6 +470,7 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
         local added = {}
         local hooked = {}
         local busy = {}
+        local active = {}
         local inUpdate = false
         local function PositionAuraButton(sel)
             if sel == nil or busy[sel] or not MoveAny:IsEnabled(enableKey, false) then return end
@@ -475,22 +495,10 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
             local posX = col * (stepW + spacingX)
             local posY = row * (stepW + spacingY)
             if mode ~= 1 then posY = -posY end
-            local same = false
-            pcall(function()
-                local cp1, cp2, cp3, cp4, cp5 = sel:GetPoint()
-                if cp1 ~= "CENTER" or cp2 ~= frame or cp3 ~= "CENTER" then return end
-                if type(cp4) ~= "number" or type(cp5) ~= "number" then return end
-                if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(cp4, cp5) then return end
-                same = math.abs(cp4 - posX) <= 0.05 and math.abs(cp5 - posY) <= 0.05
-            end)
-
-            if same then return end
+            local okSame, same = pcall(IsAuraButtonAtPoint, sel, frame, posX, posY)
+            if okSame and same then return end
             busy[sel] = true
-            pcall(function()
-                sel:ClearAllPoints()
-                sel:SetPoint("CENTER", frame, "CENTER", posX, posY)
-            end)
-
+            pcall(SetAuraButtonPoint, sel, frame, posX, posY)
             busy[sel] = false
         end
 
@@ -499,7 +507,7 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
             if targetFrame == nil then return end
             inUpdate = true
             local list = MoveAny[updateFunction]()
-            local active = {}
+            wipe(active)
             for i, bb in ipairs(list) do
                 if bb then
                     active[bb] = i
@@ -532,7 +540,7 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
             if C_Timer and C_Timer.After then C_Timer.After(buffsDelay, function() RefreshAll("OnShowDelay") end) end
         end)
 
-        for _, method in ipairs({"UpdateAuras", "UpdateAuraPositions", "UpdateAuraFrames"}) do
+        for _, method in ipairs(AURA_UPDATE_METHODS) do
             if type(targetFrame[method]) == "function" then
                 hooksecurefunc(targetFrame, method, function() RefreshAll(method) end)
             end

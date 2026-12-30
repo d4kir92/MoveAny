@@ -41,7 +41,10 @@ end
 
 local once = true
 function MoveAny:InitBuffBar()
-	local dbtab = {}
+	local maBuffChildSetup = setmetatable({}, {__mode = "k"})
+local maBuffDebugTex = setmetatable({}, {__mode = "k"})
+local maMasqueBuffs = nil
+local dbtab = {}
 	if MoveAny:IsEnabled("BUFFS", false) and (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC") and BuffFrame ~= nil then
 		local MABuffBar = CreateFrame("Frame", "MABuffBar", MoveAny:GetMainPanel())
 		local sw1, sh1 = BuffFrame:GetSize()
@@ -71,9 +74,9 @@ function MoveAny:InitBuffBar()
 		if not MoveAny:IsEnabled("DEBUFFS", false) then
 			if DebuffFrame == nil then
 				local sw, sh = BuffFrame:GetSize()
-				DebuffFrame = CreateFrame("FRAME", "DebuffFrame", MoveAny:GetMainPanel())
-				DebuffFrame:SetSize(sw, sh)
-				DebuffFrame:SetPoint("CENTER", 0, 0)
+				local df = CreateFrame("FRAME", "DebuffFrame", MoveAny:GetMainPanel())
+				df:SetSize(sw, sh)
+				df:SetPoint("CENTER", 0, 0)
 			end
 
 			function MoveAny:UpdateDebuffs(from)
@@ -114,10 +117,6 @@ function MoveAny:InitBuffBar()
 								MoveAny:SetPoint(sel, dbtab[i]["p1"], dbtab[i]["p2"], dbtab[i]["p3"], dbtab[i]["p4"], dbtab[i]["p5"])
 								ma_db_setpoint[sel] = false
 							end)
-
-							function db:GetMAEle()
-								return MABuffBar
-							end
 
 							MoveAny:RegisterChildAlphaFrame(db, MABuffBar)
 						end
@@ -205,9 +204,10 @@ function MoveAny:InitBuffBar()
 		BuffFrame:ClearAllPoints()
 		BuffFrame:SetPoint("TOPRIGHT", MABuffBar, "TOPRIGHT", 0, 0)
 		if MoveAny:DEBUG() then
-			BuffFrame.t = BuffFrame:CreateTexture()
-			BuffFrame.t:SetAllPoints(BuffFrame)
-			BuffFrame.t:SetColorTexture(0, 1, 1, 1)
+			local bft = BuffFrame:CreateTexture()
+			bft:SetAllPoints(BuffFrame)
+			bft:SetColorTexture(0, 1, 1, 1)
+			maBuffDebugTex[BuffFrame] = bft
 			MABuffBar.t = MABuffBar:CreateTexture()
 			MABuffBar.t:SetAllPoints(MABuffBar)
 			MABuffBar.t:SetColorTexture(1, 0, 0, 0.2)
@@ -367,12 +367,8 @@ function MoveAny:InitBuffBar()
 
 			if MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC" or MoveAny:GetWoWBuild() == "MISTS" then
 				MoveAny:ForeachChildren(BuffFrame.AuraContainer, function(child)
-					if child and child.masetup == nil then
-						child.masetup = true
-						function child:GetMAEle()
-							return MABuffBar
-						end
-
+					if child and maBuffChildSetup[child] == nil then
+						maBuffChildSetup[child] = true
 						MoveAny:RegisterChildAlphaFrame(child, MABuffBar)
 						if MoveAny:GetEleOption("MABuffBar", "ClickThrough", false, "ClickThrough6") then
 							hooksecurefunc(child, "EnableMouse", function(sel, bo)
@@ -392,12 +388,8 @@ function MoveAny:InitBuffBar()
 				for bid = 1, 32 do
 					local bbtn = _G["BuffButton" .. bid]
 					if bbtn then
-						if bbtn.masetup == nil then
-							bbtn.masetup = true
-							function bbtn:GetMAEle()
-								return MABuffBar
-							end
-
+						if maBuffChildSetup[bbtn] == nil then
+							maBuffChildSetup[bbtn] = true
 							MoveAny:RegisterChildAlphaFrame(bbtn, MABuffBar)
 							if MoveAny:GetEleOption("MABuffBar", "ClickThrough", false, "ClickThrough7") then
 								hooksecurefunc(bbtn, "EnableMouse", function(sel, bo)
@@ -488,47 +480,49 @@ function MoveAny:InitBuffBar()
 				end
 			end
 
-			-- Masque
 			if LibStub then
 				local MSQ = LibStub("Masque", true)
 				if MSQ then
 					if once then
 						once = false
 						MSQ:Register("Buffs", function() end, {})
-						MAMasqueBuffs = MSQ:Group("MA Blizzard Buffs")
+						maMasqueBuffs = MSQ:Group("MA Blizzard Buffs")
 					end
 
 					for i = 1, 32 do
 						local btn = _G["BuffButton" .. i]
-						if btn and not btn.MasqueButtonData then
-							btn.MasqueButtonData = {
+						if btn and not MoveAny:GetMasqueButtonData(btn) then
+							local data = {
 								Button = btn,
 								Icon = _G["BuffButton" .. "IconTexture"],
 							}
 
-							MAMasqueBuffs:AddButton(btn, btn.MasqueButtonData, "Item")
+							MoveAny:SetMasqueButtonData(btn, data)
+							maMasqueBuffs:AddButton(btn, data, "Item")
 						end
 
 						local btn2 = _G["DebuffButton" .. i]
-						if btn2 and not btn2.MasqueButtonData then
-							btn2.MasqueButtonData = {
+						if btn2 and not MoveAny:GetMasqueButtonData(btn2) then
+							local data2 = {
 								Button = btn2,
 								Icon = _G["DebuffButton" .. "IconTexture"],
 							}
 
-							MAMasqueBuffs:AddButton(btn2, btn2.MasqueButtonData, "Item")
+							MoveAny:SetMasqueButtonData(btn2, data2)
+							maMasqueBuffs:AddButton(btn2, data2, "Item")
 						end
 					end
 
 					for i = 1, 3 do
 						local btn = _G["TempEnchant" .. i]
-						if btn and not btn.MasqueButtonData then
-							btn.MasqueButtonData = {
+						if btn and not MoveAny:GetMasqueButtonData(btn) then
+							local data = {
 								Button = btn,
 								Icon = _G["TempEnchant" .. i .. "IconTexture"],
 							}
 
-							MAMasqueBuffs:AddButton(btn, btn.MasqueButtonData, "Item")
+							MoveAny:SetMasqueButtonData(btn, data)
+							maMasqueBuffs:AddButton(btn, data, "Item")
 						end
 					end
 				end

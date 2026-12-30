@@ -1,5 +1,6 @@
 local _, MoveAny = ...
 local hooksecurefunc = MoveAny.hooksecurefunc
+local maMasqueStanceGroups = {}
 local ma_setup = {}
 local btnsize = 30
 local once = true
@@ -52,12 +53,9 @@ function MoveAny:UpdateStanceBar()
 
 		if MoveAny:CanModify(stanceBar) then stanceBar:SetSize(cou * btnsize, btnsize) end
 		if MoveAny.UpdateActionBar then MoveAny:UpdateActionBar(stanceBar, "UpdateStanceBar") end
-		-- Masque
 		if LibStub then
 			local MSQ = LibStub("Masque", true)
 			if MSQ then
-				local MAMasqueGroups = {}
-				MAMasqueGroups.Groups = {}
 				if once then
 					once = false
 					MSQ:Register("MoveAny Blizzard Action Bars", function() end, {})
@@ -70,16 +68,20 @@ function MoveAny:UpdateStanceBar()
 						local btnName = MoveAny:GetName(btn)
 						if _G[btnName .. "FloatingBG"] then _G[btnName .. "FloatingBG"]:SetParent(MoveAny:GetHidden()) end
 						local parent = MoveAny:GetName(MoveAny:GetParent(btn))
-						local group = nil
-						if MAMasqueGroups.Groups["MA " .. parent] == nil then MAMasqueGroups.Groups["MA " .. parent] = MSQ:Group("MA Blizzard Action Bars", "MA " .. parent) end
-						group = MAMasqueGroups.Groups["MA " .. parent]
-						if not btn.MasqueButtonData then
-							btn.MasqueButtonData = {
+						local group = maMasqueStanceGroups["MA " .. parent]
+						if group == nil then
+							group = MSQ:Group("MA Blizzard Action Bars", "MA " .. parent)
+							maMasqueStanceGroups["MA " .. parent] = group
+						end
+
+						if not MoveAny:GetMasqueButtonData(btn) then
+							local data = {
 								Button = btn,
 								Icon = _G[btnName .. "IconTexture"],
 							}
 
-							group:AddButton(btn, btn.MasqueButtonData, "Item")
+							MoveAny:SetMasqueButtonData(btn, data)
+							group:AddButton(btn, data, "Item")
 						end
 					end
 				end
@@ -88,12 +90,13 @@ function MoveAny:UpdateStanceBar()
 	end
 end
 
+local stanceButtonsSetup = setmetatable({}, {__mode = "k"})
 function MoveAny:SetupStanceBarAnchorButtons()
 	local stanceBarAnchor = _G["StanceBarAnchor"]
 	local stanceBar = _G["StanceBar"]
-	if not stanceBarAnchor or stanceBarAnchor.maButtonsSetup then return end
+	if not stanceBarAnchor or stanceButtonsSetup[stanceBarAnchor] then return end
 	if MoveAny:IsEditModeConflict("StanceBarAnchor") then return end
-	stanceBarAnchor.maButtonsSetup = true
+	stanceButtonsSetup[stanceBarAnchor] = true
 	for i = 1, 12 do
 		local btn = _G["StanceButton" .. i]
 		if btn then

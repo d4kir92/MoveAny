@@ -240,12 +240,14 @@ compat.envFor = {
 }
 
 function compat.ForwardClicks(frame, parent, depth)
+	local onDown, onUp = MoveAny:GetFrameMouseHandlers(frame)
+	if not onDown or not onUp then return end
 	for _, child in ipairs({parent:GetChildren()}) do
 		if child and not compat.forwardedChildren[child] and child.GetObjectType and child:GetObjectType() == "Frame" then
 			compat.forwardedChildren[child] = true
 			if child:IsMouseEnabled() and child:GetScript("OnMouseDown") == nil and child:GetScript("OnMouseUp") == nil and child:GetScript("OnDragStart") == nil then
-				child:HookScript("OnMouseDown", function(_, btn) frame:MA_OnMouseDown(frame, btn) end)
-				child:HookScript("OnMouseUp", function(_, btn) frame:MA_OnMouseUp(frame, btn) end)
+				child:HookScript("OnMouseDown", function(_, btn) onDown(frame, btn) end)
+				child:HookScript("OnMouseUp", function(_, btn) onUp(frame, btn) end)
 			end
 
 			if depth < 2 then compat.ForwardClicks(frame, child, depth + 1) end
@@ -257,7 +259,8 @@ function compat.ForwardPendingFrames()
 	if InCombatLockdown() then return end
 	for name in pairs(compat.pendingForward) do
 		local frame = MoveAny:GetFrameByName(name)
-		if frame and frame.MA_OnMouseDown and frame.MA_OnMouseUp then
+		local onDown, onUp = MoveAny:GetFrameMouseHandlers(frame)
+		if frame and onDown and onUp then
 			compat.pendingForward[name] = nil
 			if not frame:IsMouseEnabled() then frame:EnableMouse(true) end
 			compat.ForwardClicks(frame, frame, 1)

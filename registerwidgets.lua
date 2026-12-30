@@ -1315,7 +1315,7 @@ local function AddStatusBarOptions(win, opts, frame, label)
 		["func"] = function(value)
 			if value == opts["WIDTH"] then return end
 			opts["WIDTH"] = value
-			if frame and frame.UpdateSize then frame:UpdateSize() end
+			MoveAny:RunFrameUpdateSize(frame)
 		end,
 	})
 
@@ -1330,7 +1330,7 @@ local function AddStatusBarOptions(win, opts, frame, label)
 		["func"] = function(value)
 			if value == opts["HEIGHT"] then return end
 			opts["HEIGHT"] = value
-			if frame and frame.UpdateSize then frame:UpdateSize() end
+			MoveAny:RunFrameUpdateSize(frame)
 		end,
 	})
 end
@@ -1366,19 +1366,37 @@ function MoveAny:HasCastBarSecret(...)
 	return false
 end
 
+local castBarState = setmetatable({}, {__mode = "k"})
+local function GetCastBarState(obj)
+	local s = castBarState[obj]
+	if s == nil then
+		s = {}
+		castBarState[obj] = s
+	end
+
+	return s
+end
+
+local CASTBAR_SLICE_VIS_FUNCS = {"Show", "Hide", "SetShown", "SetAlpha"}
+local CASTBAR_SLICE_TEX_FUNCS = {"SetTexture", "SetAtlas", "SetTexCoord", "SetVertexColor", "SetDesaturated", "SetBlendMode", "SetDrawLayer"}
+local CASTBAR_MAIN_KEYS = {"Border", "BorderShield", "Flash", "Text", "Background", "TextBorder", "DropShadow", "ChargeFlash"}
+local CASTBAR_FX_KEYS = {"InterruptGlow", "ChargeGlow", "EnergyGlow", "EnergyMask", "Flakes01", "Flakes02", "Flakes03", "Shine", "CraftingMask", "BorderMask"}
+
 function MoveAny:GetCastBarBaseWidth(region)
 	local w = region:GetWidth()
 	if MoveAny:IsSecret(w) then return nil end
-	if region.maCastSet == nil or math.abs(w - region.maCastSet) > 0.5 or region.maCastBase == nil then region.maCastBase = w end
-	return region.maCastBase
+	local s = GetCastBarState(region)
+	if s.set == nil or math.abs(w - s.set) > 0.5 or s.base == nil then s.base = w end
+	return s.base
 end
 
 function MoveAny:SyncCastBarSlices(region)
-	local slices = region.maCastSlices
+	local s = castBarState[region]
+	local slices = s and s.slices
 	if slices == nil then return end
 	local isShown, texture, alpha = region:IsShown(), region:GetTexture(), region:GetAlpha()
 	if MoveAny:HasCastBarSecret(isShown, texture, alpha) then return end
-	local shown = region.maCastSliced and isShown and texture ~= nil
+	local shown = s.sliced and isShown and texture ~= nil
 	for _, slice in ipairs(slices) do
 		slice:SetAlpha(alpha)
 		slice:SetShown(shown)
@@ -1386,26 +1404,30 @@ function MoveAny:SyncCastBarSlices(region)
 end
 
 function MoveAny:RefreshCastBarSlices(region)
-	local slices = region.maCastSlices
-	if slices == nil or not region.maCastSliced then return end
+	local s = castBarState[region]
+	local slices = s and s.slices
+	if slices == nil or not s.sliced then return end
 	local tex = region:GetTexture()
 	local ulx, uly, _, lly, urx = region:GetTexCoord()
 	if MoveAny:HasCastBarSecret(tex, ulx, uly, lly, urx) then return end
 	local l, t, r, b = ulx or 0, uly or 0, urx or 1, lly or 1
 	local cut = (r - l) * 0.2
-	local coords = {{l, l + cut}, {l + cut, r - cut}, {r - cut, r}}
 	local layer, subLevel = region:GetDrawLayer()
 	local cr, cg, cb, ca = region:GetVertexColor()
 	local blend = region.GetBlendMode and region:GetBlendMode()
 	local desaturated = region.IsDesaturated and region:IsDesaturated()
 	if MoveAny:HasCastBarSecret(layer, subLevel, cr, cg, cb, ca, blend, desaturated) then return end
-	for i, slice in ipairs(slices) do
+	local desat = desaturated and true or false
+	for i = 1, 3 do
+		local slice = slices[i]
+		local u1 = i == 1 and l or (i == 2 and (l + cut) or (r - cut))
+		local u2 = i == 1 and (l + cut) or (i == 2 and (r - cut) or r)
 		slice:SetTexture(tex)
-		slice:SetTexCoord(coords[i][1], coords[i][2], t, b)
+		slice:SetTexCoord(u1, u2, t, b)
 		slice:SetDrawLayer(layer, subLevel)
 		if blend then slice:SetBlendMode(blend) end
 		slice:SetVertexColor(cr or 1, cg or 1, cb or 1, ca or 1)
-		slice:SetDesaturated(desaturated and true or false)
+		slice:SetDesaturated(desat)
 	end
 
 	MoveAny:SyncCastBarSlices(region)
@@ -1426,8 +1448,9 @@ function MoveAny:SliceCastBarAtlas(region)
 	local cap = math.floor(info.width * 0.2)
 	region:SetTextureSliceMargins(cap, 0, cap, 0)
 	region:SetTextureSliceMode(Enum.UITextureSliceMode.Stretched)
-	if not region.maCastAtlasHooked then
-		region.maCastAtlasHooked = true
+	local s = GetCastBarState(region)
+	if not s.atlasHooked then
+		s.atlasHooked = true
 		hooksecurefunc(region, "SetAtlas", function(sel) MoveAny:SliceCastBarAtlas(sel) end)
 	end
 
@@ -1437,32 +1460,33 @@ end
 function MoveAny:SliceCastBarRegion(region, width, base)
 	if MoveAny:SliceCastBarAtlas(region) then return end
 	local parent = region:GetParent()
-	if region.maCastSlices == nil then
+	local s = GetCastBarState(region)
+	if s.slices == nil then
 		local layer, subLevel = region:GetDrawLayer()
-		region.maCastSlices = {parent:CreateTexture(nil, layer, nil, subLevel), parent:CreateTexture(nil, layer, nil, subLevel), parent:CreateTexture(nil, layer, nil, subLevel)}
-		region.maCastMask = parent:CreateMaskTexture()
-		region.maCastMask:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-		region.maCastMask:SetSize(1, 1)
-		region.maCastMask:SetPoint("BOTTOMRIGHT", parent, "TOPLEFT", -8, 8)
-		for _, func in ipairs({"Show", "Hide", "SetShown", "SetAlpha"}) do
+		s.slices = {parent:CreateTexture(nil, layer, nil, subLevel), parent:CreateTexture(nil, layer, nil, subLevel), parent:CreateTexture(nil, layer, nil, subLevel)}
+		s.mask = parent:CreateMaskTexture()
+		s.mask:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		s.mask:SetSize(1, 1)
+		s.mask:SetPoint("BOTTOMRIGHT", parent, "TOPLEFT", -8, 8)
+		for _, func in ipairs(CASTBAR_SLICE_VIS_FUNCS) do
 			if region[func] then
 				hooksecurefunc(region, func, function(sel) MoveAny:SyncCastBarSlices(sel) end)
 			end
 		end
 
-		for _, func in ipairs({"SetTexture", "SetAtlas", "SetTexCoord", "SetVertexColor", "SetDesaturated", "SetBlendMode", "SetDrawLayer"}) do
+		for _, func in ipairs(CASTBAR_SLICE_TEX_FUNCS) do
 			if region[func] then
 				hooksecurefunc(region, func, function(sel) MoveAny:RefreshCastBarSlices(sel) end)
 			end
 		end
 	end
 
-	if not region.maCastSliced then
-		region.maCastSliced = true
-		region:AddMaskTexture(region.maCastMask)
+	if not s.sliced then
+		s.sliced = true
+		region:AddMaskTexture(s.mask)
 	end
 
-	local slices = region.maCastSlices
+	local slices = s.slices
 	local cap = math.min(base * 0.2, width / 2)
 	slices[1]:ClearAllPoints()
 	slices[1]:SetPoint("TOPLEFT", region, "TOPLEFT")
@@ -1481,8 +1505,9 @@ end
 function MoveAny:UpdateCastBarWidth(name)
 	local frame = _G[name]
 	if frame == nil or frame.GetWidth == nil then return end
-	if not frame.maCastHooked then
-		frame.maCastHooked = true
+	local fs = GetCastBarState(frame)
+	if not fs.hooked then
+		fs.hooked = true
 		if frame.SetLook then hooksecurefunc(frame, "SetLook", function() MoveAny:UpdateCastBarWidth(name) end) end
 		if CastingBarFrame_SetLook and not MoveAny.castBarLookHooked then
 			MoveAny.castBarLookHooked = true
@@ -1500,7 +1525,7 @@ function MoveAny:UpdateCastBarWidth(name)
 	local frameWidth, frameHeight = frame:GetWidth(), frame:GetHeight()
 	if MoveAny:HasCastBarSecret(frameWidth, frameHeight) then return end
 	local ratio = width / base
-	for _, key in ipairs({"Border", "BorderShield", "Flash", "Text", "Background", "TextBorder", "DropShadow", "ChargeFlash"}) do
+	for _, key in ipairs(CASTBAR_MAIN_KEYS) do
 		local region = frame[key] or _G[name .. key]
 		local atlas = key == "BorderShield" and region and region.GetAtlas and region:GetAtlas()
 		local numPoints = region and region.GetNumPoints and region:GetNumPoints()
@@ -1510,37 +1535,40 @@ function MoveAny:UpdateCastBarWidth(name)
 			local singleAnchor = numPoints == 1
 			local regionBase = singleAnchor and MoveAny:GetCastBarBaseWidth(region) or regionWidth - frameWidth + base
 			if regionBase and regionBase > 0 then
+				local rs = GetCastBarState(region)
 				if key ~= "Text" and MoveAny:CanSliceCastBarRegion(region) then
-					region.maCastSet = math.max(1, regionBase + width - base)
-					if singleAnchor then region:SetWidth(region.maCastSet) end
-					MoveAny:SliceCastBarRegion(region, region.maCastSet, regionBase)
+					rs.set = math.max(1, regionBase + width - base)
+					if singleAnchor then region:SetWidth(rs.set) end
+					MoveAny:SliceCastBarRegion(region, rs.set, regionBase)
 				elseif singleAnchor then
-					region.maCastSet = regionBase * ratio
-					region:SetWidth(region.maCastSet)
+					rs.set = regionBase * ratio
+					region:SetWidth(rs.set)
 				end
 			end
 		end
 	end
 
-	for _, key in ipairs({"InterruptGlow", "ChargeGlow", "EnergyGlow", "EnergyMask", "Flakes01", "Flakes02", "Flakes03", "Shine", "CraftingMask", "BorderMask"}) do
+	for _, key in ipairs(CASTBAR_FX_KEYS) do
 		local region = frame[key]
 		local numPoints = region and region:GetNumPoints()
 		local regionBase = numPoints and not MoveAny:IsSecret(numPoints) and numPoints == 1 and MoveAny:GetCastBarBaseWidth(region)
 		if regionBase then
-			region.maCastSet = regionBase * ratio
-			region:SetWidth(region.maCastSet)
+			local rs = GetCastBarState(region)
+			rs.set = regionBase * ratio
+			region:SetWidth(rs.set)
 		end
 	end
 
 	local fill = frame.GetStatusBarTexture and frame:GetStatusBarTexture()
 	if fill then MoveAny:SliceCastBarAtlas(fill) end
-	frame.maCastSet = width
+	fs.set = width
 	frame:SetSize(width, frameHeight)
 end
 
 local function AddCastBarOptions(win, name, frame)
 	AddEleCategory(win, "CASTBAR", MoveAny:Trans("LID_CASTINGBAR"))
-	local base = MoveAny:MathR(frame.maCastBase or frame:GetWidth())
+	local fs = castBarState[frame]
+	local base = MoveAny:MathR((fs and fs.base) or frame:GetWidth())
 	AddEleSlider(win, name, "CASTBARWIDTH", base, 50, 600, 1, 0, function() MoveAny:UpdateCastBarWidth(name) end, "LID_WIDTH")
 end
 
@@ -1958,6 +1986,8 @@ end
 local SNAP_RANGE = 8
 local SNAP_ALIGNMENT_GAP = 64
 local snapPreview = nil
+local snapBestX = {}
+local snapBestY = {}
 local function GetSnapRect(f)
 	if f == nil or f.GetLeft == nil then return nil end
 	local l, r, b, t = f:GetLeft(), f:GetRight(), f:GetBottom(), f:GetTop()
@@ -1966,14 +1996,7 @@ local function GetSnapRect(f)
 	local s = f:GetEffectiveScale()
 	l, r, b, t = l * s, r * s, b * s, t * s
 
-	return {
-		l = l,
-		r = r,
-		b = b,
-		t = t,
-		cx = (l + r) / 2,
-		cy = (b + t) / 2
-	}
+	return l, r, b, t, (l + r) / 2, (b + t) / 2
 end
 
 local function GetSnapGap(aMin, aMax, bMin, bMax)
@@ -1992,49 +2015,51 @@ local function PickSnap(best, delta, line, range)
 end
 
 local function FindEleSnap(dragframe)
-	local m = GetSnapRect(dragframe)
-	if m == nil then return nil end
+	local ml, mr, mb, mt, mcx, mcy = GetSnapRect(dragframe)
+	if ml == nil then return nil end
 	local us = UIParent:GetEffectiveScale()
 	local range = SNAP_RANGE * us
 	local alignmentGap = SNAP_ALIGNMENT_GAP * us
-	local bx, by = {}, {}
+	local bx, by = snapBestX, snapBestY
+	bx.d, bx.delta, bx.line = nil, nil, nil
+	by.d, by.delta, by.line = nil, nil, nil
 	local ucx, ucy = UIParent:GetCenter()
 	if ucx and ucy then
 		ucx, ucy = ucx * us, ucy * us
-		PickSnap(bx, ucx - m.cx, ucx, range)
-		PickSnap(bx, ucx - m.l, ucx, range)
-		PickSnap(bx, ucx - m.r, ucx, range)
-		PickSnap(by, ucy - m.cy, ucy, range)
-		PickSnap(by, ucy - m.b, ucy, range)
-		PickSnap(by, ucy - m.t, ucy, range)
+		PickSnap(bx, ucx - mcx, ucx, range)
+		PickSnap(bx, ucx - ml, ucx, range)
+		PickSnap(bx, ucx - mr, ucx, range)
+		PickSnap(by, ucy - mcy, ucy, range)
+		PickSnap(by, ucy - mb, ucy, range)
+		PickSnap(by, ucy - mt, ucy, range)
 	end
 
 	for _, df in pairs(MoveAny:GetDragFrames()) do
 		if df ~= dragframe and df:IsVisible() then
-			local o = GetSnapRect(df)
-			if o then
-				if GetSnapGap(m.b, m.t, o.b, o.t) <= alignmentGap then
-					PickSnap(bx, o.l - m.r, o.l, range)
-					PickSnap(bx, o.r - m.l, o.r, range)
-					PickSnap(bx, o.l - m.l, o.l, range)
-					PickSnap(bx, o.r - m.r, o.r, range)
-					PickSnap(bx, o.cx - m.cx, o.cx, range)
-					PickSnap(bx, o.cx - m.l, o.cx, range)
-					PickSnap(bx, o.cx - m.r, o.cx, range)
-					PickSnap(bx, o.l - m.cx, o.l, range)
-					PickSnap(bx, o.r - m.cx, o.r, range)
+			local ol, or_, ob, ot, ocx, ocy = GetSnapRect(df)
+			if ol then
+				if GetSnapGap(mb, mt, ob, ot) <= alignmentGap then
+					PickSnap(bx, ol - mr, ol, range)
+					PickSnap(bx, or_ - ml, or_, range)
+					PickSnap(bx, ol - ml, ol, range)
+					PickSnap(bx, or_ - mr, or_, range)
+					PickSnap(bx, ocx - mcx, ocx, range)
+					PickSnap(bx, ocx - ml, ocx, range)
+					PickSnap(bx, ocx - mr, ocx, range)
+					PickSnap(bx, ol - mcx, ol, range)
+					PickSnap(bx, or_ - mcx, or_, range)
 				end
 
-				if GetSnapGap(m.l, m.r, o.l, o.r) <= alignmentGap then
-					PickSnap(by, o.b - m.t, o.b, range)
-					PickSnap(by, o.t - m.b, o.t, range)
-					PickSnap(by, o.b - m.b, o.b, range)
-					PickSnap(by, o.t - m.t, o.t, range)
-					PickSnap(by, o.cy - m.cy, o.cy, range)
-					PickSnap(by, o.cy - m.b, o.cy, range)
-					PickSnap(by, o.cy - m.t, o.cy, range)
-					PickSnap(by, o.b - m.cy, o.b, range)
-					PickSnap(by, o.t - m.cy, o.t, range)
+				if GetSnapGap(ml, mr, ol, or_) <= alignmentGap then
+					PickSnap(by, ob - mt, ob, range)
+					PickSnap(by, ot - mb, ot, range)
+					PickSnap(by, ob - mb, ob, range)
+					PickSnap(by, ot - mt, ot, range)
+					PickSnap(by, ocy - mcy, ocy, range)
+					PickSnap(by, ocy - mb, ocy, range)
+					PickSnap(by, ocy - mt, ocy, range)
+					PickSnap(by, ob - mcy, ob, range)
+					PickSnap(by, ot - mcy, ot, range)
 				end
 			end
 		end
@@ -2513,23 +2538,10 @@ function MoveAny:RegisterWidgetRaw(tab)
 				function frame:UpdateBuffMouse()
 					for i = 1, 32 do
 						local bb = _G["BuffButton" .. i]
-						if bb then
-							function bb:GetMAEle()
-								return MABuffBar or BuffFrame
-							end
-
-							bb:EnableMouse(false)
-						end
-
+						if bb then bb:EnableMouse(false) end
 						if not MoveAny:IsEnabled("DEBUFFS", false) then
 							local db = _G["DebuffButton" .. i]
-							if db then
-								function db:GetMAEle()
-									return MABuffBar or BuffFrame
-								end
-
-								db:EnableMouse(false)
-							end
+							if db then db:EnableMouse(false) end
 						end
 					end
 				end
@@ -2542,13 +2554,7 @@ function MoveAny:RegisterWidgetRaw(tab)
 				function frame:UpdateDebuffMouse()
 					for i = 1, 32 do
 						local db = _G["DebuffButton" .. i]
-						if db then
-							function db:GetMAEle()
-								return MADebuffBar or DebuffFrame
-							end
-
-							db:EnableMouse(false)
-						end
+						if db then db:EnableMouse(false) end
 					end
 				end
 
@@ -2812,7 +2818,7 @@ function MoveAny:RegisterWidgetRaw(tab)
 				end
 
 				local x, y = GetCursorPosition()
-				local scale = frame:GetEffectiveScale()
+				local curScale = frame:GetEffectiveScale()
 				local minWidth, minHeight, maxWidth, maxHeight
 				if frame.GetResizeBounds then
 					minWidth, minHeight, maxWidth, maxHeight = frame:GetResizeBounds()
@@ -2823,14 +2829,14 @@ function MoveAny:RegisterWidgetRaw(tab)
 
 				minWidth = math.max(minWidth or 0, CHAT_FRAME_MIN_WIDTH or 100)
 				minHeight = math.max(minHeight or 0, CHAT_FRAME_NORMAL_MIN_HEIGHT or 50)
-				local screenRight = UIParent:GetRight() * UIParent:GetEffectiveScale() / scale
-				local screenBottom = UIParent:GetBottom() * UIParent:GetEffectiveScale() / scale
+				local screenRight = UIParent:GetRight() * UIParent:GetEffectiveScale() / curScale
+				local screenBottom = UIParent:GetBottom() * UIParent:GetEffectiveScale() / curScale
 				local limitWidth = math.max(1, screenRight - sel.left - (cright or 0))
 				local limitHeight = math.max(1, sel.top - screenBottom + (cbottom or 0))
 				if maxWidth and maxWidth > 0 then limitWidth = math.min(limitWidth, maxWidth) end
 				if maxHeight and maxHeight > 0 then limitHeight = math.min(limitHeight, maxHeight) end
-				local width = math.min(limitWidth, math.max(minWidth, sel.width + (x - sel.cursorX) / scale))
-				local height = math.min(limitHeight, math.max(minHeight, sel.height - (y - sel.cursorY) / scale))
+				local width = math.min(limitWidth, math.max(minWidth, sel.width + (x - sel.cursorX) / curScale))
+				local height = math.min(limitHeight, math.max(minHeight, sel.height - (y - sel.cursorY) / curScale))
 				frame:SetSize(width, height)
 			end)
 		end)

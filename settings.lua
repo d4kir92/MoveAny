@@ -68,27 +68,56 @@ function MoveAny:SetPoint(window, p1, p2, p3, p4, p5)
 	return true
 end
 
-local function CollectAuraPoolButtons(frame, isDebuff)
-	if frame == nil or frame.auraPools == nil then return nil end
-	local found = {}
-	local seen = {}
-	local order = 0
-	local function addFromPool(pool)
-		if pool == nil or pool.EnumerateActive == nil then return end
-		for btn in pool:EnumerateActive() do
-			if btn and not seen[btn] and btn.IsShown and btn:IsShown() then
-				seen[btn] = true
-				order = order + 1
-				tinsert(found, {btn = btn, order = order})
+local auraPoolState = {
+	found = {},
+	seen = {},
+	pool = {},
+	order = 0,
+	setalpha = setmetatable({}, {__mode = "k"}),
+}
+
+local function AddAuraPoolButtons(pool)
+	if pool == nil or pool.EnumerateActive == nil then return end
+	local found = auraPoolState.found
+	local seen = auraPoolState.seen
+	local entryPool = auraPoolState.pool
+	for btn in pool:EnumerateActive() do
+		if btn and not seen[btn] and btn.IsShown and btn:IsShown() then
+			seen[btn] = true
+			auraPoolState.order = auraPoolState.order + 1
+			local idx = auraPoolState.order
+			local entry = entryPool[idx]
+			if entry == nil then
+				entry = {}
+				entryPool[idx] = entry
 			end
+
+			entry.btn = btn
+			entry.order = idx
+			found[idx] = entry
 		end
 	end
+end
 
+local function SortAuraPoolButtons(a, b)
+	local la, lb = a.btn.layoutIndex, b.btn.layoutIndex
+	if type(la) == "number" and type(lb) == "number" and (not MoveAny.CanAccessValues or MoveAny:CanAccessValues(la, lb)) and la ~= lb then return la < lb end
+	local ia, ib = a.btn.auraInstanceID, b.btn.auraInstanceID
+	if type(ia) == "number" and type(ib) == "number" and (not MoveAny.CanAccessValues or MoveAny:CanAccessValues(ia, ib)) and ia ~= ib then return ia < ib end
+	return a.order < b.order
+end
+
+local function CollectAuraPoolButtons(frame, isDebuff, outTab)
+	if frame == nil or frame.auraPools == nil then return false end
+	local found = auraPoolState.found
+	wipe(found)
+	wipe(auraPoolState.seen)
+	auraPoolState.order = 0
 	if frame.auraPools.GetPool then
 		if isDebuff then
-			addFromPool(frame.auraPools:GetPool("TargetDebuffFrameTemplate"))
+			AddAuraPoolButtons(frame.auraPools:GetPool("TargetDebuffFrameTemplate"))
 		else
-			addFromPool(frame.auraPools:GetPool("TargetBuffFrameTemplate"))
+			AddAuraPoolButtons(frame.auraPools:GetPool("TargetBuffFrameTemplate"))
 		end
 	end
 
@@ -97,26 +126,18 @@ local function CollectAuraPoolButtons(frame, isDebuff)
 			if type(tpl) == "string" then
 				local isDebuffPool = strfind(tpl, "Debuff", 1, true) ~= nil
 				local isBuffPool = not isDebuffPool and strfind(tpl, "Buff", 1, true) ~= nil
-				if (isDebuff and isDebuffPool) or (not isDebuff and isBuffPool) then addFromPool(pool) end
+				if (isDebuff and isDebuffPool) or (not isDebuff and isBuffPool) then AddAuraPoolButtons(pool) end
 			end
 		end
 	end
 
-	if #found == 0 then return nil end
-	table.sort(found, function(a, b)
-		local la, lb = a.btn.layoutIndex, b.btn.layoutIndex
-		if type(la) == "number" and type(lb) == "number" and (not MoveAny.CanAccessValues or MoveAny:CanAccessValues(la, lb)) and la ~= lb then return la < lb end
-		local ia, ib = a.btn.auraInstanceID, b.btn.auraInstanceID
-		if type(ia) == "number" and type(ib) == "number" and (not MoveAny.CanAccessValues or MoveAny:CanAccessValues(ia, ib)) and ia ~= ib then return ia < ib end
-		return a.order < b.order
-	end)
-
-	local list = {}
+	if #found == 0 then return false end
+	table.sort(found, SortAuraPoolButtons)
 	for i = 1, #found do
-		list[i] = found[i].btn
+		outTab[i] = found[i].btn
 	end
 
-	return list
+	return true
 end
 
 function MoveAny:CheckBuffType(id, child, tab, isDebuff)
@@ -151,14 +172,7 @@ end
 
 function MoveAny:CheckBuffs(frame, tab, isDebuff)
 	if frame == nil then return tab end
-	local pooled = CollectAuraPoolButtons(frame, isDebuff)
-	if pooled then
-		for i = 1, #pooled do
-			tab[i] = pooled[i]
-		end
-
-		return tab
-	end
+	if CollectAuraPoolButtons(frame, isDebuff, tab) then return tab end
 
 	local id = 1
 	local container = frame.AuraContainer or frame
@@ -185,14 +199,14 @@ function MoveAny:UpdateChildBuffs(bb, name)
 		if ma_setup[bb] == nil then
 			ma_setup[bb] = true
 			hooksecurefunc(bb, "SetAlpha", function()
-				if bb.setalpha then return end
-				bb.setalpha = true
+				if auraPoolState.setalpha[bb] then return end
+				auraPoolState.setalpha[bb] = true
 				if MoveAny:GetEleOption(name, "Hide", false, "Hide4") then
 					bb:SetAlpha(0)
 					if not InCombatLockdown() then bb:EnableMouse(false) end
 				end
 
-				bb.setalpha = false
+				auraPoolState.setalpha[bb] = false
 			end)
 		end
 
@@ -211,56 +225,56 @@ end
 
 local targetBuffs = {}
 function MoveAny:UpdateTargetFrameBuffs()
-	targetBuffs = {}
+	wipe(targetBuffs)
 	MoveAny:CheckBuffs(TargetFrame, targetBuffs, false)
 	return targetBuffs
 end
 
 local targetDebuffs = {}
 function MoveAny:UpdateTargetFrameDebuffs()
-	targetDebuffs = {}
+	wipe(targetDebuffs)
 	MoveAny:CheckBuffs(TargetFrame, targetDebuffs, true)
 	return targetDebuffs
 end
 
 local targetBuffsTOT = {}
 function MoveAny:UpdateTargetFrameToTBuffs()
-	targetBuffsTOT = {}
+	wipe(targetBuffsTOT)
 	MoveAny:CheckBuffs(TargetFrameToT, targetBuffsTOT, false)
 	return targetBuffsTOT
 end
 
 local targetDebuffsTOT = {}
 function MoveAny:UpdateTargetFrameToTDebuffs()
-	targetDebuffsTOT = {}
+	wipe(targetDebuffsTOT)
 	MoveAny:CheckBuffs(TargetFrameToT, targetDebuffsTOT, true)
 	return targetDebuffsTOT
 end
 
 local focusBuffs = {}
 function MoveAny:UpdateFocusFrameBuffs()
-	focusBuffs = {}
+	wipe(focusBuffs)
 	MoveAny:CheckBuffs(FocusFrame, focusBuffs, false)
 	return focusBuffs
 end
 
 local focusDebuffs = {}
 function MoveAny:UpdateFocusFrameDebuffs()
-	focusDebuffs = {}
+	wipe(focusDebuffs)
 	MoveAny:CheckBuffs(FocusFrame, focusDebuffs, true)
 	return focusDebuffs
 end
 
 local focusBuffsTOT = {}
 function MoveAny:UpdateFocusFrameToTBuffs()
-	focusBuffsTOT = {}
+	wipe(focusBuffsTOT)
 	MoveAny:CheckBuffs(FocusFrameToT, focusBuffsTOT, false)
 	return focusBuffsTOT
 end
 
 local focusDebuffsTOT = {}
 function MoveAny:UpdateFocusFrameToTDebuffs()
-	focusDebuffsTOT = {}
+	wipe(focusDebuffsTOT)
 	MoveAny:CheckBuffs(FocusFrameToT, focusDebuffsTOT, true)
 	return focusDebuffsTOT
 end
@@ -2423,14 +2437,10 @@ local function GetMinimapDragBlock(frame, radius)
 	return math.atan2(gy * gs - my, gx * gs - mx), arc
 end
 
-local function UpdateMinimapDragRotation(frame)
-	if not minimapDragRotations[frame] or minimapDragRotating then return end
-	minimapDragRotating = true
-	if not minimapDragRotationPoint and CreateVector2D then minimapDragRotationPoint = CreateVector2D(minimapDragRotationPointX, minimapDragRotationPointY) end
-	local rot = (minimapDragAngles[frame] or minimapDragRotationBase) - minimapDragRotationBase
-	local regions = {frame:GetRegions()}
-	for i = 1, #regions do
-		local reg = regions[i]
+local UpdateMinimapDragRotation
+local function RotateMinimapDragRegions(frame, rot, ...)
+	for i = 1, select("#", ...) do
+		local reg = select(i, ...)
 		local rw, rh = reg:GetWidth(), reg:GetHeight()
 		if reg.GetObjectType and reg:GetObjectType() == "Texture" and reg.SetRotation and rw and rh and math.abs(rw - rh) < 1 then
 			if not minimapDragTextureHooks[reg] then
@@ -2446,7 +2456,14 @@ local function UpdateMinimapDragRotation(frame)
 			end
 		end
 	end
+end
 
+UpdateMinimapDragRotation = function(frame)
+	if not minimapDragRotations[frame] or minimapDragRotating then return end
+	minimapDragRotating = true
+	if not minimapDragRotationPoint and CreateVector2D then minimapDragRotationPoint = CreateVector2D(minimapDragRotationPointX, minimapDragRotationPointY) end
+	local rot = (minimapDragAngles[frame] or minimapDragRotationBase) - minimapDragRotationBase
+	RotateMinimapDragRegions(frame, rot, frame:GetRegions())
 	minimapDragRotating = false
 end
 
@@ -2526,6 +2543,29 @@ local function HasMinimapDragScripts(frame)
 	return false
 end
 
+local minimapDragDriver = nil
+local minimapDraggingFrame = nil
+local function StopMinimapDragDriver()
+	minimapDraggingFrame = nil
+	if minimapDragDriver then minimapDragDriver:Hide() end
+end
+
+local function StartMinimapDragDriver(frame)
+	minimapDraggingFrame = frame
+	if minimapDragDriver == nil then
+		minimapDragDriver = CreateFrame("Frame")
+		minimapDragDriver:SetScript("OnUpdate", function()
+			if minimapDraggingFrame then
+				MoveAny:UpdateMinimapDrag(minimapDraggingFrame)
+			else
+				minimapDragDriver:Hide()
+			end
+		end)
+	end
+
+	minimapDragDriver:Show()
+end
+
 function MoveAny:InitMinimapDrag(frame, key, offset, rotate, func)
 	if not frame or not key or not Minimap then return end
 	if frame:IsMovable() or HasMinimapDragScripts(frame) then return end
@@ -2536,9 +2576,9 @@ function MoveAny:InitMinimapDrag(frame, key, offset, rotate, func)
 	frame:SetMovable(true)
 	frame:EnableMouse(true)
 	frame:RegisterForDrag("LeftButton")
-	frame:SetScript("OnDragStart", function(sel) sel:SetScript("OnUpdate", function(sel2) MoveAny:UpdateMinimapDrag(sel2) end) end)
-	frame:SetScript("OnDragStop", function(sel)
-		sel:SetScript("OnUpdate", nil)
+	frame:HookScript("OnDragStart", function(sel) StartMinimapDragDriver(sel) end)
+	frame:HookScript("OnDragStop", function(sel)
+		StopMinimapDragDriver()
 		MoveAny:UpdateMinimapDrag(sel)
 		MoveAny:SaveMinimapDrag(sel, key)
 	end)
@@ -2835,6 +2875,17 @@ function MoveAny:GetComboStyleAtlases(style)
 	return atlases
 end
 
+local comboState = {
+	style = setmetatable({}, {__mode = "k"}),
+	retail = setmetatable({}, {__mode = "k"}),
+	texKeys = {"shadow", "inactive", "active", "icon"},
+	activeKeys = {"inactive", "active", "icon"},
+	points = {},
+	ordered = {},
+	boxes = {},
+	offsets = {},
+}
+
 local function CreateComboStyle(cp)
 	local style = {
 		["w"] = cp:GetWidth(),
@@ -2855,12 +2906,12 @@ local function CreateComboStyle(cp)
 	style.inactive = cp:CreateTexture(nil, "BACKGROUND", nil, 1)
 	style.active = cp:CreateTexture(nil, "BACKGROUND", nil, 2)
 	style.icon = cp:CreateTexture(nil, "ARTWORK", nil, 1)
-	for _, key in ipairs({"shadow", "inactive", "active", "icon"}) do
+	for _, key in ipairs(comboState.texKeys) do
 		style[key]:Hide()
 	end
 
 	hooksecurefunc(cp.Highlight, "SetAlpha", function(_, alpha)
-		if not cp.maRetail then return end
+		if not comboState.retail[cp] then return end
 		if style.fxOn then
 			MoveAny:SetComboPointFull(style, alpha > 0)
 		else
@@ -2976,8 +3027,8 @@ local function ApplyComboStyle(points)
 	if mode ~= 0 then atlases = MoveAny:GetComboStyleAtlases(mode) end
 	for _, cp in ipairs(points) do
 		local retail = atlases ~= nil and cp.Highlight ~= nil and cp.Shine ~= nil
-		if retail and cp.maStyle == nil then cp.maStyle = CreateComboStyle(cp) end
-		local style = cp.maStyle
+		if retail and comboState.style[cp] == nil then comboState.style[cp] = CreateComboStyle(cp) end
+		local style = comboState.style[cp]
 		local sync = false
 		if retail and style.atlases ~= atlases then
 			sync = true
@@ -2990,16 +3041,16 @@ local function ApplyComboStyle(points)
 			style.shadow:SetAtlas(atlases.shadow, true)
 			style.shadow:ClearAllPoints()
 			style.shadow:SetPoint("CENTER", cp, "CENTER", 0, atlases.shadowY)
-			for _, key in ipairs({"inactive", "active", "icon"}) do
+			for _, key in ipairs(comboState.activeKeys) do
 				style[key]:SetAtlas(atlases[key], true)
 				style[key]:ClearAllPoints()
 				style[key]:SetPoint("CENTER", cp, "CENTER", 0, 0)
 			end
 		end
 
-		if style and (cp.maRetail or false) ~= retail then
-			cp.maRetail = retail
-			for _, key in ipairs({"shadow", "inactive", "active", "icon"}) do
+		if style and (comboState.retail[cp] or false) ~= retail then
+			comboState.retail[cp] = retail
+			for _, key in ipairs(comboState.texKeys) do
 				style[key]:SetShown(retail)
 			end
 
@@ -3022,7 +3073,7 @@ local function ApplyComboStyle(points)
 end
 
 local function LayoutComboFrameOriginal(points, start, count)
-	local boxes = {}
+	local boxes = comboState.boxes
 	for i, cp in ipairs(points) do
 		local p = comboFrameOrig.points[i]
 		local frac = p and comboAnchorFrac[p[1]]
@@ -3044,7 +3095,13 @@ local function LayoutComboFrameOriginal(points, start, count)
 		local f = ow > 0 and w / ow or 1
 		local left = (frac[1] * comboFrameOrig.w + (p[4] or 0) - frac[1] * ow) * f
 		local top = (-frac[2] * comboFrameOrig.h + (p[5] or 0) + frac[2] * oh) * f
-		boxes[i] = {left, top, w, h}
+		local b = boxes[i]
+		if b == nil then
+			b = {}
+			boxes[i] = b
+		end
+
+		b[1], b[2], b[3], b[4] = left, top, w, h
 	end
 
 	local last = math.min(#points, start + count - 1)
@@ -3070,12 +3127,18 @@ local function LayoutComboFramePool(points, count)
 	local startAngle = ComboFrame:GetEffectiveStartAngleDegrees()
 	local w, h = points[1]:GetSize()
 	local s = points[1]:GetScale()
-	local offsets = {}
+	local offsets = comboState.offsets
 	local minX, maxX, minY, maxY
 	for i = 1, count do
 		local angle = math.rad(startAngle + (i - 1) * layout.angleStepDegrees)
 		local x, y = math.cos(angle) * layout.radius, math.sin(angle) * layout.radius
-		offsets[i] = {x, y}
+		local o = offsets[i]
+		if o == nil then
+			o = {}
+			offsets[i] = o
+		end
+
+		o[1], o[2] = x, y
 		minX = math.min(minX or x, x)
 		maxX = math.max(maxX or x, x)
 		minY = math.min(minY or y, y)
@@ -3094,7 +3157,8 @@ end
 function MoveAny:UpdateComboFrameLayout()
 	if ComboFrame == nil then return end
 	MoveAny:SafeExec(ComboFrame, function()
-		local points = {}
+		local points = comboState.points
+		wipe(points)
 		while _G["ComboPoint" .. (#points + 1)] do
 			points[#points + 1] = _G["ComboPoint" .. (#points + 1)]
 		end
@@ -3138,7 +3202,8 @@ function MoveAny:UpdateComboFrameLayout()
 		end
 
 		if pool then
-			local ordered = {}
+			local ordered = comboState.ordered
+			wipe(ordered)
 			for i, cp in ipairs(points) do
 				ordered[i <= count and (count - i + 1) or i] = cp
 			end
@@ -3148,7 +3213,7 @@ function MoveAny:UpdateComboFrameLayout()
 
 		local cpsw, cpsh = points[1]:GetSize()
 		local s = points[1]:GetScale()
-		local gap = (points[1].maRetail or pool) and 4 or 0
+		local gap = (comboState.retail[points[1]] or pool) and 4 or 0
 		local radius = 0
 		if count > 1 then radius = (cpsw + 2 + gap) / (2 * math.sin(math.pi / count)) end
 		for i, cp in ipairs(points) do
@@ -3455,13 +3520,13 @@ function MoveAny:LoadAddon()
 				end
 
 				if MoveAny:IsEnabled("CASTINGBARTIMER", false) then
-					PlayerCastingBarFrameT = CreateFrame("FRAME", MoveAny:GetMainPanel())
-					PlayerCastingBarFrameT:SetSize(20, 20)
-					PlayerCastingBarFrameT:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
+					local castingBarTimer = CreateFrame("FRAME", "PlayerCastingBarFrameT", MoveAny:GetMainPanel())
+					castingBarTimer:SetSize(20, 20)
+					castingBarTimer:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
 					if PlayerCastingBarFrame.timer ~= nil then
-						PlayerCastingBarFrame.timer:SetParent(PlayerCastingBarFrameT)
+						PlayerCastingBarFrame.timer:SetParent(castingBarTimer)
 						PlayerCastingBarFrame.timer:ClearAllPoints()
-						PlayerCastingBarFrame.timer:SetPoint("CENTER", PlayerCastingBarFrameT, "CENTER", 0, 0)
+						PlayerCastingBarFrame.timer:SetPoint("CENTER", castingBarTimer, "CENTER", 0, 0)
 					end
 
 					MoveAny:RegisterWidget({
@@ -4202,10 +4267,6 @@ function MoveAny:LoadAddon()
 								local abtn = _G[name .. "Button" .. x]
 								if i == 1 then abtn = _G["ActionButton" .. x] end
 								if abtn then
-									function abtn:GetMAEle()
-										return ab
-									end
-
 									MoveAny:RegisterChildAlphaFrame(abtn, ab)
 									MoveAny:AddAbBtns(ab, abtn)
 								else
@@ -4386,20 +4447,12 @@ function MoveAny:LoadAddon()
 						if ChatFrameMenuButton then
 							ChatFrameMenuButton:SetFrameLevel(10)
 							ChatFrameMenuButton:SetParent(cbf)
-							function ChatFrameMenuButton:GetMAEle()
-								return cbf
-							end
-
 							MoveAny:RegisterChildAlphaFrame(ChatFrameMenuButton, cbf)
 						end
 
 						if ChatFrameChannelButton then
 							ChatFrameChannelButton:SetFrameLevel(10)
 							ChatFrameChannelButton:SetParent(cbf)
-							function ChatFrameChannelButton:GetMAEle()
-								return cbf
-							end
-
 							MoveAny:RegisterChildAlphaFrame(ChatFrameChannelButton, cbf)
 						end
 					end
@@ -5624,19 +5677,6 @@ function MoveAny:LoadAddon()
 						["cleft"] = 31
 					})
 				else
-					if MoveAny:GetWoWBuild() == "CLASSIC" then
-						-- BREAKS VEHICLES -> ONLY ADD ON CLASSIC ERA
-						if MultiBarRight then
-							MultiBarRight.OldSetScale = MultiBarRight.OldSetScale or MultiBarRight.SetScale
-							MultiBarRight.SetScale = function(sel, scale) if scale > 0 then MultiBarRight:OldSetScale(scale) end end
-						end
-
-						if MultiBarLeft then
-							MultiBarLeft.OldSetScale = MultiBarLeft.OldSetScale or MultiBarLeft.SetScale
-							MultiBarLeft.SetScale = function(sel, scale) if scale > 0 then MultiBarLeft:OldSetScale(scale) end end
-						end
-					end
-
 					MoveAny:RegisterWidget({
 						["name"] = "MinimapCluster",
 						["lstr"] = "LID_MINIMAP",
@@ -5739,14 +5779,6 @@ function MoveAny:LoadAddon()
 				end)
 
 				GameTooltip:SetScale(MAGameTooltip:GetScale())
-				function MAGameTooltip:GetMAEle()
-					return GameTooltip
-				end
-
-				function GameTooltip:GetMAEle()
-					return MAGameTooltip
-				end
-
 				local texts = {"GameTooltipStatusBar"}
 				for i = 1, 12 do
 					tinsert(texts, "GameTooltipTextLeft" .. i)
@@ -5898,28 +5930,6 @@ function MoveAny:LoadAddon()
 						enableMouse = false
 					end)
 				end
-
-				if false then
-					-- Überfluss testen
-					if not EventToastManagerFrame then UIParentLoadAddOn("Blizzard_EventToast") end
-					function C_EventToastManager:GetNextToastToDisplay()
-						return {
-							extraUiWidgetSetID = 1532,
-							eventType = 17,
-							instructionText = "",
-							uiTextureKit = "midnight-score",
-							subtitle = "Ereignis abgeschlossen! 900 Ungetrübten Überfluss erhalten",
-							link = "",
-							flags = 0,
-							sortOrder = 0,
-							title = "ABGESCHLOSSEN",
-							eventToastID = 384,
-							displayType = 8,
-						}
-					end
-
-					EventToastManagerFrame:DisplayToast(true)
-				end
 			end
 		end)
 
@@ -5981,56 +5991,6 @@ function MoveAny:LoadAddon()
 							end
 						end
 					end)
-				end
-
-				if false then
-					local bg = GroupLootContainer:CreateTexture(nil, "BACKGROUND")
-					bg:SetAllPoints(GroupLootContainer)
-					bg:SetColorTexture(0, 0.5, 1, 0.4)
-					function GetLootRollItemInfo(rollID)
-						local texture = 1
-						local name = "TEST"
-						local count = 1
-						local quality = 5
-						local bindOnPickUp = false
-						local canNeed = true
-						local canGreed = true
-						local canDisenchant = false
-						local reasonNeed = LOOT_ROLL_INELIGIBLE_REASON1
-						local reasonGreed = LOOT_ROLL_INELIGIBLE_REASON1
-						local reasonDisenchant = LOOT_ROLL_INELIGIBLE_REASON1
-						local deSkillRequired = 1
-						local canTransmog = true
-						return texture, name, count, quality, bindOnPickUp, canNeed, canGreed, canDisenchant, reasonNeed, reasonGreed, reasonDisenchant, deSkillRequired, canTransmog
-					end
-
-					if false then
-						hooksecurefunc("GroupLootContainer_AddFrame", function(parent, frame, ...) print("DEBUG", MoveAny:GetName(parent), MoveAny:GetName(frame), ...) end)
-						hooksecurefunc("GroupLootContainer_Update", function(parent) print("DEBUG", parent, #parent.rollFrames) end)
-					end
-
-					MoveAny:After(1, function()
-						local rollID = 1
-						local rollTime = 60
-						for x = 1, 10 do
-							local glf = _G["GroupLootFrame" .. x]
-							if glf then
-								if GroupLootFrame_OpenNewFrame then
-									GroupLootFrame_OpenNewFrame(rollID, rollTime)
-								else
-									MoveAny:ERR("RollOnLoot does not exists")
-									if GroupLootContainer_AddRoll then
-										GroupLootContainer_AddRoll(rollID, rollTime)
-										rollID = rollID + 1
-									else
-										MoveAny:ERR("GroupLootContainer_AddRoll does not exists")
-									end
-								end
-							end
-						end
-
-						BonusRollFrame_StartBonusRoll(1, "Test", 60, 1813, 1, 1, 1, 1, 1)
-					end, "TEST LOOT")
 				end
 			end
 		end)
@@ -6145,7 +6105,7 @@ function MoveAny:LoadAddon()
 			if MoveAny:IsEnabled("REPUTATIONWATCHBAR", false) then
 				local opts = nil
 				ReputationWatchBar:SetParent(MoveAny:GetMainPanel())
-				function ReputationWatchBar:UpdateSize()
+				local function UpdateRepWatchBarSize()
 					opts = MoveAny:GetEleOptions("ReputationWatchBar", "RegisterWidget: ReputationWatchBar")
 					opts = opts or {}
 					opts["WIDTH"] = opts["WIDTH"] or 1024
@@ -6198,7 +6158,8 @@ function MoveAny:LoadAddon()
 					end
 				end
 
-				ReputationWatchBar:UpdateSize()
+				MoveAny:SetFrameUpdateSize(ReputationWatchBar, UpdateRepWatchBarSize)
+				UpdateRepWatchBarSize()
 				ReputationWatchBar:ClearAllPoints()
 				ReputationWatchBar:SetPoint("BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 130)
 				MoveAny:RegisterWidget({
@@ -6214,7 +6175,7 @@ function MoveAny:LoadAddon()
 			if MoveAny:IsEnabled("MAINMENUEXPBAR", false) then
 				local opts = nil
 				MainMenuExpBar:SetParent(MoveAny:GetMainPanel())
-				function MainMenuExpBar:UpdateSize()
+				local function UpdateMainMenuExpBarSize()
 					opts = MoveAny:GetEleOptions("MainMenuExpBar", "RegisterWidget: MainMenuExpBar")
 					opts = opts or {}
 					opts["WIDTH"] = opts["WIDTH"] or 1024
@@ -6242,7 +6203,8 @@ function MoveAny:LoadAddon()
 					end
 				end
 
-				MainMenuExpBar:UpdateSize()
+				MoveAny:SetFrameUpdateSize(MainMenuExpBar, UpdateMainMenuExpBarSize)
+				UpdateMainMenuExpBarSize()
 				MainMenuExpBar:ClearAllPoints()
 				MainMenuExpBar:SetPoint("BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 140)
 				MoveAny:RegisterWidget({

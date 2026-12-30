@@ -171,13 +171,6 @@ function MoveAny:InitPartyMemberBuffTooltipMover()
 
 	proxy:Show()
 	tooltipProxy = proxy
-	function proxy:GetMAEle()
-		return PartyMemberBuffTooltip
-	end
-
-	function PartyMemberBuffTooltip:GetMAEle()
-		return proxy
-	end
 
 	if not tooltipProxyHooksInstalled then
 		tooltipProxyHooksInstalled = true
@@ -219,7 +212,6 @@ function MoveAny:InitPartyMemberBuffTooltipMover()
 		["onRelease"] = function()
 			tooltipActive = false
 			if PartyMemberBuffTooltip then
-				PartyMemberBuffTooltip.GetMAEle = nil
 				inTooltipSetScale = true
 				PartyMemberBuffTooltip:SetScale(1)
 				inTooltipSetScale = false

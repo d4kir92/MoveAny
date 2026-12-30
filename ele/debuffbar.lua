@@ -68,11 +68,15 @@ function MoveAny:InitDebuffBar()
 			MADebuffBar:SetSize(sw1, sh1)
 		end
 
-		local DebuffButton1 = _G["DebuffButton1"]
-		if MoveAny:DEBUG() then
-			DebuffButton1.t = DebuffButton1:CreateTexture()
-			DebuffButton1.t:SetAllPoints(DebuffButton1)
-			DebuffButton1.t:SetColorTexture(0, 1, 1, 1)
+local maDebuffChildSetup = setmetatable({}, {__mode = "k"})
+local maDebuffDebugTex = setmetatable({}, {__mode = "k"})
+local maMasqueDebuffs = nil
+local DebuffButton1 = _G["DebuffButton1"]
+		if MoveAny:DEBUG() and DebuffButton1 then
+			local dbt = DebuffButton1:CreateTexture()
+			dbt:SetAllPoints(DebuffButton1)
+			dbt:SetColorTexture(0, 1, 1, 1)
+			maDebuffDebugTex[DebuffButton1] = dbt
 			MADebuffBar.t = MADebuffBar:CreateTexture()
 			MADebuffBar.t:SetAllPoints(MADebuffBar)
 			MADebuffBar.t:SetColorTexture(1, 0, 0, 0.2)
@@ -116,8 +120,8 @@ function MoveAny:InitDebuffBar()
 				MoveAny:ForeachChildren(DebuffFrame.AuraContainer, function(child)
 					if child then
 						child:SetParent(MADebuffBar)
-						if child.masetup == nil then
-							child.masetup = true
+						if maDebuffChildSetup[child] == nil then
+							maDebuffChildSetup[child] = true
 							MoveAny:RegisterChildAlphaFrame(child, MADebuffBar)
 							if MoveAny:GetEleOption("MADebuffBar", "ClickThrough", false, "ClickThrough4") then
 								hooksecurefunc(child, "EnableMouse", function(sel, bo)
@@ -138,8 +142,8 @@ function MoveAny:InitDebuffBar()
 				for bid = 1, 32 do
 					local bbtn = _G["DebuffButton" .. bid]
 					if bbtn then
-						if bbtn.masetup == nil then
-							bbtn.masetup = true
+						if maDebuffChildSetup[bbtn] == nil then
+							maDebuffChildSetup[bbtn] = true
 							if MoveAny:GetEleOption("MADebuffBar", "ClickThrough", false, "ClickThrough5") then
 								hooksecurefunc(bbtn, "EnableMouse", function(sel, bo)
 									if ma_enablemouse[sel] then return end
@@ -152,10 +156,6 @@ function MoveAny:InitDebuffBar()
 							end
 
 							bbtn:SetParent(MADebuffBar)
-							function bbtn:GetMAEle()
-								return MADebuffBar
-							end
-
 							MoveAny:RegisterChildAlphaFrame(bbtn, MADebuffBar)
 							hooksecurefunc(bbtn, "SetPoint", function(sel, ...)
 								if ma_setpoint_bbtn[sel] then return end
@@ -233,18 +233,19 @@ function MoveAny:InitDebuffBar()
 					if once then
 						once = false
 						MSQ:Register("Buffs", function() end, {})
-						MAMasqueBuffs = MSQ:Group("MA Blizzard Buffs")
+						maMasqueDebuffs = MSQ:Group("MA Blizzard Buffs")
 					end
 
 					for i = 1, 32 do
 						local btn = _G["DebuffButton" .. i]
-						if btn and not btn.MasqueButtonData then
-							btn.MasqueButtonData = {
+						if btn and not MoveAny:GetMasqueButtonData(btn) then
+							local data = {
 								Button = btn,
 								Icon = _G["DebuffButton" .. "IconTexture"],
 							}
 
-							MAMasqueBuffs:AddButton(btn, btn.MasqueButtonData, "Item")
+							MoveAny:SetMasqueButtonData(btn, data)
+							maMasqueDebuffs:AddButton(btn, data, "Item")
 						end
 					end
 				end

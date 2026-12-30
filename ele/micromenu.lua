@@ -24,15 +24,21 @@ function MoveAny:GetMicroButtonYOffset()
 	return -4
 end
 
-local oldHides = {}
+local petBattleChatHooked = setmetatable({}, {__mode = "k"})
+local petBattleChatGuard = setmetatable({}, {__mode = "k"})
 function MoveAny:PetBattleChat(frame)
 	if not MoveAny:IsPetBattleAvailable() then return end
 	if frame == nil then return end
-	oldHides[frame] = oldHides[frame] or frame.Hide
-	if MoveAny.IsInPetBattle and MoveAny:IsInPetBattle() then
-		frame.Hide = frame.Show
-	else
-		frame.Hide = oldHides[frame]
+	if not petBattleChatHooked[frame] then
+		petBattleChatHooked[frame] = true
+		hooksecurefunc(frame, "Hide", function(sel)
+			if petBattleChatGuard[sel] then return end
+			if MoveAny.IsInPetBattle and MoveAny:IsInPetBattle() then
+				petBattleChatGuard[sel] = true
+				sel:Show()
+				petBattleChatGuard[sel] = false
+			end
+		end)
 	end
 end
 
@@ -157,8 +163,8 @@ function MoveAny:InitMicroMenu()
 		if MBTNS then mbc = #MBTNS end
 		local opts = MoveAny:GetEleOptions("MICROMENU")
 		opts["ROWS"] = opts["ROWS"] or 1
-		MAMenuBar = CreateFrame("Frame", "MAMenuBar", MoveAny:GetMainPanel())
-		MAMenuBar:SetSize(sw1 * mbc, sh1)
+		local menuBar = CreateFrame("Frame", "MAMenuBar", MoveAny:GetMainPanel())
+		menuBar:SetSize(sw1 * mbc, sh1)
 		if MicroButtonAndBagsBar then
 			local p1, _, p3, p4, p5 = MicroButtonAndBagsBar:GetPoint()
 			MAMenuBar:SetPoint(p1, MoveAny:GetMainPanel(), p3, p4, p5)
@@ -188,10 +194,6 @@ function MoveAny:InitMicroMenu()
 			for i, mbname in pairs(MBTNS) do
 				local mb = _G[mbname]
 				if mb then
-					function mb:GetMAEle()
-						return MAMenuBar
-					end
-
 					MoveAny:RegisterChildAlphaFrame(mb, MAMenuBar)
 					local sw2, sh2 = MoveAny:GetMicroButtonSize()
 					if MoveAny:GetWoWBuild() == "RETAIL" then
@@ -204,28 +206,16 @@ function MoveAny:InitMicroMenu()
 						end
 					elseif MoveAny:GetWoWBuild() == "CLASSIC" then
 						mb:SetParent(MAMenuBar)
-						mb.ofx = -2
-						mb.ofy = 2
-						mb.rsw = 24
-						mb.rsh = 33
+						MoveAny:SetAbBtnLayout(mb, -2, 2, 24, 33)
 					elseif MoveAny:GetWoWBuild() == "TBC" then
 						mb:SetParent(MAMenuBar)
-						mb.ofx = -2
-						mb.ofy = 2
-						mb.rsw = 24
-						mb.rsh = 33
+						MoveAny:SetAbBtnLayout(mb, -2, 2, 24, 33)
 					elseif MoveAny:GetWoWBuild() == "MISTS" then
 						mb:SetParent(MAMenuBar)
-						mb.ofx = -2
-						mb.ofy = 2
-						mb.rsw = 24
-						mb.rsh = 33
+						MoveAny:SetAbBtnLayout(mb, -2, 2, 24, 33)
 					else
 						mb:SetParent(MAMenuBar)
-						mb.ofx = -2
-						mb.ofy = 22
-						mb.rsw = 24
-						mb.rsh = 33
+						MoveAny:SetAbBtnLayout(mb, -2, 22, 24, 33)
 					end
 
 					if i == 1 or mb == MainMenuMicroButton then
@@ -309,17 +299,18 @@ function MoveAny:InitMicroMenu()
 			MoveAny:After(2, function()
 				if MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("INIT DELAYED") end
 				if MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC" and MoveAny:GetWoWBuild() ~= "MISTS" then
+					local overrideBarShown, overrideBarPlaying, charMicroParent
 					function MoveAny:UpdateMicroMenu()
 						local overrideChanged = false
 						local parentChanged = false
-						if OverrideActionBar and (OverrideActionBar:IsShown() ~= OverrideActionBar.isshown or OverrideActionBar.slideOut and OverrideActionBar.slideOut:IsPlaying() ~= OverrideActionBar.isplaying) then
-							OverrideActionBar.isshown = OverrideActionBar:IsShown()
-							OverrideActionBar.isplaying = OverrideActionBar.slideOut:IsPlaying()
+						if OverrideActionBar and (OverrideActionBar:IsShown() ~= overrideBarShown or OverrideActionBar.slideOut and OverrideActionBar.slideOut:IsPlaying() ~= overrideBarPlaying) then
+							overrideBarShown = OverrideActionBar:IsShown()
+							overrideBarPlaying = OverrideActionBar.slideOut:IsPlaying()
 							overrideChanged = true
 						end
 
-						if CharacterMicroButton.curparent ~= MoveAny:GetParent(CharacterMicroButton) then
-							CharacterMicroButton.curparent = MoveAny:GetParent(CharacterMicroButton)
+						if charMicroParent ~= MoveAny:GetParent(CharacterMicroButton) then
+							charMicroParent = MoveAny:GetParent(CharacterMicroButton)
 							parentChanged = true
 						end
 

@@ -1,7 +1,10 @@
 local _, MoveAny = ...
 local hooksecurefunc = MoveAny.hooksecurefunc
-local ma_aef_hide = {}
-local ma_setup = {}
+local ma_aef_hide = setmetatable({}, {__mode = "k"})
+local ma_setup = setmetatable({}, {__mode = "k"})
+local ma_aef_setalpha = setmetatable({}, {__mode = "k"})
+local ma_aef_setpoint = setmetatable({}, {__mode = "k"})
+local ma_aef_hooked = setmetatable({}, {__mode = "k"})
 function MoveAny:InitArenaEnemyFrames()
 	if MoveAny:IsEnabled("ARENAENEMYFRAMES", false) and _G["Arena_LoadUI"] then
 		if _G["ArenaEnemyFrame" .. 1] == nil and _G["Arena_LoadUI"] then _G["Arena_LoadUI"]() end
@@ -15,12 +18,15 @@ function MoveAny:InitArenaEnemyFrames()
 			local MAArenaEnemyFrames = CreateFrame("FRAME", "MAArenaEnemyFrames", MoveAny:GetMainPanel())
 			MAArenaEnemyFrames:SetSize(arenaFrames:GetSize())
 			MAArenaEnemyFrames:SetPoint("TOPRIGHT", MoveAny:GetMainPanel(), "TOPRIGHT", 100, 100)
-			arenaFrames:ClearAllPoints()
-			arenaFrames:SetPoint("CENTER", MAArenaEnemyFrames, "CENTER", 0, 0)
-			function arenaFrames:ClearAllPoints()
-			end
-
-			function arenaFrames:SetPoint(...)
+			MoveAny:SetPoint(arenaFrames, "CENTER", MAArenaEnemyFrames, "CENTER", 0, 0)
+			if not ma_aef_hooked[arenaFrames] then
+				ma_aef_hooked[arenaFrames] = true
+				hooksecurefunc(arenaFrames, arenaFrames.SetPointBase and "SetPointBase" or "SetPoint", function(sel)
+					if ma_aef_setpoint[sel] or not MoveAny:CanModify(sel) then return end
+					ma_aef_setpoint[sel] = true
+					MoveAny:SetPoint(sel, "CENTER", MAArenaEnemyFrames, "CENTER", 0, 0)
+					ma_aef_setpoint[sel] = false
+				end)
 			end
 
 			hooksecurefunc(MAArenaEnemyFrames, "SetScale", function(sel, scale)
@@ -36,14 +42,14 @@ function MoveAny:InitArenaEnemyFrames()
 						if ma_setup[bb] == nil then
 							ma_setup[bb] = true
 							hooksecurefunc(bb, "SetAlpha", function()
-								if bb.setalpha then return end
-								bb.setalpha = true
+								if ma_aef_setalpha[bb] then return end
+								ma_aef_setalpha[bb] = true
 								if MoveAny:GetEleOption("MAArenaEnemyFrames", "Hide", false, "Hide7") then
 									bb:SetAlpha(0)
 									if not InCombatLockdown() then bb:EnableMouse(false) end
 								end
 
-								bb.setalpha = false
+								ma_aef_setalpha[bb] = false
 							end)
 						end
 
@@ -92,12 +98,15 @@ function MoveAny:InitArenaPrepFrames()
 			local MAArenaPrepFrames = CreateFrame("FRAME", "MAArenaPrepFrames", MoveAny:GetMainPanel())
 			MAArenaPrepFrames:SetSize(prepFrames:GetSize())
 			MAArenaPrepFrames:SetPoint("TOPRIGHT", MoveAny:GetMainPanel(), "TOPRIGHT", 100, 100)
-			prepFrames:ClearAllPoints()
-			prepFrames:SetPoint("CENTER", MAArenaPrepFrames, "CENTER", 0, 0)
-			function prepFrames:ClearAllPoints()
-			end
-
-			function prepFrames:SetPoint(...)
+			MoveAny:SetPoint(prepFrames, "CENTER", MAArenaPrepFrames, "CENTER", 0, 0)
+			if not ma_aef_hooked[prepFrames] then
+				ma_aef_hooked[prepFrames] = true
+				hooksecurefunc(prepFrames, prepFrames.SetPointBase and "SetPointBase" or "SetPoint", function(sel)
+					if ma_aef_setpoint[sel] or not MoveAny:CanModify(sel) then return end
+					ma_aef_setpoint[sel] = true
+					MoveAny:SetPoint(sel, "CENTER", MAArenaPrepFrames, "CENTER", 0, 0)
+					ma_aef_setpoint[sel] = false
+				end)
 			end
 
 			hooksecurefunc(MAArenaPrepFrames, "SetScale", function(sel, scale)
@@ -113,14 +122,14 @@ function MoveAny:InitArenaPrepFrames()
 						if ma_setup[bb] == nil then
 							ma_setup[bb] = true
 							hooksecurefunc(bb, "SetAlpha", function()
-								if bb.setalpha then return end
-								bb.setalpha = true
+								if ma_aef_setalpha[bb] then return end
+								ma_aef_setalpha[bb] = true
 								if MoveAny:GetEleOption("MAArenaPrepFrames", "Hide", false, "Hide10") then
 									bb:SetAlpha(0)
 									if not InCombatLockdown() then bb:EnableMouse(false) end
 								end
 
-								bb.setalpha = false
+								ma_aef_setalpha[bb] = false
 							end)
 						end
 

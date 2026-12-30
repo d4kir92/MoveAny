@@ -4,13 +4,36 @@ local function Opt(ele, key, default)
 	return MoveAny:GetEleOptionFast(ele, key, default)
 end
 local PROTOTYPEFONT = "Interface\\AddOns\\MoveAny\\media\\Prototype.ttf"
+local weakMeta = {__mode = "k"}
+local btnState = setmetatable({}, weakMeta)
+local fsState = setmetatable({}, weakMeta)
+local function GetBtnState(btn)
+	local s = btnState[btn]
+	if s == nil then
+		s = {}
+		btnState[btn] = s
+	end
+
+	return s
+end
+
+local function GetFSState(fs)
+	local s = fsState[fs]
+	if s == nil then
+		s = {}
+		fsState[fs] = s
+	end
+
+	return s
+end
+
 local origSize = {}
 local origSizeSet = {}
-local applying = {}
-local coloring = {}
-local styling = {}
+local applying = setmetatable({}, weakMeta)
+local coloring = setmetatable({}, weakMeta)
+local styling = setmetatable({}, weakMeta)
 local pending = false
-local hookedAuraFrames = {}
+local hookedAuraFrames = setmetatable({}, weakMeta)
 local auraGlobalsHooked = false
 local inAuraFrameHook = false
 local auraHookFires = 0
@@ -85,23 +108,34 @@ local function FindCountFontString(btn)
 	return nil
 end
 
+local scanCount, scanFirst, scanNamed, scanSkip
+local function ScanDurationRegion(region)
+	if region ~= scanSkip and IsFontString(region) then
+		scanCount = scanCount + 1
+		if scanFirst == nil then scanFirst = region end
+		if scanNamed == nil then
+			local regionName = MoveAny:GetName(region)
+			if regionName and strfind(regionName, "Duration", 1, true) then scanNamed = region end
+		end
+	end
+end
+
 local function ScanForDuration(btn)
 	if btn.GetRegions == nil or btn.GetNumRegions == nil then return nil end
-	local count = FindCountFontString(btn)
-	local list = {}
-	MoveAny:ForeachRegions(btn, function(region) if region ~= count and IsFontString(region) then table.insert(list, region) end end, "MoveAny ScanForDuration")
-	for i, region in ipairs(list) do
-		local regionName = MoveAny:GetName(region)
-		if regionName and strfind(regionName, "Duration", 1, true) then return region end
-	end
-
-	if #list == 1 then return list[1] end
-	return nil
+	scanSkip = FindCountFontString(btn)
+	scanCount = 0
+	scanFirst = nil
+	scanNamed = nil
+	MoveAny:ForeachRegions(btn, ScanDurationRegion, "MoveAny ScanForDuration")
+	local res = scanNamed or (scanCount == 1 and scanFirst or nil)
+	scanSkip, scanFirst, scanNamed = nil, nil, nil
+	return res
 end
 
 local function GetDurationFontString(btn)
-	if IsFontString(btn.maDurationFS) then return btn.maDurationFS end
-	if btn.maDurationMiss and btn.maDurationMiss > 3 then return nil end
+	local bs = GetBtnState(btn)
+	if IsFontString(bs.fs) then return bs.fs end
+	if bs.miss and bs.miss > 3 then return nil end
 	local fs = nil
 	if IsFontString(btn.Duration) then
 		fs = btn.Duration
@@ -117,18 +151,19 @@ local function GetDurationFontString(btn)
 
 	if fs == nil then fs = ScanForDuration(btn) end
 	if fs == nil then
-		btn.maDurationMiss = (btn.maDurationMiss or 0) + 1
+		bs.miss = (bs.miss or 0) + 1
 		return nil
 	end
 
-	btn.maDurationFS = fs
+	bs.fs = fs
 	return fs
 end
 
 local function GetIconRegion(btn)
-	if IsTexture(btn.maDurationIcon) then return btn.maDurationIcon end
-	if btn.maDurationIconChecked then return nil end
-	btn.maDurationIconChecked = true
+	local bs = GetBtnState(btn)
+	if IsTexture(bs.icon) then return bs.icon end
+	if bs.iconChecked then return nil end
+	bs.iconChecked = true
 	local icon = nil
 	if IsTexture(btn.Icon) then
 		icon = btn.Icon
@@ -145,7 +180,7 @@ local function GetIconRegion(btn)
 		end
 	end
 
-	btn.maDurationIcon = icon
+	bs.icon = icon
 	return icon
 end
 
@@ -154,11 +189,12 @@ local function CalcDurationLeft(leftVal, stampVal)
 end
 
 local function GetTimeLeft(btn)
-	if type(btn.maDurationLeft) == "number" and type(btn.maDurationStamp) == "number" then
-		local ok, left = pcall(CalcDurationLeft, btn.maDurationLeft, btn.maDurationStamp)
+	local bs = btnState[btn]
+	if bs and type(bs.left) == "number" and type(bs.stamp) == "number" then
+		local ok, left = pcall(CalcDurationLeft, bs.left, bs.stamp)
 		if ok and type(left) == "number" then return left end
-		btn.maDurationLeft = nil
-		btn.maDurationStamp = nil
+		bs.left = nil
+		bs.stamp = nil
 	end
 
 	if type(btn.expirationTime) == "number" and btn.expirationTime > 0 then return btn.expirationTime - GetTime() end
@@ -218,8 +254,9 @@ local function GetCompactFmt(fmt)
 end
 
 local function GetFormat(fs)
-	if fs.maDurationEle == nil or fs.maDurationKey == nil then return 0 end
-	return Opt(fs.maDurationEle, GetPrefixKeys(fs.maDurationKey).FORMAT, 0)
+	local fstate = fsState[fs]
+	if fstate == nil or fstate.ele == nil or fstate.key == nil then return 0 end
+	return Opt(fstate.ele, GetPrefixKeys(fstate.key).FORMAT, 0)
 end
 
 local unitFactors = nil
@@ -340,7 +377,8 @@ end
 
 local function TakeRefresh(btn, now)
 	if now - refreshStamp > 2 then return false end
-	if type(btn.maDurationRefresh) == "number" and btn.maDurationRefresh >= refreshStamp then return false end
+	local bs = GetBtnState(btn)
+	if type(bs.refresh) == "number" and bs.refresh >= refreshStamp then return false end
 	if MoveAny.GetAuraIconTexture == nil then return false end
 	local tex = MoveAny:GetAuraIconTexture(btn)
 	if tex == nil or tex == false then return false end
@@ -348,8 +386,8 @@ local function TakeRefresh(btn, now)
 	local stamp = refreshTex[tex]
 	if type(stamp) ~= "number" then return false end
 	if now - stamp > 2 then return false end
-	if type(btn.maDurationRefresh) == "number" and btn.maDurationRefresh >= stamp then return false end
-	btn.maDurationRefresh = stamp
+	if type(bs.refresh) == "number" and bs.refresh >= stamp then return false end
+	bs.refresh = stamp
 
 	return true
 end
@@ -358,10 +396,10 @@ local function MultiplyNumbers(a, b)
 	return a * b
 end
 
-local function ComputeRefreshBump(btn, value, factor, now, fresh)
+local function ComputeRefreshBump(bs, value, factor, now, fresh)
 	if fresh then return value * factor end
 	local lower = (value - 1) * factor
-	if btn.maDurationLeft - (now - btn.maDurationStamp) < lower - 1 then return value * factor end
+	if bs.left - (now - bs.stamp) < lower - 1 then return value * factor end
 
 	return nil
 end
@@ -371,43 +409,45 @@ local function TrackDigital(btn, fmt, value)
 	if factor == nil then return end
 
 	if type(value) ~= "number" then return end
+	local bs = GetBtnState(btn)
 	local now = GetTime()
-	local gap = type(btn.maDurationTick) ~= "number" or now - btn.maDurationTick > 2
-	btn.maDurationTick = now
-	if gap then btn.maDurationNoMath = nil end
+	local gap = type(bs.tick) ~= "number" or now - bs.tick > 2
+	bs.tick = now
+	if gap then bs.noMath = nil end
 	if factor == 1 then
-		btn.maDurationLeft = value
-		btn.maDurationStamp = now
-	elseif gap or btn.maDurationUnit ~= factor or type(btn.maDurationRaw) ~= "number" or value ~= btn.maDurationRaw then
+		bs.left = value
+		bs.stamp = now
+	elseif gap or bs.unit ~= factor or type(bs.raw) ~= "number" or value ~= bs.raw then
 		local okMath, left = pcall(MultiplyNumbers, value, factor)
 		if okMath and type(left) == "number" then
-			btn.maDurationLeft = left
-			btn.maDurationStamp = now
+			bs.left = left
+			bs.stamp = now
 		else
-			btn.maDurationLeft = nil
-			btn.maDurationStamp = nil
-			btn.maDurationNoMath = true
+			bs.left = nil
+			bs.stamp = nil
+			bs.noMath = true
 		end
-	elseif type(btn.maDurationLeft) == "number" and type(btn.maDurationStamp) == "number" then
+	elseif type(bs.left) == "number" and type(bs.stamp) == "number" then
 		local fresh = TakeRefresh(btn, now)
-		local okBump, higher = pcall(ComputeRefreshBump, btn, value, factor, now, fresh)
+		local okBump, higher = pcall(ComputeRefreshBump, bs, value, factor, now, fresh)
 
 		if okBump and type(higher) == "number" then
-			btn.maDurationLeft = higher
-			btn.maDurationStamp = now
+			bs.left = higher
+			bs.stamp = now
 		end
 	end
 
-	btn.maDurationUnit = factor
-	btn.maDurationRaw = value
+	bs.unit = factor
+	bs.raw = value
 end
 
 local function GetColor(fs)
-	if fs.maDurationEle == nil or fs.maDurationKey == nil then return nil end
-	local keys = GetPrefixKeys(fs.maDurationKey)
-	local r = Opt(fs.maDurationEle, keys.COLOR_R, nil, "GetColor")
+	local fstate = fsState[fs]
+	if fstate == nil or fstate.ele == nil or fstate.key == nil then return nil end
+	local keys = GetPrefixKeys(fstate.key)
+	local r = Opt(fstate.ele, keys.COLOR_R, nil, "GetColor")
 	if r == nil then return nil end
-	return r, Opt(fs.maDurationEle, keys.COLOR_G, 1), Opt(fs.maDurationEle, keys.COLOR_B, 1), Opt(fs.maDurationEle, keys.COLOR_A, 1)
+	return r, Opt(fstate.ele, keys.COLOR_G, 1), Opt(fstate.ele, keys.COLOR_B, 1), Opt(fstate.ele, keys.COLOR_A, 1)
 end
 
 local function ApplyColor(fs)
@@ -425,26 +465,27 @@ local function HasOutline(flags)
 	return ok and res ~= nil
 end
 
+local function BuildOutlineFlags(origFlags, outline)
+	local res = ""
+	if strfind(origFlags, "MONOCHROME", 1, true) then res = "MONOCHROME" end
+	if strfind(origFlags, "SLUG", 1, true) then res = res == "" and "SLUG" or (res .. ",SLUG") end
+	if outline then
+		local out = strfind(origFlags, "THICKOUTLINE", 1, true) and "THICKOUTLINE" or "OUTLINE"
+		res = res == "" and out or (res .. "," .. out)
+	end
+
+	return res
+end
+
 local function GetOutlineFlags(origFlags, outline)
 	if outline == nil then return origFlags end
-	local parts = {}
-	local ok = pcall(function()
-		if strfind(origFlags, "MONOCHROME", 1, true) then tinsert(parts, "MONOCHROME") end
-		if strfind(origFlags, "SLUG", 1, true) then tinsert(parts, "SLUG") end
-		if outline then
-			if strfind(origFlags, "THICKOUTLINE", 1, true) then
-				tinsert(parts, "THICKOUTLINE")
-			else
-				tinsert(parts, "OUTLINE")
-			end
-		end
-	end)
-
+	local ok, res = pcall(BuildOutlineFlags, origFlags, outline)
 	if not ok then
 		if outline then return "OUTLINE" end
 		return ""
 	end
-	return table.concat(parts, ",")
+
+	return res
 end
 
 local function ApplyShadow(fs, flags)
@@ -458,25 +499,27 @@ local function ApplyShadow(fs, flags)
 end
 
 local function ApplyLook(fs)
-	if not fs.maDurationCaptured then return end
+	local fstate = fsState[fs]
+	if fstate == nil or not fstate.captured then return end
 	if styling[fs] then return end
-	local fontOpt = Opt(fs.maDurationEle, fs.maDurationKey .. "FONT", 0)
-	local sizeOpt = Opt(fs.maDurationEle, fs.maDurationKey .. "SIZE", nil)
-	local outlineOpt = Opt(fs.maDurationEle, fs.maDurationKey .. "OUTLINE", nil)
-	if (fontOpt == nil or fontOpt == 0) and sizeOpt == nil and outlineOpt == nil and not fs.maDurationResized then
+	local keys = GetPrefixKeys(fstate.key)
+	local fontOpt = Opt(fstate.ele, keys.FONT, 0)
+	local sizeOpt = Opt(fstate.ele, keys.SIZE, nil)
+	local outlineOpt = Opt(fstate.ele, keys.OUTLINE, nil)
+	if (fontOpt == nil or fontOpt == 0) and sizeOpt == nil and outlineOpt == nil and not fstate.resized then
 		ApplyColor(fs)
 
 		return
 	end
 
 	styling[fs] = true
-	local path = fs.maDurationOrigFont
+	local path = fstate.origFont
 	if MoveAny.DurationFonts[fontOpt] == "PROTOTYPE" then path = PROTOTYPEFONT end
-	local size = sizeOpt or fs.maDurationOrigSize
-	local flags = GetOutlineFlags(fs.maDurationOrigFlags, outlineOpt)
+	local size = sizeOpt or fstate.origSize
+	local flags = GetOutlineFlags(fstate.origFlags, outlineOpt)
 	if type(path) == "string" and path ~= "" and type(size) == "number" and size > 0 then
-		fs.maDurationResized = true
-		if fs:SetFont(path, size, flags) == false and type(fs.maDurationOrigFont) == "string" and fs.maDurationOrigFont ~= "" then fs:SetFont(fs.maDurationOrigFont, size, flags) end
+		fstate.resized = true
+		if fs:SetFont(path, size, flags) == false and type(fstate.origFont) == "string" and fstate.origFont ~= "" then fs:SetFont(fstate.origFont, size, flags) end
 		ApplyShadow(fs, flags)
 	end
 
@@ -491,13 +534,14 @@ local function RenderBtnTime(btn, mode)
 end
 
 local function TryTimeFromBase(fs, mode)
-	local btn = fs.maDurationBtn
+	local fstate = fsState[fs]
+	local btn = fstate and fstate.btn
 	if btn == nil then return false end
 	local ok, text = pcall(RenderBtnTime, btn, mode)
 
 	if not ok or type(text) ~= "string" then return false end
-	if fs.maDurationLastText == text then return true end
-	fs.maDurationLastText = text
+	if fstate.lastText == text then return true end
+	fstate.lastText = text
 	applying[fs] = true
 	fs:SetText(text)
 	applying[fs] = false
@@ -509,11 +553,13 @@ local function WriteTimeFromFormat(fs, fmt, value, mode)
 	if factor == nil then return false end
 	if mode ~= 2 then
 		if type(value) ~= "number" then return false end
-		local btn = fs.maDurationBtn
-		if btn and btn.maDurationNoMath then return false end
+		local fstate = fsState[fs]
+		local btn = fstate and fstate.btn
+		local bs = btn and GetBtnState(btn)
+		if bs and bs.noMath then return false end
 		local okMath, seconds = pcall(MultiplyNumbers, value, factor)
 		if not okMath then
-			if btn then btn.maDurationNoMath = true end
+			if bs then bs.noMath = true end
 			return false
 		end
 
@@ -592,17 +638,19 @@ end
 
 local function OnDurationText(fs)
 	if applying[fs] then return end
-	if fs.maDurationBtn == nil then return end
-	fs.maDurationLastText = nil
+	local fstate = fsState[fs]
+	if fstate == nil or fstate.btn == nil then return end
+	fstate.lastText = nil
 	if not pcall(ApplyColor, fs) then coloring[fs] = false end
 	SafeApplyFormat(fs)
 end
 
 local function OnDurationFormatted(fs, fmt, value)
 	if applying[fs] then return end
-	if fs.maDurationBtn == nil then return end
-	fs.maDurationLastText = nil
-	fs.maDurationBtn.maDurationSeen = GetTime()
+	local fstate = fsState[fs]
+	if fstate == nil or fstate.btn == nil then return end
+	fstate.lastText = nil
+	GetBtnState(fstate.btn).seen = GetTime()
 	if not pcall(ApplyColor, fs) then coloring[fs] = false end
 	local mode = GetFormat(fs)
 	if mode == 0 then return end
@@ -611,7 +659,7 @@ local function OnDurationFormatted(fs, fmt, value)
 	elseif mode == 3 then
 		if not pcall(WriteShortFormat, fs, fmt, value) then applying[fs] = false end
 	elseif IsTimeMode(mode) then
-		pcall(TrackDigital, fs.maDurationBtn, fmt, value)
+		pcall(TrackDigital, fstate.btn, fmt, value)
 		if not TryTimeFromBase(fs, mode) then
 			applying[fs] = false
 			if not pcall(WriteTimeFromFormat, fs, fmt, value, mode) then applying[fs] = false end
@@ -620,12 +668,14 @@ local function OnDurationFormatted(fs, fmt, value)
 end
 
 local function OnDurationColor(fs)
-	if fs.maDurationBtn == nil then return end
+	local fstate = fsState[fs]
+	if fstate == nil or fstate.btn == nil then return end
 	if not pcall(ApplyColor, fs) then coloring[fs] = false end
 end
 
 local function OnDurationFontObject(fs)
-	if fs.maDurationBtn == nil then return end
+	local fstate = fsState[fs]
+	if fstate == nil or fstate.btn == nil then return end
 	if not pcall(ApplyLook, fs) then
 		styling[fs] = false
 		coloring[fs] = false
@@ -633,20 +683,21 @@ local function OnDurationFontObject(fs)
 end
 
 local function OnUpdateDuration(btn, elapsed)
-	local fs = btn.maDurationFS
+	local bs = btnState[btn]
+	local fs = bs and bs.fs
 	if fs == nil then return end
-	btn.maDurationElapsed = (btn.maDurationElapsed or 0) + elapsed
-	if btn.maDurationElapsed < 0.2 then return end
-	btn.maDurationElapsed = 0
-	if type(btn.maDurationSeen) ~= "number" or GetTime() - btn.maDurationSeen > 3 then return end
+	bs.elapsed = (bs.elapsed or 0) + elapsed
+	if bs.elapsed < 0.2 then return end
+	bs.elapsed = 0
+	if type(bs.seen) ~= "number" or GetTime() - bs.seen > 3 then return end
 	local mode = GetFormat(fs)
 	if not IsTimeMode(mode) then return end
 	local left = GetTimeLeft(btn)
 	if type(left) == "number" then
 		local sec = math.floor(left + 0.5)
-		if btn.maLastShownSec == sec and btn.maLastShownMode == mode then return end
-		btn.maLastShownSec = sec
-		btn.maLastShownMode = mode
+		if bs.lastShownSec == sec and bs.lastShownMode == mode then return end
+		bs.lastShownSec = sec
+		bs.lastShownMode = mode
 	end
 
 	SafeApplyFormat(fs)
@@ -663,6 +714,7 @@ local function SafePoint(p1, p2, p3, p4, p5, fp1, fp2, fp3, fp4, fp5)
 end
 
 local function CaptureOriginals(fs, btn)
+	local fstate = GetFSState(fs)
 	local font, size, flags = fs:GetFont()
 	local jh = fs:GetJustifyH()
 	local jv = fs:GetJustifyV()
@@ -675,34 +727,37 @@ local function CaptureOriginals(fs, btn)
 		jh, jv = nil, nil
 	end
 
-	fs.maDurationOrigFont = (type(font) == "string" and font ~= "") and font or (STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF")
-	fs.maDurationOrigSize = (type(size) == "number" and size > 0) and size or 10
-	fs.maDurationOrigFlags = type(flags) == "string" and flags or ""
-	fs.maDurationOrigJH = (type(jh) == "string" and jh ~= "") and jh or "CENTER"
-	fs.maDurationOrigJV = (type(jv) == "string" and jv ~= "") and jv or "MIDDLE"
+	fstate.origFont = (type(font) == "string" and font ~= "") and font or (STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF")
+	fstate.origSize = (type(size) == "number" and size > 0) and size or 10
+	fstate.origFlags = type(flags) == "string" and flags or ""
+	fstate.origJH = (type(jh) == "string" and jh ~= "") and jh or "CENTER"
+	fstate.origJV = (type(jv) == "string" and jv ~= "") and jv or "MIDDLE"
 	local rel = GetIconRegion(btn) or btn
-	fs.maDurationOrigP1, fs.maDurationOrigP2, fs.maDurationOrigP3, fs.maDurationOrigP4, fs.maDurationOrigP5 = SafePoint(p1, p2, p3, p4, p5, "TOP", rel, "BOTTOM", 0, 0)
+	fstate.origP1, fstate.origP2, fstate.origP3, fstate.origP4, fstate.origP5 = SafePoint(p1, p2, p3, p4, p5, "TOP", rel, "BOTTOM", 0, 0)
 end
 
 local function FallbackOriginals(fs, btn)
+	local fstate = GetFSState(fs)
 	local rel = GetIconRegion(btn) or btn
-	fs.maDurationOrigFont = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
-	fs.maDurationOrigSize = 10
-	fs.maDurationOrigFlags = ""
-	fs.maDurationOrigJH = "CENTER"
-	fs.maDurationOrigJV = "MIDDLE"
-	fs.maDurationOrigP1 = "TOP"
-	fs.maDurationOrigP2 = rel
-	fs.maDurationOrigP3 = "BOTTOM"
-	fs.maDurationOrigP4 = 0
-	fs.maDurationOrigP5 = 0
+	fstate.origFont = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+	fstate.origSize = 10
+	fstate.origFlags = ""
+	fstate.origJH = "CENTER"
+	fstate.origJV = "MIDDLE"
+	fstate.origP1 = "TOP"
+	fstate.origP2 = rel
+	fstate.origP3 = "BOTTOM"
+	fstate.origP4 = 0
+	fstate.origP5 = 0
 end
 
 local function RestoreOriginals(fs, btn)
-	if type(fs.maDurationOrigJH) == "string" and fs.maDurationOrigJH ~= "" then fs:SetJustifyH(fs.maDurationOrigJH) end
-	if type(fs.maDurationOrigJV) == "string" and fs.maDurationOrigJV ~= "" then fs:SetJustifyV(fs.maDurationOrigJV) end
+	local fstate = fsState[fs]
+	if fstate == nil then return end
+	if type(fstate.origJH) == "string" and fstate.origJH ~= "" then fs:SetJustifyH(fstate.origJH) end
+	if type(fstate.origJV) == "string" and fstate.origJV ~= "" then fs:SetJustifyV(fstate.origJV) end
 	local rel = GetIconRegion(btn) or btn
-	local p1, p2, p3, p4, p5 = SafePoint(fs.maDurationOrigP1, fs.maDurationOrigP2, fs.maDurationOrigP3, fs.maDurationOrigP4, fs.maDurationOrigP5, "TOP", rel, "BOTTOM", 0, 0)
+	local p1, p2, p3, p4, p5 = SafePoint(fstate.origP1, fstate.origP2, fstate.origP3, fstate.origP4, fstate.origP5, "TOP", rel, "BOTTOM", 0, 0)
 	if type(p1) ~= "string" or p1 == "" or p2 == nil then return end
 	fs:ClearAllPoints()
 	fs:SetPoint(p1, p2, p3, p4, p5)
@@ -740,52 +795,58 @@ function MoveAny:GetCountDefaultOutline(ele)
 end
 
 local function CaptureCountOriginals(fs, btn)
+	local fstate = GetFSState(fs)
 	local font, size, flags = fs:GetFont()
 	local p1, p2, p3, p4, p5 = fs:GetPoint()
 	if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(font, size, flags) then
 		font, size, flags = nil, nil, nil
 	end
 
-	fs.maCountOrigFont = (type(font) == "string" and font ~= "") and font or (STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF")
-	fs.maCountOrigSize = (type(size) == "number" and size > 0) and size or 12
-	fs.maCountOrigFlags = type(flags) == "string" and flags or "OUTLINE"
+	fstate.countOrigFont = (type(font) == "string" and font ~= "") and font or (STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF")
+	fstate.countOrigSize = (type(size) == "number" and size > 0) and size or 12
+	fstate.countOrigFlags = type(flags) == "string" and flags or "OUTLINE"
 	local rel = GetIconRegion(btn) or btn
-	fs.maCountOrigP1, fs.maCountOrigP2, fs.maCountOrigP3, fs.maCountOrigP4, fs.maCountOrigP5 = SafePoint(p1, p2, p3, p4, p5, "BOTTOMRIGHT", rel, "BOTTOMRIGHT", -2, 2)
+	fstate.countOrigP1, fstate.countOrigP2, fstate.countOrigP3, fstate.countOrigP4, fstate.countOrigP5 = SafePoint(p1, p2, p3, p4, p5, "BOTTOMRIGHT", rel, "BOTTOMRIGHT", -2, 2)
 end
 
 local function FallbackCountOriginals(fs, btn)
+	local fstate = GetFSState(fs)
 	local rel = GetIconRegion(btn) or btn
-	fs.maCountOrigFont = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
-	fs.maCountOrigSize = 12
-	fs.maCountOrigFlags = "OUTLINE"
-	fs.maCountOrigP1 = "BOTTOMRIGHT"
-	fs.maCountOrigP2 = rel
-	fs.maCountOrigP3 = "BOTTOMRIGHT"
-	fs.maCountOrigP4 = -2
-	fs.maCountOrigP5 = 2
+	fstate.countOrigFont = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+	fstate.countOrigSize = 12
+	fstate.countOrigFlags = "OUTLINE"
+	fstate.countOrigP1 = "BOTTOMRIGHT"
+	fstate.countOrigP2 = rel
+	fstate.countOrigP3 = "BOTTOMRIGHT"
+	fstate.countOrigP4 = -2
+	fstate.countOrigP5 = 2
 end
 
 local function ApplyCountLook(fs, ele, prefix)
-	local size = Opt(ele, prefix .. "SIZE", nil, "ApplyCountLook")
-	local outline = Opt(ele, prefix .. "OUTLINE", nil, "ApplyCountLook")
-	local font = Opt(ele, prefix .. "FONT", nil, "ApplyCountLook")
-	if size == nil and outline == nil and font == nil and not fs.maCountResized then return end
-	if size == nil then size = fs.maCountOrigSize end
-	local path = fs.maCountOrigFont
+	local fstate = GetFSState(fs)
+	local keys = GetPrefixKeys(prefix)
+	local size = Opt(ele, keys.SIZE, nil, "ApplyCountLook")
+	local outline = Opt(ele, keys.OUTLINE, nil, "ApplyCountLook")
+	local font = Opt(ele, keys.FONT, nil, "ApplyCountLook")
+	if size == nil and outline == nil and font == nil and not fstate.countResized then return end
+	if size == nil then size = fstate.countOrigSize end
+	local path = fstate.countOrigFont
 	if MoveAny.DurationFonts[font] == "PROTOTYPE" then path = PROTOTYPEFONT end
-	local flags = GetOutlineFlags(fs.maCountOrigFlags, outline)
-	fs.maCountResized = true
-	if fs:SetFont(path, size, flags) == false then fs:SetFont(fs.maCountOrigFont, size, flags) end
+	local flags = GetOutlineFlags(fstate.countOrigFlags, outline)
+	fstate.countResized = true
+	if fs:SetFont(path, size, flags) == false then fs:SetFont(fstate.countOrigFont, size, flags) end
 	ApplyShadow(fs, flags)
 end
 
 local function ApplyCountAnchor(fs, btn, ele, prefix)
-	local point = MoveAny.DurationAnchors[Opt(ele, prefix .. "ANCHOR", 0)]
+	local fstate = GetFSState(fs)
+	local keys = GetPrefixKeys(prefix)
+	local point = MoveAny.DurationAnchors[Opt(ele, keys.ANCHOR, 0)]
 	if anchors[point] == nil then
-		if not fs.maCountMoved then return end
-		fs.maCountMoved = false
+		if not fstate.countMoved then return end
+		fstate.countMoved = false
 		local rel = GetIconRegion(btn) or btn
-		local p1, p2, p3, p4, p5 = SafePoint(fs.maCountOrigP1, fs.maCountOrigP2, fs.maCountOrigP3, fs.maCountOrigP4, fs.maCountOrigP5, "BOTTOMRIGHT", rel, "BOTTOMRIGHT", -2, 2)
+		local p1, p2, p3, p4, p5 = SafePoint(fstate.countOrigP1, fstate.countOrigP2, fstate.countOrigP3, fstate.countOrigP4, fstate.countOrigP5, "BOTTOMRIGHT", rel, "BOTTOMRIGHT", -2, 2)
 		if type(p1) ~= "string" or p1 == "" or p2 == nil then return end
 		fs:ClearAllPoints()
 		fs:SetPoint(p1, p2, p3, p4, p5)
@@ -793,20 +854,22 @@ local function ApplyCountAnchor(fs, btn, ele, prefix)
 		return
 	end
 
-	local spacing = Opt(ele, prefix .. "SPACING", 0)
-	fs.maCountMoved = true
+	local spacing = Opt(ele, keys.SPACING, 0)
+	fstate.countMoved = true
 	fs:ClearAllPoints()
 	fs:SetPoint(point, GetIconRegion(btn) or btn, point, -anchors[point][2] * spacing, -anchors[point][3] * spacing)
 end
 
-local countColoring = {}
+local countColoring = setmetatable({}, weakMeta)
 local function ApplyCountColor(fs)
 	if countColoring[fs] then return end
-	if fs.maCountEle == nil or fs.maCountKey == nil then return end
-	local r = Opt(fs.maCountEle, fs.maCountKey .. "COLOR_R", nil, "ApplyCountColor")
+	local fstate = fsState[fs]
+	if fstate == nil or fstate.countEle == nil or fstate.countKey == nil then return end
+	local keys = GetPrefixKeys(fstate.countKey)
+	local r = Opt(fstate.countEle, keys.COLOR_R, nil, "ApplyCountColor")
 	if r == nil then return end
 	countColoring[fs] = true
-	fs:SetTextColor(r, Opt(fs.maCountEle, fs.maCountKey .. "COLOR_G", 1), Opt(fs.maCountEle, fs.maCountKey .. "COLOR_B", 1), Opt(fs.maCountEle, fs.maCountKey .. "COLOR_A", 1))
+	fs:SetTextColor(r, Opt(fstate.countEle, keys.COLOR_G, 1), Opt(fstate.countEle, keys.COLOR_B, 1), Opt(fstate.countEle, keys.COLOR_A, 1))
 	countColoring[fs] = false
 end
 
@@ -814,38 +877,41 @@ local function OnCountColor(fs)
 	if not pcall(ApplyCountColor, fs) then countColoring[fs] = false end
 end
 
-local COUNT_SIG_KEYS = {"ANCHOR", "SPACING", "SIZE", "OUTLINE", "FONT", "COLOR_R", "COLOR_G", "COLOR_B", "COLOR_A"}
-local function GetCountSignature(ele, prefix)
-	local sig = ele
-	for _, key in ipairs(COUNT_SIG_KEYS) do
-		sig = sig .. ":" .. tostring(Opt(ele, prefix .. key, nil, "GetCountSignature"))
+local countPrefixCache = {}
+local function GetCountPrefix(prefix)
+	local cp = countPrefixCache[prefix]
+	if cp == nil then
+		cp = string.gsub(prefix, "DURATION$", "COUNT")
+		countPrefixCache[prefix] = cp
 	end
-	return sig
+
+	return cp
 end
 
 local function StyleAuraCount(btn, ele, prefix)
 	local fs = FindCountFontString(btn)
 	if fs == nil then return end
-	local countPrefix = string.gsub(prefix, "DURATION$", "COUNT")
-	fs.maCountEle = ele
-	fs.maCountKey = countPrefix
-	if not fs.maCountHooked then
-		fs.maCountHooked = true
+	local fstate = GetFSState(fs)
+	local countPrefix = GetCountPrefix(prefix)
+	local gen = MoveAny.eleOptionGen or 0
+	if fstate.countHooked and fstate.countGen == gen and fstate.countEle == ele and fstate.countKey == countPrefix then return end
+	fstate.countEle = ele
+	fstate.countKey = countPrefix
+	fstate.countGen = gen
+	if not fstate.countHooked then
+		fstate.countHooked = true
 		pcall(hooksecurefunc, fs, "SetTextColor", OnCountColor)
 	end
 
-	local sig = GetCountSignature(ele, countPrefix)
-	if fs.maCountSig == sig then return end
-	fs.maCountSig = sig
-	if not fs.maCountCaptured then
-		fs.maCountCaptured = true
+	if not fstate.countCaptured then
+		fstate.countCaptured = true
 		if not pcall(CaptureCountOriginals, fs, btn) then FallbackCountOriginals(fs, btn) end
 	end
 
 	if countOrigSizeSet[ele] == nil then
 		countOrigSizeSet[ele] = true
-		countOrigSize[ele] = fs.maCountOrigSize
-		countOrigOutline[ele] = HasOutline(fs.maCountOrigFlags)
+		countOrigSize[ele] = fstate.countOrigSize
+		countOrigOutline[ele] = HasOutline(fstate.countOrigFlags)
 	end
 
 	pcall(ApplyCountLook, fs, ele, countPrefix)
@@ -892,44 +958,49 @@ local function NoteAuraUpdate(unit, updateInfo)
 end
 
 local function OnDurationMoved(fs)
-	if not fs.maAnchoring then fs.maAnchorSig = nil end
+	local fstate = fsState[fs]
+	if fstate and not fstate.anchoring then fstate.anchorPoint = nil end
+end
+
+local function ApplyAnchorPosition(fs, p1, rel, point, x, y)
+	fs:SetJustifyH("CENTER")
+	fs:SetJustifyV("MIDDLE")
+	fs:ClearAllPoints()
+	fs:SetPoint(p1, rel, point, x, y)
 end
 
 local function ApplyAnchor(fs, btn, ele, prefix, onlyChanged)
-	local point = MoveAny.DurationAnchors[Opt(ele, prefix .. "ANCHOR", 0)]
+	local fstate = GetFSState(fs)
+	local keys = GetPrefixKeys(prefix)
+	local point = MoveAny.DurationAnchors[Opt(ele, keys.ANCHOR, 0)]
 	local anchor = anchors[point]
 	if anchor == nil then
-		fs.maAnchorSig = nil
-		if not fs.maDurationMoved then return false end
-		fs.maDurationMoved = false
+		fstate.anchorPoint = nil
+		if not fstate.moved then return false end
+		fstate.moved = false
 		pcall(RestoreOriginals, fs, btn)
 
 		return false
 	end
 
-	local spacing = Opt(ele, prefix .. "SPACING", 0)
+	local spacing = Opt(ele, keys.SPACING, 0)
 	local rel = GetIconRegion(btn) or btn
-	local sig = tostring(point) .. ":" .. tostring(spacing) .. ":" .. tostring(rel)
-	if onlyChanged and fs.maAnchorSig == sig then return true end
-	if not fs.maAnchorHooked then
-		fs.maAnchorHooked = true
+	if onlyChanged and fstate.anchorPoint == point and fstate.anchorSpacing == spacing and fstate.anchorRel == rel then return true end
+	if not fstate.anchorHooked then
+		fstate.anchorHooked = true
 		pcall(hooksecurefunc, fs, "SetPoint", OnDurationMoved)
 		pcall(hooksecurefunc, fs, "ClearAllPoints", OnDurationMoved)
 	end
 
 	local x = anchor[2] * spacing
 	local y = anchor[3] * spacing
-	fs.maAnchoring = true
-	fs.maDurationMoved = true
-	pcall(function()
-		fs:SetJustifyH("CENTER")
-		fs:SetJustifyV("MIDDLE")
-		fs:ClearAllPoints()
-		fs:SetPoint(anchor[1], rel, point, x, y)
-	end)
-
-	fs.maAnchoring = false
-	fs.maAnchorSig = sig
+	fstate.anchoring = true
+	fstate.moved = true
+	pcall(ApplyAnchorPosition, fs, anchor[1], rel, point, x, y)
+	fstate.anchoring = false
+	fstate.anchorPoint = point
+	fstate.anchorSpacing = spacing
+	fstate.anchorRel = rel
 	reanchored = reanchored + 1
 
 	return true
@@ -940,37 +1011,43 @@ function MoveAny:StyleAuraDuration(btn, ele, prefix, onlyNew)
 	local shown = type(btn.IsShown) ~= "function" or btn:IsShown()
 	if not shown then return false end
 	local now = GetTime()
-	if onlyNew and btn.maStyleStamp == now and btn.maDurationFS and btn.maDurationFS.maAnchorSig then return true end
+	local bs = GetBtnState(btn)
+	if onlyNew and bs.styleStamp == now and bs.fs then
+		local existingFS = fsState[bs.fs]
+		if existingFS and existingFS.anchorPoint ~= nil then return true end
+	end
+
 	prefix = prefix or "MABUFFDURATION"
 	local fs = GetDurationFontString(btn)
 	pcall(StyleAuraCount, btn, ele, prefix)
 	if fs == nil then return false end
+	local fstate = GetFSState(fs)
 	local gen = MoveAny.eleOptionGen or 0
-	if fs.maDurationHooked and fs.maStyleGen == gen and fs.maDurationEle == ele and fs.maDurationKey == prefix then
+	if fstate.hooked and fstate.styleGen == gen and fstate.ele == ele and fstate.key == prefix then
 		ApplyAnchor(fs, btn, ele, prefix, true)
-		btn.maStyleStamp = now
+		bs.styleStamp = now
 
 		return true
 	end
 
-	fs.maStyleGen = gen
+	fstate.styleGen = gen
 
-	if not fs.maDurationCaptured then
-		fs.maDurationCaptured = true
+	if not fstate.captured then
+		fstate.captured = true
 		if not pcall(CaptureOriginals, fs, btn) then FallbackOriginals(fs, btn) end
 	end
 
 	if origSizeSet[ele] == nil then
 		origSizeSet[ele] = true
-		origSize[ele] = fs.maDurationOrigSize
-		origOutline[ele] = HasOutline(fs.maDurationOrigFlags)
+		origSize[ele] = fstate.origSize
+		origOutline[ele] = HasOutline(fstate.origFlags)
 	end
 
-	fs.maDurationBtn = btn
-	fs.maDurationEle = ele
-	fs.maDurationKey = prefix
-	if not fs.maDurationHooked then
-		fs.maDurationHooked = true
+	fstate.btn = btn
+	fstate.ele = ele
+	fstate.key = prefix
+	if not fstate.hooked then
+		fstate.hooked = true
 		pcall(hooksecurefunc, fs, "SetText", OnDurationText)
 		pcall(hooksecurefunc, fs, "SetFormattedText", OnDurationFormatted)
 		pcall(hooksecurefunc, fs, "SetTextColor", OnDurationColor)
@@ -984,8 +1061,8 @@ function MoveAny:StyleAuraDuration(btn, ele, prefix, onlyNew)
 	end
 
 	ApplyAnchor(fs, btn, ele, prefix)
-	if IsTimeMode(GetFormat(fs)) and not btn.maDurationOnUpdate and btn.HookScript then
-		btn.maDurationOnUpdate = true
+	if IsTimeMode(GetFormat(fs)) and not bs.onUpdate and btn.HookScript then
+		bs.onUpdate = true
 		pcall(btn.HookScript, btn, "OnUpdate", MoveAny.Profile("script durationtext OnUpdate", OnUpdateDuration))
 	end
 
@@ -994,49 +1071,54 @@ function MoveAny:StyleAuraDuration(btn, ele, prefix, onlyNew)
 end
 
 local buttonLists = {}
-local buttonListStamp = nil
-local function CollectAuraButtons(root, globalPrefix)
-	local list = {}
-	local seen = {}
-	local function add(btn)
-		if btn == nil or type(btn) ~= "table" or seen[btn] then return end
-		seen[btn] = true
-		table.insert(list, btn)
-	end
+local buttonListStamps = {}
+local collectList, collectSeen = nil, {}
+local function AddAuraButton(btn)
+	if btn == nil or type(btn) ~= "table" or collectSeen[btn] then return end
+	collectSeen[btn] = true
+	table.insert(collectList, btn)
+end
 
+local function AddAuraRootChild(child)
+	local childName = MoveAny:GetName(child)
+	if childName and (strfind(childName, "Buff", 1, true) or strfind(childName, "Aura", 1, true)) then AddAuraButton(child) end
+end
+
+local function CollectAuraButtonsInto(list, root, globalPrefix)
+	wipe(list)
+	wipe(collectSeen)
+	collectList = list
 	if root then
 		if root.AuraContainer then
-			MoveAny:ForeachChildren(root.AuraContainer, function(child) add(child) end, "MoveAny AuraDurations container")
+			MoveAny:ForeachChildren(root.AuraContainer, AddAuraButton, "MoveAny AuraDurations container")
 		elseif root.GetChildren then
-			MoveAny:ForeachChildren(root, function(child)
-				local childName = MoveAny:GetName(child)
-				if childName and (strfind(childName, "Buff", 1, true) or strfind(childName, "Aura", 1, true)) then add(child) end
-			end, "MoveAny AuraDurations root")
+			MoveAny:ForeachChildren(root, AddAuraRootChild, "MoveAny AuraDurations root")
 		end
 	end
 
 	if globalPrefix then
 		for i = 1, 40 do
-			add(_G[globalPrefix .. i])
+			AddAuraButton(_G[globalPrefix .. i])
 		end
 	end
 
+	collectList = nil
 	return list
 end
 
 local function ForeachAuraButton(root, globalPrefix, callback)
-	local now = GetTime()
-	if buttonListStamp ~= now then
-		buttonListStamp = now
-		wipe(buttonLists)
-	end
-
 	local key = globalPrefix or root
 	if key == nil then return end
+	local now = GetTime()
 	local list = buttonLists[key]
 	if list == nil then
-		list = CollectAuraButtons(root, globalPrefix)
+		list = {}
 		buttonLists[key] = list
+	end
+
+	if buttonListStamps[key] ~= now then
+		buttonListStamps[key] = now
+		CollectAuraButtonsInto(list, root, globalPrefix)
 	end
 
 	for i = 1, #list do
@@ -1064,7 +1146,10 @@ local function GetDebuffEle()
 end
 
 local function GetFormatTarget(btn)
-	if btn.maDurationEle then return btn.maDurationEle, btn.maDurationKey end
+	local bs = btnState[btn]
+	local fs = bs and bs.fs
+	local fstate = fs and fsState[fs]
+	if fstate and fstate.ele then return fstate.ele, fstate.key end
 	local btnName = MoveAny:GetName(btn)
 	if btnName and strfind(btnName, "Debuff", 1, true) then return GetDebuffEle() end
 	local buffEle = GetBuffEle()
@@ -1077,8 +1162,9 @@ local function OnAuraButtonUpdateDuration(btn, timeLeft)
 	if type(btn) ~= "table" then return end
 	local fs = GetDurationFontString(btn)
 	if fs == nil then return end
-	btn.maDurationLeft = timeLeft
-	btn.maDurationStamp = GetTime()
+	local bs = GetBtnState(btn)
+	bs.left = timeLeft
+	bs.stamp = GetTime()
 	local ele, prefix = GetFormatTarget(btn)
 	if ele == nil then return end
 	local mode = Opt(ele, GetPrefixKeys(prefix).FORMAT, 0)
@@ -1094,8 +1180,9 @@ local function OnAuraButtonUpdateDuration(btn, timeLeft)
 		end
 	else
 		local new = RenderTime(mode, timeLeft)
-		if new and fs.maDurationLastText ~= new then
-			fs.maDurationLastText = new
+		local fstate = GetFSState(fs)
+		if new and fstate.lastText ~= new then
+			fstate.lastText = new
 			applying[fs] = true
 			pcall(fs.SetText, fs, new)
 			applying[fs] = false

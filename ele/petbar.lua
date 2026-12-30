@@ -5,15 +5,13 @@ local btnsize = 36
 local once = true
 local bar = nil
 local petbarReady = false
+local maMasquePetGroups = {}
 function MoveAny:UpdatePetBar()
 	if bar then
 		if bar == PetActionBar and MoveAny:IsEditModeConflict("PetActionBar") then return end
-		-- Masque
 		if LibStub then
 			local MSQ = LibStub("Masque", true)
 			if MSQ then
-				local MAMasqueGroups = {}
-				MAMasqueGroups.Groups = {}
 				if once then
 					once = false
 					MSQ:Register("MoveAny Blizzard Action Bars", function() end, {})
@@ -26,16 +24,20 @@ function MoveAny:UpdatePetBar()
 						local btnName = MoveAny:GetName(btn)
 						if _G[btnName .. "FloatingBG"] then _G[btnName .. "FloatingBG"]:SetParent(MoveAny:GetHidden()) end
 						local parent = "MAPetBar"
-						local group = nil
-						if MAMasqueGroups.Groups["MA " .. parent] == nil then MAMasqueGroups.Groups["MA " .. parent] = MSQ:Group("MA Blizzard Action Bars", "MA " .. parent) end
-						group = MAMasqueGroups.Groups["MA " .. parent]
-						if not btn.MasqueButtonData then
-							btn.MasqueButtonData = {
+						local group = maMasquePetGroups["MA " .. parent]
+						if group == nil then
+							group = MSQ:Group("MA Blizzard Action Bars", "MA " .. parent)
+							maMasquePetGroups["MA " .. parent] = group
+						end
+
+						if not MoveAny:GetMasqueButtonData(btn) then
+							local data = {
 								Button = btn,
 								Icon = _G[btnName .. "IconTexture"],
 							}
 
-							group:AddButton(btn, btn.MasqueButtonData, "Item")
+							MoveAny:SetMasqueButtonData(btn, data)
+							group:AddButton(btn, data, "Item")
 						end
 					end
 				end

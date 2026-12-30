@@ -17,6 +17,67 @@ function MoveAny:GetDragFrames()
 	return MADF
 end
 
+local maWeakMeta = {__mode = "k"}
+local maMasqueButtonData = setmetatable({}, maWeakMeta)
+function MoveAny:GetMasqueButtonData(btn)
+	if btn == nil then return nil end
+	return maMasqueButtonData[btn]
+end
+
+function MoveAny:SetMasqueButtonData(btn, data)
+	if btn == nil then return end
+	maMasqueButtonData[btn] = data
+end
+
+local maFrameUpdateSize = setmetatable({}, maWeakMeta)
+function MoveAny:SetFrameUpdateSize(frame, fn)
+	if frame == nil then return end
+	maFrameUpdateSize[frame] = fn
+end
+
+function MoveAny:RunFrameUpdateSize(frame)
+	if frame == nil then return end
+	local fn = maFrameUpdateSize[frame]
+	if fn then
+		fn()
+	elseif frame.UpdateSize then
+		frame:UpdateSize()
+	end
+end
+
+local maFrameMouseDown = setmetatable({}, maWeakMeta)
+local maFrameMouseUp = setmetatable({}, maWeakMeta)
+function MoveAny:SetFrameMouseHandlers(frame, onDown, onUp)
+	if frame == nil then return end
+	maFrameMouseDown[frame] = onDown
+	maFrameMouseUp[frame] = onUp
+end
+
+function MoveAny:GetFrameMouseHandlers(frame)
+	if frame == nil then return nil, nil end
+	return maFrameMouseDown[frame], maFrameMouseUp[frame]
+end
+
+local maAbBtnLayout = setmetatable({}, maWeakMeta)
+function MoveAny:SetAbBtnLayout(btn, ofx, ofy, rsw, rsh)
+	if btn == nil then return end
+	local layout = maAbBtnLayout[btn]
+	if layout == nil then
+		layout = {}
+		maAbBtnLayout[btn] = layout
+	end
+
+	layout.ofx = ofx
+	layout.ofy = ofy
+	layout.rsw = rsw
+	layout.rsh = rsh
+end
+
+function MoveAny:GetAbBtnLayout(btn)
+	if btn == nil then return nil end
+	return maAbBtnLayout[btn]
+end
+
 function MoveAny:SafeSetClampRectInsets(frame, l, r, t, b, guardTab, deferKey)
 	if not C_Widget.IsWidget(frame) or frame.SetClampRectInsets == nil then return end
 	local function apply()

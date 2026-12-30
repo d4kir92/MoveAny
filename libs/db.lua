@@ -53,11 +53,11 @@ function MoveAny:SetCP(name)
 	MoveAny:CheckDB("SetCP")
 	MATABPC["CURRENTPROFILE"] = name
 	MoveAny.eleOptionGen = (MoveAny.eleOptionGen or 0) + 1
-	framePointCache = {}
-	frameScaleCache = {}
-	elePointCache = {}
-	eleScaleCache = {}
-	eleLayerCache = {}
+	wipe(framePointCache)
+	wipe(frameScaleCache)
+	wipe(elePointCache)
+	wipe(eleScaleCache)
+	wipe(eleLayerCache)
 end
 
 function MoveAny:GetValidProfileName(name)
@@ -344,8 +344,8 @@ function MoveAny:SetEnabled(element, value)
 	MoveAny:GetTab()["ELES"]["OPTIONS"][element]["ENABLED"] = value
 	MoveAny.eleOptionGen = (MoveAny.eleOptionGen or 0) + 1
 	if element ~= "MALOCK" and element ~= "HIDEHIDDENFRAMES" and element ~= "SNAPTOELEMENTS" then MoveAny:EnableSave("SetEnabled", element, value, oldVal, false) end
-	if element == "SAVEFRAMEPOSITION" then framePointCache = {} end
-	if element == "SAVEFRAMESCALE" then frameScaleCache = {} end
+	if element == "SAVEFRAMEPOSITION" then wipe(framePointCache) end
+	if element == "SAVEFRAMESCALE" then wipe(frameScaleCache) end
 end
 
 function MoveAny:IsEnabled(element, value, settings)
@@ -478,15 +478,16 @@ function MoveAny:GetElePoint(key)
 	end
 end
 
+local STATIC_POPUP_OFFSETS = {
+	CENTER = {0, 0}, TOP = {0, 0.5}, BOTTOM = {0, -0.5},
+	LEFT = {-0.5, 0}, RIGHT = {0.5, 0},
+	TOPLEFT = {-0.5, 0.5}, TOPRIGHT = {0.5, 0.5},
+	BOTTOMLEFT = {-0.5, -0.5}, BOTTOMRIGHT = {0.5, -0.5},
+}
+
 function MoveAny:SetElePoint(key, p1, p2, p3, p4, p5)
 	if key == "StaticPopup1" and p1 and p3 and p4 and p5 and StaticPopup1 then
-		local offsets = {
-			CENTER = {0, 0}, TOP = {0, 0.5}, BOTTOM = {0, -0.5},
-			LEFT = {-0.5, 0}, RIGHT = {0.5, 0},
-			TOPLEFT = {-0.5, 0.5}, TOPRIGHT = {0.5, 0.5},
-			BOTTOMLEFT = {-0.5, -0.5}, BOTTOMRIGHT = {0.5, -0.5},
-		}
-		local old, relative = offsets[p1], offsets[p3]
+		local old, relative = STATIC_POPUP_OFFSETS[p1], STATIC_POPUP_OFFSETS[p3]
 		if old and relative then
 			local root = MoveAny:GetMainPanel()
 			local scale = StaticPopup1:GetEffectiveScale() / root:GetEffectiveScale()

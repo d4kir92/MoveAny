@@ -4,38 +4,43 @@ local KEYBAG = {"KeyRingButton"}
 local SMALLBAGS = {"CharacterBag3Slot", "CharacterBag2Slot", "CharacterBag1Slot", "CharacterBag0Slot"}
 local BAGS = {"CharacterBag3Slot", "CharacterBag2Slot", "CharacterBag1Slot", "CharacterBag0Slot"}
 local HIDEGROUPS = {{"HideSmallBags", SMALLBAGS}, {"HideKeyBag", KEYBAG}, {"HideReagentBag", {"CharacterReagentBag0Slot"}}}
-local hiddenDividers = {}
+local hiddenDividers = setmetatable({}, {__mode = "k"})
+local hiddenBagsTemp = {}
+local function UpdateBagDividerPool(pool)
+	if not pool or not pool.EnumerateActive then return end
+	for divider in pool:EnumerateActive() do
+		local hide = false
+		for i = 1, divider:GetNumPoints() do
+			local _, relativeTo = divider:GetPoint(i)
+			if relativeTo and hiddenBagsTemp[relativeTo] then
+				hide = true
+				break
+			end
+		end
+
+		if hide then
+			divider:Hide()
+			hiddenDividers[divider] = true
+		elseif hiddenDividers[divider] then
+			divider:Show()
+			hiddenDividers[divider] = nil
+		end
+	end
+end
+
 local function UpdateBagDividers()
 	if not BagsBar then return end
-	local hidden = {}
+	wipe(hiddenBagsTemp)
 	for _, group in ipairs(HIDEGROUPS) do
 		if MoveAny:GetEleOption("BagsBar", group[1], false) then
 			for _, v in ipairs(group[2]) do
-				if _G[v] then hidden[_G[v]] = true end
+				if _G[v] then hiddenBagsTemp[_G[v]] = true end
 			end
 		end
 	end
 
-	for _, pool in ipairs({BagsBar.HorizontalDividersPool, BagsBar.VerticalDividersPool}) do
-		for divider in pool:EnumerateActive() do
-			local hide = false
-			for i = 1, divider:GetNumPoints() do
-				local _, relativeTo = divider:GetPoint(i)
-				if relativeTo and hidden[relativeTo] then
-					hide = true
-					break
-				end
-			end
-
-			if hide then
-				divider:Hide()
-				hiddenDividers[divider] = true
-			elseif hiddenDividers[divider] then
-				divider:Show()
-				hiddenDividers[divider] = nil
-			end
-		end
-	end
+	UpdateBagDividerPool(BagsBar.HorizontalDividersPool)
+	UpdateBagDividerPool(BagsBar.VerticalDividersPool)
 end
 
 function MoveAny:BAGSTryAdd(fra, index)
@@ -137,10 +142,6 @@ function MoveAny:UpdateBags()
 						ma_bags_setpoint[sel] = false
 					end)
 
-					function bb:GetMAEle()
-						return BagsBar
-					end
-
 					MoveAny:RegisterChildAlphaFrame(bb, BagsBar)
 				end
 
@@ -159,11 +160,12 @@ function MoveAny:UpdateBags()
 end
 
 local once = true
+local maBagNormalScaled = setmetatable({}, {__mode = "k"})
 function MoveAny:InitBags()
 	if MoveAny:IsEnabled("BAGS", false) then
 		if not BagsBar then
-			BagsBar = CreateFrame("Frame", "BagsBar", MoveAny:GetMainPanel())
-			BagsBar:SetSize(100, 100)
+			local created = CreateFrame("Frame", "BagsBar", MoveAny:GetMainPanel())
+			created:SetSize(100, 100)
 		end
 
 		if BagsBar then
@@ -207,8 +209,8 @@ function MoveAny:InitBags()
 		for i, v in pairs(BAGS) do
 			local bagF = _G[v]
 			local NT = _G[v .. "NormalTexture"]
-			if NT and bagF and NT.scalesetup == nil then
-				NT.scalesetup = true
+			if NT and bagF and maBagNormalScaled[NT] == nil then
+				maBagNormalScaled[NT] = true
 				if NT:GetTexture() == 130841 then
 					local sw, sh = bagF:GetSize()
 					local scale = 1.66
@@ -217,7 +219,6 @@ function MoveAny:InitBags()
 			end
 		end
 
-		-- Masque
 		if once then
 			once = false
 			if LibStub then
@@ -227,13 +228,14 @@ function MoveAny:InitBags()
 					for i, v in pairs(BAGS) do
 						if v ~= "KeyRingButton" and v ~= "BagToggle" then
 							local btn = _G[v]
-							if not btn.MasqueButtonData then
-								btn.MasqueButtonData = {
+							if btn and not MoveAny:GetMasqueButtonData(btn) then
+								local data = {
 									Button = btn,
 									Icon = _G[v .. "IconTexture"],
 								}
 
-								group:AddButton(btn, btn.MasqueButtonData, "Item")
+								MoveAny:SetMasqueButtonData(btn, data)
+								group:AddButton(btn, data, "Item")
 							end
 						end
 					end

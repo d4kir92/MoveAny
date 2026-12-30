@@ -104,10 +104,11 @@ function MoveAny:CheckIfMicroMenuInVehicle(frame)
 end
 
 local abbtns = {}
+local emptyAbBtns = {}
 function MoveAny:ResetAbBtns(frame)
 	if frame == nil then
 		MoveAny:INFO("[ResetAbBtns] frame IS NIL")
-		return {}
+		return emptyAbBtns
 	end
 
 	local name = MoveAny:GetName(frame)
@@ -116,7 +117,11 @@ function MoveAny:ResetAbBtns(frame)
 		return
 	end
 
-	abbtns[name] = {}
+	if abbtns[name] then
+		wipe(abbtns[name])
+	else
+		abbtns[name] = {}
+	end
 end
 
 function MoveAny:AddAbBtns(frame, btn)
@@ -138,7 +143,7 @@ end
 function MoveAny:GetAbBtns(frame)
 	if frame == nil then
 		MoveAny:INFO("[GetAbBtns] frame IS NIL")
-		return {}
+		return emptyAbBtns
 	end
 
 	local name = MoveAny:GetName(frame)
@@ -369,12 +374,15 @@ function MoveAny:UpdateActionBar(bar, from)
 
 		local cols = maxB / rows
 		if cols % 1 ~= 0 then cols = math.ceil(cols) end
-		if MoveAny:GetAbBtns(frame) and MoveAny:GetAbBtns(frame)[1] then
-			local fSizeW, fSizeH = MoveAny:GetAbBtns(frame)[1]:GetSize()
-			local ofx = MoveAny:GetAbBtns(frame)[1].ofx or 0
-			local ofy = MoveAny:GetAbBtns(frame)[1].ofy or 0
-			local rsw = MoveAny:GetAbBtns(frame)[1].rsw
-			local rsh = MoveAny:GetAbBtns(frame)[1].rsh
+		local abBtnsList = MoveAny:GetAbBtns(frame)
+		if abBtnsList and abBtnsList[1] then
+			local firstBtn = abBtnsList[1]
+			local fSizeW, fSizeH = firstBtn:GetSize()
+			local layout = MoveAny:GetAbBtnLayout(firstBtn)
+			local ofx = layout and layout.ofx or 0
+			local ofy = layout and layout.ofy or 0
+			local rsw = layout and layout.rsw
+			local rsh = layout and layout.rsh
 			if rsw then
 				fSizeW = MoveAny:MathR(rsw, 0)
 			else
@@ -462,15 +470,16 @@ function MoveAny:UpdateActionBar(bar, from)
 	end, bar)
 end
 
+local pendingList = {}
 function MoveAny:UpdateCombatPending()
-	local pending = {}
+	wipe(pendingList)
 	for frame in pairs(combatPending) do
-		tinsert(pending, frame)
+		tinsert(pendingList, frame)
 		combatPending[frame] = nil
 	end
 
-	for i = 1, #pending do
-		local frame = pending[i]
+	for i = 1, #pendingList do
+		local frame = pendingList[i]
 		if frame == MAMenuBar and MoveAny.UpdateMicroBar then
 			MoveAny:UpdateMicroBar("PLAYER_REGEN_ENABLED")
 		else
@@ -647,7 +656,6 @@ function MoveAny:CustomBars()
 					_G[btnname .. "FloatingBG"]:SetDrawLayer("BACKGROUND", -1)
 				end
 
-				btn.maid = id
 				btn:SetParent(bar)
 				btn:ClearAllPoints()
 				btn:SetPoint("TOPLEFT", MoveAny:GetParent(btn), "TOPLEFT", (x - 1) * 36, 0)
@@ -692,14 +700,17 @@ function MoveAny:CustomBars()
 							local group = nil
 							if MAMasqueGroups.Groups["MA " .. parent] == nil then MAMasqueGroups.Groups["MA " .. parent] = MSQ:Group("MA Blizzard Action Bars", "MA " .. parent) end
 							group = MAMasqueGroups.Groups["MA " .. parent]
-							if not btn.MasqueButtonData then
-								btn.MasqueButtonData = {
+							local data = MoveAny:GetMasqueButtonData(btn)
+							if not data then
+								data = {
 									Button = btn,
 									Icon = _G[btnName .. "IconTexture"],
 								}
+
+								MoveAny:SetMasqueButtonData(btn, data)
 							end
 
-							group:AddButton(btn, btn.MasqueButtonData, "Item")
+							group:AddButton(btn, data, "Item")
 						end
 					end
 				end
