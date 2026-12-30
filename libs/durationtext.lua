@@ -229,6 +229,11 @@ local function GetPrefixKeys(prefix)
 	if keys == nil then
 		keys = {
 			FORMAT = prefix .. "FORMAT",
+			FONT = prefix .. "FONT",
+			SIZE = prefix .. "SIZE",
+			OUTLINE = prefix .. "OUTLINE",
+			ANCHOR = prefix .. "ANCHOR",
+			SPACING = prefix .. "SPACING",
 			COLOR_R = prefix .. "COLOR_R",
 			COLOR_G = prefix .. "COLOR_G",
 			COLOR_B = prefix .. "COLOR_B",
