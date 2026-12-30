@@ -184,21 +184,33 @@ local function GetIconRegion(btn)
 	return icon
 end
 
+local function IsSafeNumber(val)
+	if type(val) ~= "number" then return false end
+	if MoveAny.CanAccessValue and not MoveAny:CanAccessValue(val) then return false end
+
+	return true
+end
+
 local function CalcDurationLeft(leftVal, stampVal)
 	return leftVal - (GetTime() - stampVal)
 end
 
 local function GetTimeLeft(btn)
 	local bs = btnState[btn]
-	if bs and type(bs.left) == "number" and type(bs.stamp) == "number" then
-		local ok, left = pcall(CalcDurationLeft, bs.left, bs.stamp)
-		if ok and type(left) == "number" then return left end
+	if bs and bs.left ~= nil then
+		if IsSafeNumber(bs.left) and IsSafeNumber(bs.stamp) then
+			local ok, left = pcall(CalcDurationLeft, bs.left, bs.stamp)
+			if ok and IsSafeNumber(left) then return left end
+		end
+
 		bs.left = nil
 		bs.stamp = nil
 	end
 
-	if type(btn.expirationTime) == "number" and btn.expirationTime > 0 then return btn.expirationTime - GetTime() end
-	if type(btn.timeLeft) == "number" then return btn.timeLeft end
+	local exp = btn.expirationTime
+	if IsSafeNumber(exp) and exp > 0 then return exp - GetTime() end
+	local tl = btn.timeLeft
+	if IsSafeNumber(tl) then return tl end
 	local cd = btn.Cooldown or btn.cooldown
 	if cd == nil then
 		local btnName = btn.GetName and btn:GetName()
@@ -207,13 +219,13 @@ local function GetTimeLeft(btn)
 
 	if type(cd) == "table" and cd.GetCooldownTimes then
 		local ok, start, dur = pcall(cd.GetCooldownTimes, cd)
-		if ok and type(start) == "number" and type(dur) == "number" and dur > 0 then return (start + dur) / 1000 - GetTime() end
+		if ok and IsSafeNumber(start) and IsSafeNumber(dur) and dur > 0 then return (start + dur) / 1000 - GetTime() end
 	end
 	return nil
 end
 
 function MoveAny:GetDigitalDuration(seconds)
-	if seconds == nil then return nil end
+	if not IsSafeNumber(seconds) then return nil end
 	if seconds < 0 then seconds = 0 end
 	seconds = math.floor(seconds + 0.5)
 	local h = math.floor(seconds / 3600)
@@ -329,7 +341,7 @@ local function IsTimeMode(mode)
 end
 
 local function RenderTime(mode, seconds)
-	if type(seconds) ~= "number" then return nil end
+	if not IsSafeNumber(seconds) then return nil end
 	if mode == 2 then return MoveAny:GetDigitalDuration(seconds) end
 	if not IsTimeMode(mode) then return nil end
 	if seconds < 0 then seconds = 0 end
@@ -376,7 +388,7 @@ end
 local function NoteRefreshTex(aura)
 	if type(aura) ~= "table" then return end
 	local ok, tex = pcall(ReadAuraIconId, aura)
-	if not ok or type(tex) ~= "number" then return end
+	if not ok or not IsSafeNumber(tex) then return end
 
 	refreshStamp = GetTime()
 	refreshTex[tex] = refreshStamp
@@ -389,6 +401,7 @@ local function TakeRefresh(btn, now)
 	if MoveAny.GetAuraIconTexture == nil then return false end
 	local tex = MoveAny:GetAuraIconTexture(btn)
 	if tex == nil or tex == false then return false end
+	if MoveAny.CanAccessValue and not MoveAny:CanAccessValue(tex) then return false end
 
 	local stamp = refreshTex[tex]
 	if type(stamp) ~= "number" then return false end
@@ -421,12 +434,21 @@ local function TrackDigital(btn, fmt, value)
 	local gap = type(bs.tick) ~= "number" or now - bs.tick > 2
 	bs.tick = now
 	if gap then bs.noMath = nil end
+	if not IsSafeNumber(value) then
+		bs.left = nil
+		bs.stamp = nil
+		bs.raw = nil
+		bs.noMath = true
+		bs.unit = factor
+		return
+	end
+
 	if factor == 1 then
 		bs.left = value
 		bs.stamp = now
-	elseif gap or bs.unit ~= factor or type(bs.raw) ~= "number" or value ~= bs.raw then
+	elseif gap or bs.unit ~= factor or not IsSafeNumber(bs.raw) or value ~= bs.raw then
 		local okMath, left = pcall(MultiplyNumbers, value, factor)
-		if okMath and type(left) == "number" then
+		if okMath and IsSafeNumber(left) then
 			bs.left = left
 			bs.stamp = now
 		else
@@ -434,11 +456,11 @@ local function TrackDigital(btn, fmt, value)
 			bs.stamp = nil
 			bs.noMath = true
 		end
-	elseif type(bs.left) == "number" and type(bs.stamp) == "number" then
+	elseif IsSafeNumber(bs.left) and IsSafeNumber(bs.stamp) then
 		local fresh = TakeRefresh(btn, now)
 		local okBump, higher = pcall(ComputeRefreshBump, bs, value, factor, now, fresh)
 
-		if okBump and type(higher) == "number" then
+		if okBump and IsSafeNumber(higher) then
 			bs.left = higher
 			bs.stamp = now
 		end
@@ -572,7 +594,7 @@ local function WriteTimeFromFormat(fs, fmt, value, mode)
 	local factor = GetUnitFactor(fmt)
 	if factor == nil then return false end
 	if mode ~= 2 then
-		if type(value) ~= "number" then return false end
+		if not IsSafeNumber(value) then return false end
 		local fstate = fsState[fs]
 		local btn = fstate and fstate.btn
 		local bs = btn and GetBtnState(btn)
@@ -619,7 +641,7 @@ local function ApplyFormat(fs)
 
 	if not MoveAny:CanReadAuraDuration() then return end
 	local txt = fs:GetText()
-	if txt == nil or txt == "" then return end
+	if txt == nil or (MoveAny.CanAccessValue and not MoveAny:CanAccessValue(txt)) or txt == "" then return end
 	local new = nil
 	if mode == 3 then new = ShortenSpaced(txt) end
 	if new == nil then new = (string.gsub(txt, "%s+", "")) end
@@ -713,13 +735,11 @@ local function OnUpdateDuration(btn, elapsed)
 	local mode = GetFormat(fs)
 	if not IsTimeMode(mode) then return end
 	local left = GetTimeLeft(btn)
-	if type(left) == "number" then
-		local sec = math.floor(left + 0.5)
-		if bs.lastShownSec == sec and bs.lastShownMode == mode then return end
-		bs.lastShownSec = sec
-		bs.lastShownMode = mode
-	end
-
+	if not IsSafeNumber(left) then return end
+	local sec = math.floor(left + 0.5)
+	if bs.lastShownSec == sec and bs.lastShownMode == mode then return end
+	bs.lastShownSec = sec
+	bs.lastShownMode = mode
 	SafeApplyFormat(fs)
 end
 
@@ -1000,7 +1020,7 @@ local function NoteAuraUpdate(unit, updateInfo)
 	if C_UnitAuras == nil or C_UnitAuras.GetAuraDataByAuraInstanceID == nil then return end
 	for i = 1, SafeLen(updated) do
 		local id = updated[i]
-		if type(id) == "number" then
+		if IsSafeNumber(id) then
 			local okData, data = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, "player", id)
 			if okData then NoteRefreshTex(data) end
 		end
@@ -1208,13 +1228,18 @@ local function GetFormatTarget(btn)
 end
 
 local function OnAuraButtonUpdateDuration(btn, timeLeft)
-	if not timeLeft then return end
+	if type(timeLeft) ~= "number" then return end
 	if type(btn) ~= "table" then return end
 	local fs = GetDurationFontString(btn)
 	if fs == nil then return end
 	local bs = GetBtnState(btn)
-	bs.left = timeLeft
-	bs.stamp = GetTime()
+	if IsSafeNumber(timeLeft) then
+		bs.left = timeLeft
+		bs.stamp = GetTime()
+	else
+		bs.left = nil
+		bs.stamp = nil
+	end
 	local ele, prefix = GetFormatTarget(btn)
 	if ele == nil then return end
 	local mode = Opt(ele, GetPrefixKeys(prefix).FORMAT, 0)
