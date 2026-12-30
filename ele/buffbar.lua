@@ -44,6 +44,23 @@ function MoveAny:InitBuffBar()
 	local maBuffChildSetup = setmetatable({}, {__mode = "k"})
 local maBuffDebugTex = setmetatable({}, {__mode = "k"})
 local maMasqueBuffs = nil
+local function SafeDisableMouse(sel)
+	if not MoveAny:CanModify(sel) then
+		MoveAny:SafeExec(sel, function()
+			if MoveAny:CanModify(sel) then
+				ma_enablemouse[sel] = true
+				sel:EnableMouse(false)
+				ma_enablemouse[sel] = false
+			end
+		end, "BuffBar EnableMouse " .. tostring(sel))
+		return
+	end
+
+	ma_enablemouse[sel] = true
+	sel:EnableMouse(false)
+	ma_enablemouse[sel] = false
+end
+
 local dbtab = {}
 	if MoveAny:IsEnabled("BUFFS", false) and (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC") and BuffFrame ~= nil then
 		local MABuffBar = CreateFrame("Frame", "MABuffBar", MoveAny:GetMainPanel())
@@ -365,12 +382,10 @@ local dbtab = {}
 						if MoveAny:GetEleOption("MABuffBar", "ClickThrough", false, "ClickThrough6") then
 							hooksecurefunc(child, "EnableMouse", function(sel, bo)
 								if ma_enablemouse[sel] then return end
-								ma_enablemouse[sel] = true
-								sel:EnableMouse(false)
-								ma_enablemouse[sel] = false
+								SafeDisableMouse(sel)
 							end)
 
-							child:EnableMouse(false)
+							SafeDisableMouse(child)
 						end
 					end
 
@@ -386,12 +401,10 @@ local dbtab = {}
 							if MoveAny:GetEleOption("MABuffBar", "ClickThrough", false, "ClickThrough7") then
 								hooksecurefunc(bbtn, "EnableMouse", function(sel, bo)
 									if ma_enablemouse[sel] then return end
-									ma_enablemouse[sel] = true
-									sel:EnableMouse(false)
-									ma_enablemouse[sel] = false
+									SafeDisableMouse(sel)
 								end)
 
-								bbtn:EnableMouse(false)
+								SafeDisableMouse(bbtn)
 							end
 
 							hooksecurefunc(bbtn, "SetPoint", function(sel, ...)

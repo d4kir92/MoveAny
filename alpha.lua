@@ -13,7 +13,7 @@ local isstealthed = nil
 local lastEle = nil
 local hookedAlphaFrames = {}
 local hookedChildren = {}
-local hoverSets = {}
+local hoverSets = setmetatable({}, {__mode = "k"})
 local maFrameShow = {}
 function MoveAny:SetMAShow(frame, val)
     maFrameShow[frame] = val

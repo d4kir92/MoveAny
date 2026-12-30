@@ -409,7 +409,7 @@ local fastOptCache = {}
 local fastOptGen = -1
 local fastOptNil = {}
 function MoveAny:GetEleOptionFast(element, key, value)
-	if element == nil then return value end
+	if element == nil or key == nil then return value end
 	local gen = MoveAny.eleOptionGen or 0
 	if gen ~= fastOptGen then
 		fastOptGen = gen

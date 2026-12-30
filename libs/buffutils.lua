@@ -1,10 +1,11 @@
 local _, MoveAny = ...
 local hooksecurefunc = MoveAny.hooksecurefunc
 local buffsDelay = 0.1
-local ma_bb_set_scale = {}
-local gridBusy = {}
-local gridHooked = {}
-local gridInfo = {}
+local weakMeta = {__mode = "k"}
+local ma_bb_set_scale = setmetatable({}, weakMeta)
+local gridBusy = setmetatable({}, weakMeta)
+local gridHooked = setmetatable({}, weakMeta)
+local gridInfo = setmetatable({}, weakMeta)
 local GRID_ANCHORS = {
     [0] = "AUTO",
     [3] = "TOPLEFT",
@@ -181,7 +182,7 @@ local function SetGridBtnPoint(btn, anchor, root, x, y)
     btn:SetPoint(anchor, root, anchor, x, y)
 end
 
-local firstPlace = {}
+local firstPlace = setmetatable({}, weakMeta)
 local function ApplyAuraGrid(btn)
     if btn == nil or gridBusy[btn] then return false end
     local info = gridInfo[btn]
@@ -258,9 +259,9 @@ local function UsableAuraButton(btn)
 end
 
 local COLLAPSE_GAP = 2
-local collapseBusy = {}
-local collapseHooked = {}
-local collapseInfo = {}
+local collapseBusy = setmetatable({}, weakMeta)
+local collapseHooked = setmetatable({}, weakMeta)
+local collapseInfo = setmetatable({}, weakMeta)
 local function IsCollapseBtnAtPoint(cb, p1, root, p3, px, py)
     local cp1, cp2, cp3, cp4, cp5 = cb:GetPoint()
     return cp1 == p1 and cp2 == root and cp3 == p3 and cp4 == px and cp5 == py

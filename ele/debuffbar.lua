@@ -68,6 +68,23 @@ function MoveAny:InitDebuffBar()
 			MADebuffBar:SetSize(sw1, sh1)
 		end
 
+local function SafeDisableDebuffMouse(sel)
+	if not MoveAny:CanModify(sel) then
+		MoveAny:SafeExec(sel, function()
+			if MoveAny:CanModify(sel) then
+				ma_enablemouse[sel] = true
+				sel:EnableMouse(false)
+				ma_enablemouse[sel] = false
+			end
+		end, "DebuffBar EnableMouse " .. tostring(sel))
+		return
+	end
+
+	ma_enablemouse[sel] = true
+	sel:EnableMouse(false)
+	ma_enablemouse[sel] = false
+end
+
 local maDebuffChildSetup = setmetatable({}, {__mode = "k"})
 local maDebuffDebugTex = setmetatable({}, {__mode = "k"})
 local maMasqueDebuffs = nil
@@ -126,12 +143,10 @@ local DebuffButton1 = _G["DebuffButton1"]
 							if MoveAny:GetEleOption("MADebuffBar", "ClickThrough", false, "ClickThrough4") then
 								hooksecurefunc(child, "EnableMouse", function(sel, bo)
 									if ma_enablemouse[sel] then return end
-									ma_enablemouse[sel] = true
-									sel:EnableMouse(false)
-									ma_enablemouse[sel] = false
+									SafeDisableDebuffMouse(sel)
 								end)
 
-								child:EnableMouse(false)
+								SafeDisableDebuffMouse(child)
 							end
 						end
 
@@ -147,12 +162,10 @@ local DebuffButton1 = _G["DebuffButton1"]
 							if MoveAny:GetEleOption("MADebuffBar", "ClickThrough", false, "ClickThrough5") then
 								hooksecurefunc(bbtn, "EnableMouse", function(sel, bo)
 									if ma_enablemouse[sel] then return end
-									ma_enablemouse[sel] = true
-									sel:EnableMouse(false)
-									ma_enablemouse[sel] = false
+									SafeDisableDebuffMouse(sel)
 								end)
 
-								bbtn:EnableMouse(false)
+								SafeDisableDebuffMouse(bbtn)
 							end
 
 							bbtn:SetParent(MADebuffBar)

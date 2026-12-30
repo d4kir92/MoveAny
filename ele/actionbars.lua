@@ -414,6 +414,11 @@ function MoveAny:UpdateActionBar(bar, from)
 						if frame == MAMenuBar then
 							hooksecurefunc(abtn, "Hide", function(sel)
 								if ma_abtn_hide[sel] then return end
+								if not MoveAny:CanModify(sel) then
+									combatPending[frame] = true
+									return
+								end
+
 								ma_abtn_hide[sel] = true
 								sel:Show()
 								ma_abtn_hide[sel] = false
@@ -421,9 +426,16 @@ function MoveAny:UpdateActionBar(bar, from)
 						else
 							hooksecurefunc(abtn, "Show", function(sel)
 								if ma_abtn_hide[sel] then return end
-								ma_abtn_hide[sel] = true
-								if ma_hide[sel] and sel:IsShown() then sel:Hide() end
-								ma_abtn_hide[sel] = false
+								if ma_hide[sel] and sel:IsShown() then
+									if not MoveAny:CanModify(sel) then
+										combatPending[frame] = true
+										return
+									end
+
+									ma_abtn_hide[sel] = true
+									sel:Hide()
+									ma_abtn_hide[sel] = false
+								end
 							end)
 						end
 					end

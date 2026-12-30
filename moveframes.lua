@@ -155,51 +155,77 @@ local currentWindowName = nil
 local prevMouseX = nil
 local prevMouseY = nil
 local updatingFrame = false
-function MoveAny:UpdateCurrentWindow()
-	if currentWindowName ~= nil then
-		local currentWindow = _G[currentWindowName]
-		if currentWindow then
-			if updatingFrame then return end
-			updatingFrame = true
-			if not currentWindow:IsShown() or not MACanChangeProtectedState(currentWindow) then
-				if not currentWindow:IsShown() then currentWindow:SetAlpha(1) end
-				currentWindowName = nil
-				prevMouseX = nil
-				prevMouseY = nil
-				GameTooltip:Hide()
-				updatingFrame = false
-				return
+local scaleWindowDriver = nil
+local function StopScaleWindowDriver()
+	if scaleWindowDriver then scaleWindowDriver:Hide() end
+end
+
+local function StepCurrentWindowScale()
+	if currentWindowName == nil then
+		StopScaleWindowDriver()
+		return
+	end
+
+	local currentWindow = _G[currentWindowName]
+	if currentWindow == nil then
+		currentWindowName = nil
+		prevMouseX = nil
+		prevMouseY = nil
+		StopScaleWindowDriver()
+		return
+	end
+
+	if updatingFrame then return end
+	updatingFrame = true
+	if not currentWindow:IsShown() or not MACanChangeProtectedState(currentWindow) then
+		if not currentWindow:IsShown() then currentWindow:SetAlpha(1) end
+		currentWindowName = nil
+		prevMouseX = nil
+		prevMouseY = nil
+		GameTooltip:Hide()
+		StopScaleWindowDriver()
+		updatingFrame = false
+		return
+	end
+
+	if currentWindowName ~= nil and MoveAny:IsEnabled("SCALEFRAMES", true) then
+		local curMouseX, curMouseY = GetCursorPosition()
+		if curMouseX and curMouseY and prevMouseX and prevMouseY then
+			local deltaX = curMouseX - prevMouseX
+			local deltaY = curMouseY - prevMouseY
+			local delta
+			if math.abs(deltaX) > math.abs(deltaY) then
+				delta = deltaX
+			else
+				delta = deltaY
 			end
 
-			if currentWindowName ~= nil and MoveAny:IsEnabled("SCALEFRAMES", true) then
-				local curMouseX, curMouseY = GetCursorPosition()
-				if curMouseX and curMouseY and prevMouseX and prevMouseY then
-					local deltaX = curMouseX - prevMouseX
-					local deltaY = curMouseY - prevMouseY
-					local delta
-					if math.abs(deltaX) > math.abs(deltaY) then
-						delta = deltaX
-					else
-						delta = deltaY
-					end
-
-					local sensitivity = 0.0024
-					local scaleChange = delta * sensitivity
-					local newScale = currentWindow:GetScale() + scaleChange
-					newScale = MoveAny:MClamp(newScale, 0.5, 2.5)
-					newScale = tonumber(string.format("%.3f", newScale)) or 1
-					if currentWindow.isMaximized and newScale > 1 then newScale = 1 end
-					if MASetScale(currentWindow, newScale) then MoveAny:SetFrameScale(currentWindowName, newScale) end
-				end
-
-				prevMouseX, prevMouseY = curMouseX, curMouseY
-				GameTooltip:SetOwner(currentWindow, "ANCHOR_CURSOR")
-				GameTooltip:SetText(MoveAny:MathR(currentWindow:GetScale() * 100) .. "%")
-			end
-
-			updatingFrame = false
-			MoveAny:After(0.0033, MoveAny.UpdateCurrentWindow, "UpdateCurrentWindow")
+			local sensitivity = 0.0024
+			local scaleChange = delta * sensitivity
+			local newScale = currentWindow:GetScale() + scaleChange
+			newScale = MoveAny:MClamp(newScale, 0.5, 2.5)
+			newScale = tonumber(string.format("%.3f", newScale)) or 1
+			if currentWindow.isMaximized and newScale > 1 then newScale = 1 end
+			if MASetScale(currentWindow, newScale) then MoveAny:SetFrameScale(currentWindowName, newScale) end
 		end
+
+		prevMouseX, prevMouseY = curMouseX, curMouseY
+		GameTooltip:SetOwner(currentWindow, "ANCHOR_CURSOR")
+		GameTooltip:SetText(MoveAny:MathR(currentWindow:GetScale() * 100) .. "%")
+	end
+
+	updatingFrame = false
+end
+
+function MoveAny:UpdateCurrentWindow()
+	StepCurrentWindowScale()
+	if currentWindowName ~= nil then
+		if scaleWindowDriver == nil then
+			scaleWindowDriver = CreateFrame("Frame")
+			scaleWindowDriver:SetScript("OnUpdate", StepCurrentWindowScale)
+		end
+
+		scaleWindowDriver:Show()
 	end
 end
 
@@ -287,6 +313,7 @@ function MoveAny:MAFrameStopMoving(frameObj, name)
 		if fM == nil then return end
 		if fM and ma_ismoving[fM] then
 			ma_ismoving[fM] = false
+			fM:SetScript("OnUpdate", nil)
 			fM:StopMovingOrSizing()
 			fM:SetUserPlaced(false)
 		end
@@ -302,6 +329,7 @@ function MoveAny:MAFrameStopMoving(frameObj, name)
 
 		if fM and ma_ismoving[fM] then
 			ma_ismoving[fM] = false
+			fM:SetScript("OnUpdate", nil)
 			fM:StopMovingOrSizing()
 			fM:SetUserPlaced(false)
 		end
@@ -313,6 +341,7 @@ function MoveAny:MAFrameStopMoving(frameObj, name)
 	currentWindowName = nil
 	prevMouseX = nil
 	prevMouseY = nil
+	StopScaleWindowDriver()
 end
 
 function MoveAny:IsOffScreenPoint(...)
@@ -563,7 +592,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 							MoveAny:SafeExec(fm, function() if scale and type(scale) == "number" and scale > 0 and (currentWindowName == nil) then fm:SetScale(scale) end end, "frame SetScale MoveFrames " .. tostring(name))
 						end)
 
-						function fm:UpdatePreview()
+						local function StepPreview()
 							local fM = _G[name .. "Move"]
 							if fM and ma_ismoving[fM] then
 								if fM:GetLeft() then
@@ -578,9 +607,14 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 										MoveAny:SetPoint(frame, "BOTTOMLEFT", "UIParent", "BOTTOMLEFT", mx, my)
 									end
 								end
-
-								MoveAny:After(0.0033, fm.UpdatePreview, "UpdatePreview")
+							else
+								fm:SetScript("OnUpdate", nil)
 							end
+						end
+
+						function fm:UpdatePreview()
+							StepPreview()
+							if ma_ismoving[fm] then fm:SetScript("OnUpdate", StepPreview) end
 						end
 					end
 

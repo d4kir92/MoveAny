@@ -29,6 +29,20 @@ local dds = {}
 local gridChoices = {}
 local scaleChoices = {}
 local MAProfiles, MAAddProfile, MARenameProfile, MAImportProfile, MAExportProfile
+local maHooked = {}
+local function SafeKeepParent(sel, targetParent, guardTab, deferKey)
+	if guardTab[sel] then return end
+	if MoveAny:GetParent(sel) == MoveAny:GetHidden() then return end
+	if MoveAny:GetParent(sel) == targetParent then return end
+	if not MoveAny:CanModify(sel) then
+		MoveAny:SafeExec(sel, function() SafeKeepParent(sel, targetParent, guardTab, deferKey) end, deferKey)
+		return
+	end
+
+	guardTab[sel] = true
+	pcall(sel.SetParent, sel, targetParent)
+	guardTab[sel] = false
+end
 local EMMapForced = {}
 local keybinds = {}
 local keybindChoices = {}
@@ -3404,14 +3418,15 @@ function MoveAny:LoadAddon()
 			if MiniMapLFGFrame and MoveAny:IsEnabled("MINIMAPLFGFRAME", false) then
 				MiniMapLFGFrame:ClearAllPoints()
 				MiniMapLFGFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-				hooksecurefunc(MiniMapLFGFrame, "SetParent", function(sel)
-					if ma_set_parent[sel] then return end
-					ma_set_parent[sel] = true
-					sel:SetParent(UIParent)
-					ma_set_parent[sel] = false
-				end)
+				if not maHooked.MiniMapLFGFrameParent then
+					maHooked.MiniMapLFGFrameParent = true
+					hooksecurefunc(MiniMapLFGFrame, "SetParent", function(sel)
+						if not MoveAny:IsEnabled("MINIMAPLFGFRAME", false) then return end
+						SafeKeepParent(sel, UIParent, ma_set_parent, "SetParent MiniMapLFGFrame")
+					end)
+				end
 
-				MiniMapLFGFrame:SetParent(UIParent)
+				SafeKeepParent(MiniMapLFGFrame, UIParent, ma_set_parent, "SetParent MiniMapLFGFrame")
 				MoveAny:RegisterWidget({
 					["name"] = "MiniMapLFGFrame",
 					["lstr"] = "LID_MINIMAPLFGFRAME",
@@ -3425,14 +3440,15 @@ function MoveAny:LoadAddon()
 			if LFGMinimapFrame and MoveAny:IsEnabled("LFGMINIMAPFRAME", false) then
 				LFGMinimapFrame:ClearAllPoints()
 				LFGMinimapFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-				hooksecurefunc(LFGMinimapFrame, "SetParent", function(sel)
-					if ma_set_parent[sel] then return end
-					ma_set_parent[sel] = true
-					sel:SetParent(UIParent)
-					ma_set_parent[sel] = false
-				end)
+				if not maHooked.LFGMinimapFrameParent then
+					maHooked.LFGMinimapFrameParent = true
+					hooksecurefunc(LFGMinimapFrame, "SetParent", function(sel)
+						if not MoveAny:IsEnabled("LFGMINIMAPFRAME", false) then return end
+						SafeKeepParent(sel, UIParent, ma_set_parent, "SetParent LFGMinimapFrame")
+					end)
+				end
 
-				LFGMinimapFrame:SetParent(UIParent)
+				SafeKeepParent(LFGMinimapFrame, UIParent, ma_set_parent, "SetParent LFGMinimapFrame")
 				MoveAny:RegisterWidget({
 					["name"] = "LFGMinimapFrame",
 					["lstr"] = "LID_LFGMINIMAPFRAME",
@@ -3471,14 +3487,15 @@ function MoveAny:LoadAddon()
 					local trackingFrame = MiniMapTrackingButton or MiniMapTracking
 					trackingFrame:ClearAllPoints()
 					trackingFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-					hooksecurefunc(trackingFrame, "SetParent", function(sel)
-						if ma_set_parent[sel] then return end
-						ma_set_parent[sel] = true
-						sel:SetParent(UIParent)
-						ma_set_parent[sel] = false
-					end)
+					if not maHooked[trackingFrame] then
+						maHooked[trackingFrame] = true
+						hooksecurefunc(trackingFrame, "SetParent", function(sel)
+							if not MoveAny:IsEnabled(trackingKey, false) then return end
+							SafeKeepParent(sel, UIParent, ma_set_parent, "SetParent " .. trackingKey)
+						end)
+					end
 
-					trackingFrame:SetParent(UIParent)
+					SafeKeepParent(trackingFrame, UIParent, ma_set_parent, "SetParent " .. trackingKey)
 					MoveAny:RegisterWidget({
 						["name"] = trackingFrame:GetName(),
 						["lstr"] = "LID_" .. trackingKey,
@@ -3699,8 +3716,12 @@ function MoveAny:LoadAddon()
 				end
 			elseif ComboFrame and MoveAny:IsEnabled("COMBOFRAME", false) then
 				MoveAny:UpdateComboFrameLayout()
-				if ComboFrame_UpdateMax then hooksecurefunc("ComboFrame_UpdateMax", function() MoveAny:UpdateComboFrameLayout() end) end
-				if ComboFrame.LayoutPointsCircle then hooksecurefunc(ComboFrame, "LayoutPointsCircle", function() MoveAny:UpdateComboFrameLayout() end) end
+				if not maHooked.ComboFrameLayout then
+					maHooked.ComboFrameLayout = true
+					if ComboFrame_UpdateMax then hooksecurefunc("ComboFrame_UpdateMax", function() MoveAny:UpdateComboFrameLayout() end) end
+					if ComboFrame.LayoutPointsCircle then hooksecurefunc(ComboFrame, "LayoutPointsCircle", function() MoveAny:UpdateComboFrameLayout() end) end
+				end
+
 				MoveAny:RegisterWidget({
 					["name"] = "ComboFrame",
 					["lstr"] = "LID_COMBOFRAME",
@@ -3927,13 +3948,27 @@ function MoveAny:LoadAddon()
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("TARGETFRAME", false) then
 				if ComboFrame then
-					hooksecurefunc(TargetFrame, "SetScale", function(sel, scale)
-						if InCombatLockdown() and sel:IsProtected() then return false end
-						if scale and type(scale) == "number" then ComboFrame:SetScale(scale) end
-					end)
+					local function SyncComboScale(scale)
+						if scale and type(scale) == "number" and scale > 0 and MoveAny:CanModify(ComboFrame) then
+							(ComboFrame.SetScaleBase or ComboFrame.SetScale)(ComboFrame, scale)
+						end
+					end
 
-					ComboFrame:SetScale(TargetFrame:GetScale())
-					hooksecurefunc(TargetFrame, "SetAlpha", function(sel, alpha) ComboFrame:SetAlpha(alpha) end)
+					if not maHooked.TargetComboSync then
+						maHooked.TargetComboSync = true
+						hooksecurefunc(TargetFrame, TargetFrame.SetScaleBase and "SetScaleBase" or "SetScale", function(sel, scale)
+							if not MoveAny:IsEnabled("TARGETFRAME", false) then return end
+							if not MoveAny:CanModify(sel) then return end
+							SyncComboScale(scale)
+						end)
+
+						hooksecurefunc(TargetFrame, "SetAlpha", function(sel, alpha)
+							if not MoveAny:IsEnabled("TARGETFRAME", false) then return end
+							ComboFrame:SetAlpha(alpha)
+						end)
+					end
+
+					SyncComboScale(TargetFrame:GetScale())
 					ComboFrame:SetAlpha(TargetFrame:GetAlpha())
 				end
 
@@ -4108,16 +4143,27 @@ function MoveAny:LoadAddon()
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("LEAVEVEHICLE", false) then
 				if MainMenuBar then
-					if MainMenuBarVehicleLeaveButton then MainMenuBarVehicleLeaveButton:SetParent(MoveAny:GetMainPanel()) end
+					if MainMenuBarVehicleLeaveButton then SafeKeepParent(MainMenuBarVehicleLeaveButton, MoveAny:GetMainPanel(), ma_set_parent, "SetParent LeaveVehicle") end
 					if UnitInVehicle and UnitOnTaxi then
 						function MoveAny:UpdateVehicleLeaveButton()
+							if not MainMenuBarVehicleLeaveButton or not MoveAny:IsEnabled("LEAVEVEHICLE", false) then return end
 							if UnitInVehicle("player") or UnitOnTaxi("player") then
 								MainMenuBarVehicleLeaveButton:SetAlpha(1)
 							else
 								MainMenuBarVehicleLeaveButton:SetAlpha(0)
 							end
+						end
 
-							MoveAny:After(0.4, MoveAny.UpdateVehicleLeaveButton, "UpdateVehicleLeaveButton")
+						if not maHooked.vehicleLeaveEvent then
+							maHooked.vehicleLeaveEvent = true
+							local vlbFrame = CreateFrame("Frame")
+							MoveAny:RegisterEvent(vlbFrame, "UNIT_ENTERED_VEHICLE", "player")
+							MoveAny:RegisterEvent(vlbFrame, "UNIT_EXITED_VEHICLE", "player")
+							MoveAny:RegisterEvent(vlbFrame, "VEHICLE_UPDATE")
+							MoveAny:RegisterEvent(vlbFrame, "PLAYER_CONTROL_LOST")
+							MoveAny:RegisterEvent(vlbFrame, "PLAYER_CONTROL_GAINED")
+							MoveAny:RegisterEvent(vlbFrame, "PLAYER_ENTERING_WORLD")
+							MoveAny:OnEvent(vlbFrame, function() MoveAny:UpdateVehicleLeaveButton() end, "UpdateVehicleLeaveButton")
 						end
 
 						MoveAny:UpdateVehicleLeaveButton()
@@ -5430,15 +5476,15 @@ function MoveAny:LoadAddon()
 
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsValidFrame(QueueStatusButton) and MoveAny:IsEnabled("QUEUESTATUSBUTTON", false) then
-				local setParent = false
-				hooksecurefunc(QueueStatusButton, "SetParent", function(sel, parent)
-					if setParent then return end
-					setParent = true
-					sel:SetParent(UIParent)
-					setParent = false
-				end)
+				if not maHooked.QueueStatusButtonParent then
+					maHooked.QueueStatusButtonParent = true
+					hooksecurefunc(QueueStatusButton, "SetParent", function(sel)
+						if not MoveAny:IsEnabled("QUEUESTATUSBUTTON", false) then return end
+						SafeKeepParent(sel, UIParent, ma_set_parent, "SetParent QueueStatusButton")
+					end)
+				end
 
-				QueueStatusButton:SetParent(UIParent)
+				SafeKeepParent(QueueStatusButton, UIParent, ma_set_parent, "SetParent QueueStatusButton")
 				MoveAny:RegisterWidget({
 					["name"] = "QueueStatusButton",
 					["lstr"] = "LID_QUEUESTATUSBUTTON",
@@ -5692,13 +5738,14 @@ function MoveAny:LoadAddon()
 
 		MoveAny:AddElementLoader(function()
 			if ExpansionLandingPageMinimapButton and MoveAny:IsEnabled("ExpansionLandingPageMinimapButton", false) then
-				ExpansionLandingPageMinimapButton:SetParent(UIParent)
-				hooksecurefunc(ExpansionLandingPageMinimapButton, "SetParent", function(sel)
-					if ma_set_parent_elpmb[sel] then return end
-					ma_set_parent_elpmb[sel] = true
-					if MoveAny:GetParent(sel) ~= MoveAny:GetHidden() then sel:SetParent(UIParent) end
-					ma_set_parent_elpmb[sel] = false
-				end)
+				SafeKeepParent(ExpansionLandingPageMinimapButton, UIParent, ma_set_parent_elpmb, "SetParent ExpansionLandingPageMinimapButton")
+				if not maHooked.ExpansionLandingPageParent then
+					maHooked.ExpansionLandingPageParent = true
+					hooksecurefunc(ExpansionLandingPageMinimapButton, "SetParent", function(sel)
+						if not MoveAny:IsEnabled("ExpansionLandingPageMinimapButton", false) then return end
+						SafeKeepParent(sel, UIParent, ma_set_parent_elpmb, "SetParent ExpansionLandingPageMinimapButton")
+					end)
+				end
 
 				MoveAny:RegisterWidget({
 					["name"] = "ExpansionLandingPageMinimapButton",
@@ -5893,17 +5940,16 @@ function MoveAny:LoadAddon()
 		-- BOTTOM
 		C_Timer.After(0, function()
 			if ZoneAbilityFrame and MoveAny:IsEnabled("ZONEABILITYFRAME", false) then
-				local setParent = false
-				hooksecurefunc(ZoneAbilityFrame, "SetParent", function(sel, parent)
-					if setParent then return end
-					setParent = true
-					sel:SetParent(MoveAny:GetMainPanel())
-					setParent = false
-				end)
+				if not maHooked.ZoneAbilityFrameParent then
+					maHooked.ZoneAbilityFrameParent = true
+					hooksecurefunc(ZoneAbilityFrame, "SetParent", function(sel)
+						if not MoveAny:IsEnabled("ZONEABILITYFRAME", false) then return end
+						SafeKeepParent(sel, MoveAny:GetMainPanel(), ma_set_parent, "SetParent ZoneAbilityFrame")
+					end)
+				end
 
-				ZoneAbilityFrame:SetParent(MoveAny:GetMainPanel())
-				ZoneAbilityFrame:ClearAllPoints()
-				ZoneAbilityFrame:SetPoint("BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 200)
+				SafeKeepParent(ZoneAbilityFrame, MoveAny:GetMainPanel(), ma_set_parent, "SetParent ZoneAbilityFrame")
+				MoveAny:SetPoint(ZoneAbilityFrame, "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 200)
 				MoveAny:RegisterWidget({
 					["name"] = "ZoneAbilityFrame",
 					["lstr"] = "LID_ZONEABILITYFRAME",
@@ -6483,13 +6529,13 @@ function MoveAny:LoadAddon()
 		if WorldMapFrame.Minimize then
 			hooksecurefunc(WorldMapFrame, "Minimize", function(sel)
 				if MoveAny:HasExternalWorldMapDrag() then return end
-				sel:SetScale(1)
+				if MoveAny:CanModify(sel) then (sel.SetScaleBase or sel.SetScale)(sel, 1) end
 				MoveAny:ApplyWorldMapPoint()
 			end)
 
 			hooksecurefunc(WorldMapFrame, "Maximize", function(sel)
 				if MoveAny:HasExternalWorldMapDrag() then return end
-				sel:SetScale(1)
+				if MoveAny:CanModify(sel) then (sel.SetScaleBase or sel.SetScale)(sel, 1) end
 				MoveAny:ApplyWorldMapPoint()
 			end)
 		end

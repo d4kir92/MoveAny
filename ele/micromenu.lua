@@ -101,7 +101,8 @@ local function UpdateMicroMenuContainerVisibility()
 		return
 	end
 
-	if MicroMenuContainer:GetAlpha() == alpha then return end
+	local curAlpha = MicroMenuContainer:GetAlpha()
+	if MoveAny:CanAccessValues(curAlpha) and curAlpha == alpha then return end
 	mmcAlpha = true
 	MicroMenuContainer:SetAlpha(alpha)
 	mmcAlpha = false
@@ -257,7 +258,7 @@ function MoveAny:InitMicroMenu()
 					end
 
 					hooksecurefunc(MAMenuBar, "Hide", function(sel)
-						if MoveAny:GetParent(sel) ~= MoveAny:GetHidden() then mb:Show() end
+						if MoveAny:GetParent(sel) ~= MoveAny:GetHidden() and MoveAny:CanModify(mb) then mb:Show() end
 					end)
 					if MicroMenu and MicroMenu.SetScaleAdjustment then
 						hooksecurefunc(MicroMenu, "SetScaleAdjustment", function(sel)
