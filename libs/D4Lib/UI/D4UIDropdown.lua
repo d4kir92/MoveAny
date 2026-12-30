@@ -566,27 +566,11 @@ function UI.WindowMixin:AddDropdown(tab)
     end
 
     UI:Add(win, holder, height, text, true, tab.search, tab.added, tab)
-    if tab.tooltip then
-        local function ShowTooltip(sel)
-            GameTooltip:SetOwner(sel, "ANCHOR_RIGHT")
-            GameTooltip:SetText(UI:Text(tab.tooltip), 1, 1, 1, 1, true)
-            GameTooltip:Show()
-        end
-
-        local function HideTooltip(sel)
-            if GameTooltip:GetOwner() == sel then GameTooltip:Hide() end
-        end
-
-        holder:EnableMouse(true)
-        holder:HookScript("OnEnter", ShowTooltip)
-        holder:HookScript("OnLeave", HideTooltip)
-        holder:HookScript("OnHide", HideTooltip)
+    if tab.tooltip or tab.tooltipTitle then
+        local targets = {holder}
         local target = anchor.Dropdown or anchor
-        if target and target.HookScript then
-            target:HookScript("OnEnter", ShowTooltip)
-            target:HookScript("OnLeave", HideTooltip)
-            target:HookScript("OnHide", HideTooltip)
-        end
+        if target ~= nil then tinsert(targets, target) end
+        UI:AttachTooltip(targets, tab.tooltipTitle, tab.tooltip)
     end
 
     return holder

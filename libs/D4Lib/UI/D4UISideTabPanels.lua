@@ -76,7 +76,7 @@ end
 local function CollectWhatsNewEntries(win)
     local list = {}
     for idx, element in ipairs(win.elements or {}) do
-        if element.settingLabel and not element.isCategory and not element.hidden and element.whatsNew ~= false then
+        if element.settingLabel and not element.isCategory and not element.isWarningBanner and not element.hidden and element.whatsNew ~= false then
             local added = element.added
             if type(added) == "number" and date then added = date("%Y-%m-%d", added) end
             if type(added) == "string" and string.match(added, "^%d%d%d%d%-%d%d%-%d%d$") then
@@ -258,7 +258,8 @@ Builders.whatsnew = function(win)
             row.Path:SetText(pathText)
             row.Path:SetShown(pathText ~= "")
 
-            local descText = type(item.element.whatsNew) == "string" and UI:Text(item.element.whatsNew) or ""
+            local descKey = type(item.element.whatsNew) == "string" and item.element.whatsNew or item.element.tooltip or (type(item.element.setting) == "table" and item.element.setting.tooltip)
+            local descText = type(descKey) == "string" and UI:Text(descKey) or ""
             row.Desc:ClearAllPoints()
             row.Desc:SetPoint("TOPLEFT", pathText ~= "" and row.Path or row.Title, "BOTTOMLEFT", 0, -2)
             row.Desc:SetWidth(width - 16)

@@ -314,6 +314,8 @@ function UI:Add(win, frame, height, label, stretch, search, added, setting)
         ["added"] = added,
         ["settingLabel"] = setting and setting.label,
         ["whatsNew"] = setting and setting.whatsNew,
+        ["tooltipTitle"] = setting and setting.tooltipTitle,
+        ["tooltip"] = setting and setting.tooltip,
         ["setting"] = setting,
     }
 
@@ -473,6 +475,88 @@ function UI.WindowMixin:SetElementShown(frame, shown)
     if (element.hidden == true) == hidden then return end
     element.hidden = hidden
     self:Layout()
+end
+
+function UI:ShowTooltip(owner, titleKey, textKey)
+    if GameTooltip == nil or owner == nil then return end
+    if textKey == nil and titleKey == nil then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    if titleKey ~= nil and textKey ~= nil then
+        GameTooltip:SetText(UI:Text(titleKey), 1, 1, 1)
+        GameTooltip:AddLine(UI:Text(textKey), nil, nil, nil, true)
+    else
+        GameTooltip:SetText(UI:Text(textKey or titleKey), 1, 1, 1, 1, true)
+    end
+
+    GameTooltip:Show()
+end
+
+function UI.OnTooltipEnter(sel)
+    UI:ShowTooltip(sel, sel.d4TooltipTitle, sel.d4TooltipText)
+end
+
+function UI.OnTooltipLeave(sel)
+    if GameTooltip ~= nil and GameTooltip:GetOwner() == sel then GameTooltip:Hide() end
+end
+
+function UI:AttachTooltip(targets, titleKey, textKey)
+    if targets == nil or (titleKey == nil and textKey == nil) then return end
+    local seen = {}
+    for _, region in ipairs(targets) do
+        if region ~= nil and not seen[region] and region.HookScript ~= nil then
+            seen[region] = true
+            region.d4TooltipTitle = titleKey
+            region.d4TooltipText = textKey
+            if not region.d4TooltipHooked then
+                region.d4TooltipHooked = true
+                if region.EnableMouse ~= nil and (region.IsMouseEnabled == nil or not region:IsMouseEnabled()) then
+                    region:EnableMouse(true)
+                end
+
+                if region.SetMotionScriptsWhileDisabled ~= nil then
+                    region:SetMotionScriptsWhileDisabled(true)
+                end
+
+                region:HookScript("OnEnter", UI.OnTooltipEnter)
+                region:HookScript("OnLeave", UI.OnTooltipLeave)
+                region:HookScript("OnHide", UI.OnTooltipLeave)
+            end
+        end
+    end
+end
+
+function UI.WindowMixin:AddTooltip(control, titleKey, textKey)
+    if control == nil then return nil end
+    if textKey == nil then
+        textKey = titleKey
+        titleKey = nil
+    end
+
+    if textKey == nil then return control end
+    local element = control.uiElement or control.element
+    if element ~= nil then
+        element.tooltipTitle = titleKey
+        element.tooltip = textKey
+        if type(element.setting) == "table" then
+            element.setting.tooltipTitle = titleKey
+            element.setting.tooltip = textKey
+        end
+    end
+
+    local targets = {}
+    local function Push(r)
+        if r ~= nil then tinsert(targets, r) end
+    end
+
+    Push(control)
+    Push(control.row)
+    Push(control.holder)
+    Push(control.slider)
+    Push(control.control)
+    if control.control ~= nil then Push(control.control.Dropdown) end
+    UI:AttachTooltip(targets, titleKey, textKey)
+
+    return control
 end
 
 function UI.WindowMixin:AddRequirement(frame, requiredFrame)

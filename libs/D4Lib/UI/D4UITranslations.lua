@@ -1,8 +1,19 @@
 local _, D4 = ...
-local UI_TRANS_VERSION = 3
+local UI_TRANS_VERSION = 4
 local sharedState = _G["D4SharedTransState"]
 local sharedTrans = _G["D4SharedTranslations"]
 local prevTrans
+D4:AddTrans("enUS", "LID_WHATSNEW_HOVERHINT", "Hover an option for details")
+D4:AddTrans("deDE", "LID_WHATSNEW_HOVERHINT", "Für Details über eine Option fahren")
+D4:AddTrans("esES", "LID_WHATSNEW_HOVERHINT", "Pasa el cursor sobre una opción para ver detalles")
+D4:AddTrans("esMX", "LID_WHATSNEW_HOVERHINT", "Pasa el cursor sobre una opción para ver detalles")
+D4:AddTrans("frFR", "LID_WHATSNEW_HOVERHINT", "Survolez une option pour plus de détails")
+D4:AddTrans("itIT", "LID_WHATSNEW_HOVERHINT", "Passa su un'opzione per i dettagli")
+D4:AddTrans("koKR", "LID_WHATSNEW_HOVERHINT", "옵션에 마우스를 올려 설명 보기")
+D4:AddTrans("ptBR", "LID_WHATSNEW_HOVERHINT", "Passe o cursor sobre uma opção para detalhes")
+D4:AddTrans("ruRU", "LID_WHATSNEW_HOVERHINT", "Наведите на настройку для описания")
+D4:AddTrans("zhCN", "LID_WHATSNEW_HOVERHINT", "悬停选项查看说明")
+D4:AddTrans("zhTW", "LID_WHATSNEW_HOVERHINT", "游標停在選項上查看說明")
 if type(sharedState) == "table" and type(sharedTrans) == "table" then
     if (sharedState.uiLoadedVersion or 0) >= UI_TRANS_VERSION then return end
     sharedState.uiLoadedVersion = UI_TRANS_VERSION
@@ -858,6 +869,17 @@ D4:AddTrans("ptBR", "LID_NAV_SYSTEM", "Sistema")
 D4:AddTrans("ruRU", "LID_NAV_SYSTEM", "Система")
 D4:AddTrans("zhCN", "LID_NAV_SYSTEM", "系统")
 D4:AddTrans("zhTW", "LID_NAV_SYSTEM", "系統")
+D4:AddTrans("enUS", "LID_WHATSNEW_HOVERHINT", "Hover an option for details")
+D4:AddTrans("deDE", "LID_WHATSNEW_HOVERHINT", "Für Details über eine Option fahren")
+D4:AddTrans("esES", "LID_WHATSNEW_HOVERHINT", "Pasa el cursor sobre una opción para ver detalles")
+D4:AddTrans("esMX", "LID_WHATSNEW_HOVERHINT", "Pasa el cursor sobre una opción para ver detalles")
+D4:AddTrans("frFR", "LID_WHATSNEW_HOVERHINT", "Survolez une option pour plus de détails")
+D4:AddTrans("itIT", "LID_WHATSNEW_HOVERHINT", "Passa su un'opzione per i dettagli")
+D4:AddTrans("koKR", "LID_WHATSNEW_HOVERHINT", "옵션에 마우스를 올려 설명 보기")
+D4:AddTrans("ptBR", "LID_WHATSNEW_HOVERHINT", "Passe o cursor sobre uma opção para detalhes")
+D4:AddTrans("ruRU", "LID_WHATSNEW_HOVERHINT", "Наведите на настройку для описания")
+D4:AddTrans("zhCN", "LID_WHATSNEW_HOVERHINT", "悬停选项查看说明")
+D4:AddTrans("zhTW", "LID_WHATSNEW_HOVERHINT", "游標停在選項上查看說明")
 if type(sharedState) == "table" and type(sharedTrans) == "table" then
     D4.trans = prevTrans
 end

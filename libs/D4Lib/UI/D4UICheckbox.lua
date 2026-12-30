@@ -33,7 +33,7 @@ function UI.WindowMixin:AddCheckbox(tab)
     cb.uiElement = element
     element.checkbox = cb
     element.whatsNewControl = tab.whatsNewControl
-    if tab.tooltip then
+    if tab.tooltip or tab.tooltipTitle then
         local tooltipTarget = row or cb
         if not row then
             local function UpdateHitRect()
@@ -44,16 +44,8 @@ function UI.WindowMixin:AddCheckbox(tab)
             UpdateHitRect()
             holder:HookScript("OnSizeChanged", UpdateHitRect)
         end
-        local function HideTooltip(sel)
-            if GameTooltip:GetOwner() == sel then GameTooltip:Hide() end
-        end
-        tooltipTarget:HookScript("OnEnter", function(sel)
-            GameTooltip:SetOwner(sel, "ANCHOR_RIGHT")
-            GameTooltip:SetText(UI:Text(tab.tooltip), 1, 1, 1, 1, true)
-            GameTooltip:Show()
-        end)
-        tooltipTarget:HookScript("OnLeave", HideTooltip)
-        tooltipTarget:HookScript("OnHide", HideTooltip)
+
+        UI:AttachTooltip({tooltipTarget, holder}, tab.tooltipTitle, tab.tooltip)
     end
 
     function cb:UpdateLabel()

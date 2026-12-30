@@ -487,7 +487,8 @@ function UI.WindowMixin:AddWarningBanner(tab)
     holder.icon = holder:CreateTexture(nil, "ARTWORK")
     holder.icon:SetSize(28, 28)
     holder.icon:SetPoint("TOPLEFT", holder, "TOPLEFT", 12, -11)
-    holder.icon:SetTexture(tab.icon or "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew")
+    local isInfo = tab.style == "info"
+    holder.icon:SetTexture(tab.icon or (isInfo and "Interface\\FriendsFrame\\InformationIcon" or "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew"))
 
     holder.title = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     holder.title:SetPoint("TOPLEFT", holder, "TOPLEFT", 48, -10)
@@ -512,7 +513,25 @@ function UI.WindowMixin:AddWarningBanner(tab)
 
     function holder:ApplyTheme(p)
         local isLight = p ~= nil and p.isLight == true
-        if isLight then
+        if isInfo then
+            if isLight then
+                SetTexCol(self.bg, 0.90, 0.95, 1.0, 0.98)
+                SetTexCol(self.accent, 0.16, 0.48, 0.85, 1)
+                SetTexCol(self.borderTop, 0.36, 0.62, 0.88, 0.8)
+                SetTexCol(self.borderBottom, 0.36, 0.62, 0.88, 0.8)
+                SetTexCol(self.borderRight, 0.36, 0.62, 0.88, 0.8)
+                self.title:SetTextColor(0.10, 0.34, 0.68)
+                self.body:SetTextColor(0.12, 0.22, 0.34)
+            else
+                SetTexCol(self.bg, 0.06, 0.13, 0.22, 0.92)
+                SetTexCol(self.accent, 0.32, 0.68, 0.98, 1)
+                SetTexCol(self.borderTop, 0.24, 0.54, 0.82, 0.78)
+                SetTexCol(self.borderBottom, 0.24, 0.54, 0.82, 0.78)
+                SetTexCol(self.borderRight, 0.24, 0.54, 0.82, 0.78)
+                self.title:SetTextColor(0.54, 0.82, 1.0)
+                self.body:SetTextColor(0.86, 0.92, 0.98)
+            end
+        elseif isLight then
             SetTexCol(self.bg, 0.99, 0.92, 0.86, 0.98)
             SetTexCol(self.accent, 0.85, 0.28, 0.06, 1)
             SetTexCol(self.borderTop, 0.85, 0.42, 0.16, 0.8)
@@ -553,10 +572,11 @@ function UI.WindowMixin:AddWarningBanner(tab)
     end
 
     holder:UpdateLabel()
-    holder:ApplyTheme(win.GetPalette and win:GetPalette() or nil)
+    holder:ApplyTheme(UI:GetPalette(win))
     local keywords = (tab.search or "") .. " " .. UI:Text(tab.title or "") .. " " .. UI:Text(tab.text or "")
     local totalH = holder:OnLayout(math.max(160, win.contentWidth - 8))
     local element = UI:Add(win, holder, totalH, UI:Text(tab.title or ""), true, keywords, tab.added, tab)
+    element.isWarningBanner = true
     holder.uiElement = element
 
     return holder
