@@ -2,6 +2,185 @@ local _, D4 = ...
 local GUILDMAP_OWNERS = "D4GuildMapOwners"
 local GUILDMAP_HOOKS = "D4GuildMapHooks"
 local GUILDMAP_MAPS = "D4GuildMapInstances"
+local MOD32 = 4294967296
+local shareNonceCounter = 0
+
+local function XorByte(a, b)
+    if bit ~= nil and bit.bxor ~= nil then return bit.bxor(a, b) end
+    local res, p = 0, 1
+    while a > 0 or b > 0 do
+        local ra, rb = a % 2, b % 2
+        if ra ~= rb then res = res + p end
+        a = (a - ra) / 2
+        b = (b - rb) / 2
+        p = p * 2
+    end
+
+    return res
+end
+
+local function Hash64(seed1, seed2, str)
+    local h1, h2 = seed1, seed2
+    for i = 1, #str do
+        local b = string.byte(str, i)
+        h1 = (h1 * 65521 + b * 257 + i * 17) % MOD32
+        h2 = (h2 * 65519 + b * 131 + (h1 % 65536)) % MOD32
+    end
+
+    for round = 1, 8 do
+        h1 = (h1 * 65497 + (h2 % 65536) + round * 4099) % MOD32
+        h2 = (h2 * 65479 + (h1 % 65536) + round * 8191) % MOD32
+    end
+
+    return format("%08X%08X", h1, h2), h1, h2
+end
+
+function D4:NormalizePositionShareMode(mode, fallbackBool)
+    if mode == "OFF" or mode == "SAFE" or mode == "ALWAYS" then return mode end
+    if mode == true then return "ALWAYS" end
+    if mode == false then return "OFF" end
+    if fallbackBool == true then return "ALWAYS" end
+
+    return "OFF"
+end
+
+function D4:IsSafePositionShareZone()
+    if IsInInstance ~= nil then
+        local inInst, instType = IsInInstance()
+        if not D4:AnySecret(inInst, instType) and inInst and (instType == "pvp" or instType == "arena") then return false end
+    end
+
+    local pvpType = nil
+    if C_PvP ~= nil and C_PvP.GetZonePVPInfo ~= nil then
+        local ok, info = pcall(C_PvP.GetZonePVPInfo)
+        if ok and not D4:AnySecret(info) then
+            if type(info) == "table" then
+                pvpType = info.pvpType
+            elseif type(info) == "string" then
+                pvpType = info
+            end
+        end
+    end
+
+    if pvpType == nil and GetZonePVPInfo ~= nil then
+        local ok, info = pcall(GetZonePVPInfo)
+        if ok and not D4:AnySecret(info) and type(info) == "string" then pvpType = info end
+    end
+
+    if D4:AnySecret(pvpType) then pvpType = nil end
+    if pvpType == "sanctuary" then return true end
+    if pvpType == "contested" or pvpType == "hostile" or pvpType == "arena" or pvpType == "combat" then return false end
+    if UnitIsPVPFreeForAll ~= nil then
+        local ffa = UnitIsPVPFreeForAll("player")
+        if not D4:AnySecret(ffa) and ffa then return false end
+    end
+
+    if UnitIsPVP ~= nil then
+        local pvp = UnitIsPVP("player")
+        if not D4:AnySecret(pvp) and pvp then return false end
+    end
+
+    return true
+end
+
+function D4:GetGuildPasswordKey()
+    if IsInGuild == nil or not IsInGuild() then return nil end
+    local guildName = GetGuildInfo ~= nil and GetGuildInfo("player") or nil
+    if D4:AnySecret(guildName) or type(guildName) ~= "string" or guildName == "" then return nil end
+    local realm = (GetNormalizedRealmName ~= nil and GetNormalizedRealmName()) or (GetRealmName ~= nil and GetRealmName()) or ""
+    if D4:AnySecret(realm) or type(realm) ~= "string" then realm = "" end
+    realm = realm:gsub("[%s%-']", "")
+
+    return realm .. ":" .. guildName
+end
+
+function D4:IsPlayerGuildMaster()
+    if IsInGuild == nil or not IsInGuild() then return false end
+    if GetGuildInfo ~= nil then
+        local guildName, _, rankIndex = GetGuildInfo("player")
+        if not D4:AnySecret(guildName, rankIndex) and type(guildName) == "string" and guildName ~= "" and type(rankIndex) == "number" then
+            return rankIndex == 0
+        end
+    end
+
+    if IsGuildLeader ~= nil then
+        local ok, isLeader = pcall(IsGuildLeader)
+        if ok and not D4:AnySecret(isLeader) then return isLeader == true end
+    end
+
+    return false
+end
+
+function D4:ComputeGuildPasswordTag(guildKey, password)
+    if type(guildKey) ~= "string" or guildKey == "" or type(password) ~= "string" or password == "" then return nil end
+    local hex = Hash64(2050792981, 1374274471, "MU_TAG:" .. guildKey .. "\000" .. password)
+
+    return string.sub(hex, 1, 8)
+end
+
+function D4:EncryptGuildPosition(guildKey, password, plaintext)
+    if type(guildKey) ~= "string" or guildKey == "" or type(password) ~= "string" or password == "" or type(plaintext) ~= "string" or plaintext == "" then return nil end
+    local tag8 = D4:ComputeGuildPasswordTag(guildKey, password)
+    if tag8 == nil then return nil end
+    shareNonceCounter = (shareNonceCounter + 1) % 65536
+    local nowVal = math.floor(((GetTime ~= nil and GetTime() or 0) * 1000) % 16777216)
+    local rndVal = math.random(0, 65535)
+    local nonceVal = (nowVal + shareNonceCounter * 257 + rndVal * 13) % 16777216
+    local nonce6 = format("%06X", nonceVal)
+    local _, h1, h2 = Hash64(324478056, 2615118030, guildKey .. "\000" .. password .. "\000" .. nonce6)
+    local out = {}
+    for i = 1, #plaintext do
+        h1 = (h1 * 65521 + (h2 % 65536) + i * 31) % MOD32
+        h2 = (h2 * 65519 + (h1 % 65536) + i * 97) % MOD32
+        local ks = math.floor(h1 / 65536) % 256
+        out[i] = format("%02X", XorByte(string.byte(plaintext, i), ks))
+    end
+
+    local hexCipher = table.concat(out)
+    local macHex = Hash64(610839777, 324508639, guildKey .. "\000" .. password .. "\000" .. nonce6 .. "\000" .. hexCipher)
+    local mac8 = string.sub(macHex, 1, 8)
+
+    return format("GE%s:%s:%s:%s", tag8, nonce6, mac8, hexCipher)
+end
+
+function D4:DecryptGuildPosition(guildKey, password, message)
+    if type(guildKey) ~= "string" or guildKey == "" or type(password) ~= "string" or password == "" or type(message) ~= "string" then return nil end
+    local tag8, nonce6, mac8, hexCipher = message:match("^GE(%x%x%x%x%x%x%x%x):(%x+):(%x%x%x%x%x%x%x%x):(%x+)$")
+    if tag8 == nil or (#hexCipher % 2) ~= 0 or #hexCipher == 0 then return nil end
+    if tag8 ~= D4:ComputeGuildPasswordTag(guildKey, password) then return nil end
+    local expectedMac = string.sub(Hash64(610839777, 324508639, guildKey .. "\000" .. password .. "\000" .. nonce6 .. "\000" .. hexCipher), 1, 8)
+    if mac8 ~= expectedMac then return nil end
+    local _, h1, h2 = Hash64(324478056, 2615118030, guildKey .. "\000" .. password .. "\000" .. nonce6)
+    local out = {}
+    local idx = 0
+    for i = 1, #hexCipher, 2 do
+        idx = idx + 1
+        local b = tonumber(string.sub(hexCipher, i, i + 1), 16)
+        if b == nil then return nil end
+        h1 = (h1 * 65521 + (h2 % 65536) + idx * 31) % MOD32
+        h2 = (h2 * 65519 + (h1 % 65536) + idx * 97) % MOD32
+        local ks = math.floor(h1 / 65536) % 256
+        out[idx] = string.char(XorByte(b, ks))
+    end
+
+    return table.concat(out)
+end
+
+function D4:SyncGuildPassword(sourceOwner, guildKey, password, usePassword, activeTag, broadcast)
+    if type(guildKey) ~= "string" or guildKey == "" then return end
+    for hookOwner, hooks in pairs(_G[GUILDMAP_HOOKS] or {}) do
+        if hookOwner ~= sourceOwner and hooks.onGuildPasswordSync ~= nil then
+            hooks.onGuildPasswordSync(guildKey, password, usePassword, activeTag)
+        end
+    end
+
+    if broadcast then
+        local active = D4:GetActiveGuildMap()
+        if active ~= nil and active.BroadcastPasswordState ~= nil then
+            active.BroadcastPasswordState(guildKey, activeTag)
+        end
+    end
+end
 function D4:AttachGuildMapHooks()
     local attached = _G.D4GuildMapAttached
     for hookOwner, hooks in pairs(_G[GUILDMAP_HOOKS]) do
@@ -68,7 +247,11 @@ function D4:CreateGuildMap(options)
         getCommunities = options.getCommunities,
         getCommunityZones = options.getCommunityZones,
         isCommunity = options.isCommunity,
-        communityLabel = options.communityLabel
+        communityLabel = options.communityLabel,
+        getShareMode = options.getShareMode,
+        getGuildPasswordConfig = options.getGuildPasswordConfig,
+        onGuildPasswordState = options.onGuildPasswordState,
+        onGuildPasswordSync = options.onGuildPasswordSync
     }
 
     local Guild = {
@@ -189,8 +372,115 @@ function D4:CreateGuildMap(options)
         return Guild.IsActive() and Guild.GetConfig("GUILDMEMBERPINS", true)
     end
 
+    function Guild.GetShareMode()
+        local allHooks = _G[GUILDMAP_HOOKS] or {}
+        local ownHooks = allHooks[Guild.owner]
+        if ownHooks ~= nil and ownHooks.getShareMode ~= nil then
+            local mode = ownHooks.getShareMode()
+            if mode ~= nil then return D4:NormalizePositionShareMode(mode) end
+        end
+
+        for hookOwner, hooks in pairs(allHooks) do
+            if hookOwner ~= Guild.owner and hooks.getShareMode ~= nil then
+                local mode = hooks.getShareMode()
+                if mode ~= nil then return D4:NormalizePositionShareMode(mode) end
+            end
+        end
+
+        if D4.GetConfig ~= nil then
+            local rawMode = D4:GetConfig("GUILDMEMBERSHAREMODE", nil)
+            if rawMode ~= nil then return D4:NormalizePositionShareMode(rawMode) end
+            local rawBool = D4:GetConfig("GUILDMEMBERSHARE", false)
+
+            return D4:NormalizePositionShareMode(rawBool)
+        end
+
+        return "OFF"
+    end
+
+    function Guild.IsSharingEnabled()
+        return Guild.IsActive() and Guild.GetShareMode() ~= "OFF"
+    end
+
+    function Guild.CanShareNow()
+        local mode = Guild.GetShareMode()
+        if mode == "ALWAYS" then return true end
+        if mode == "SAFE" then return D4:IsSafePositionShareZone() end
+
+        return false
+    end
+
     function Guild.IsSharing()
-        return Guild.IsActive() and Guild.GetConfig("GUILDMEMBERSHARE", true)
+        return Guild.IsActive() and Guild.CanShareNow()
+    end
+
+    function Guild.GetPasswordConfig(guildKey)
+        guildKey = guildKey or D4:GetGuildPasswordKey()
+        if guildKey == nil then return nil, false, nil end
+        local allHooks = _G[GUILDMAP_HOOKS] or {}
+        local fallbackPwd, fallbackUse, fallbackActive = nil, false, nil
+        local function CheckHook(hooks)
+            if hooks == nil or hooks.getGuildPasswordConfig == nil then return nil end
+            local pwd, usePwd, activeTag = hooks.getGuildPasswordConfig(guildKey)
+            if type(pwd) == "string" and pwd ~= "" then return pwd, usePwd == true, activeTag end
+            if activeTag ~= nil and fallbackActive == nil then fallbackPwd, fallbackUse, fallbackActive = pwd, usePwd == true, activeTag end
+
+            return nil
+        end
+
+        local pwd, usePwd, activeTag = CheckHook(allHooks[Guild.owner])
+        if pwd ~= nil then return pwd, usePwd, activeTag end
+        for hookOwner, hooks in pairs(allHooks) do
+            if hookOwner ~= Guild.owner then
+                pwd, usePwd, activeTag = CheckHook(hooks)
+                if pwd ~= nil then return pwd, usePwd, activeTag end
+            end
+        end
+
+        return fallbackPwd, fallbackUse, fallbackActive
+    end
+
+    function Guild.NotifyPasswordState(guildKey, activeTag)
+        if type(guildKey) ~= "string" or guildKey == "" then return end
+        for _, hooks in pairs(_G[GUILDMAP_HOOKS] or {}) do
+            if hooks.onGuildPasswordState ~= nil then hooks.onGuildPasswordState(guildKey, activeTag) end
+        end
+    end
+
+    function Guild.IsSenderGuildMaster(sender)
+        if type(sender) ~= "string" or sender == "" then return false end
+        local name = Guild.GetName(sender)
+        if Guild.leader == nil then Guild.UpdateRoster() end
+
+        return Guild.leader ~= nil and name == Guild.leader
+    end
+
+    function Guild.AnnouncePasswordOnLogin()
+        if not Guild.IsActive() or not IsInGuild() or not D4:IsPlayerGuildMaster() then return end
+        local guildKey = D4:GetGuildPasswordKey()
+        if guildKey == nil then return end
+        local pwd, _, activeTag = Guild.GetPasswordConfig(guildKey)
+        if type(pwd) ~= "string" or pwd == "" then return end
+        local tag = (type(activeTag) == "string" and activeTag ~= "") and activeTag or D4:ComputeGuildPasswordTag(guildKey, pwd)
+        if tag ~= nil then Guild.BroadcastPasswordState(guildKey, tag) end
+    end
+
+    function Guild.BroadcastPasswordState(guildKey, activeTag)
+        if not Guild.IsActive() or not IsInGuild() or not D4:IsPlayerGuildMaster() then return false end
+        if C_ChatInfo == nil or C_ChatInfo.SendAddonMessage == nil then return false end
+        if InCombatLockdown and InCombatLockdown() then return false end
+        if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return false end
+        if C_GuildInfo ~= nil and C_GuildInfo.CanSpeakInGuildChat ~= nil and not C_GuildInfo.CanSpeakInGuildChat() then return false end
+        guildKey = guildKey or D4:GetGuildPasswordKey()
+        if guildKey == nil then return false end
+        if activeTag == nil then
+            local _, _, storedTag = Guild.GetPasswordConfig(guildKey)
+            activeTag = storedTag
+        end
+
+        local msg = (type(activeTag) == "string" and activeTag ~= "") and ("GP1:" .. activeTag) or "GP0"
+
+        return Guild.Send(msg)
     end
 
     function Guild.IsHiddenOn(mapID, kind)
@@ -486,14 +776,25 @@ function D4:CreateGuildMap(options)
         local gap = requiredGap > Guild.minSendGap and (requiredGap - 0.1) or Guild.minSendGap
         if last.time ~= nil and now - last.time < gap then return end
         local _, class = UnitClass("player")
-        local message = format("%s%d:%d:%d:%s:%d:%s:%d:%s", Guild.tag, mapID, x * Guild.scale + 0.5, y * Guild.scale + 0.5, class or "", UnitLevel("player") or 0, Guild.owner, taxi, faction)
+        local body = format("%d:%d:%d:%s:%d:%s:%d:%s", mapID, x * Guild.scale + 0.5, y * Guild.scale + 0.5, class or "", UnitLevel("player") or 0, Guild.owner, taxi, faction)
+        local message = Guild.tag .. body
+        local guildKey = D4:GetGuildPasswordKey()
+        if guildKey ~= nil then
+            local pwd, usePwd, activeTag = Guild.GetPasswordConfig(guildKey)
+            local canEncrypt = usePwd == true and type(pwd) == "string" and pwd ~= "" and (D4:IsPlayerGuildMaster() or (type(activeTag) == "string" and activeTag ~= "" and D4:ComputeGuildPasswordTag(guildKey, pwd) == activeTag))
+            if canEncrypt then
+                local encrypted = D4:EncryptGuildPosition(guildKey, pwd, body)
+                if encrypted ~= nil then message = encrypted end
+            end
+        end
+
         if Guild.Send(message) then last.mapID, last.x, last.y, last.time, last.taxi, last.faction = mapID, x, y, now, taxi, faction end
     end
 
     function Guild.RefreshTicker()
         local isActive = Guild.IsActive()
         local inGuild = IsInGuild and IsInGuild() or false
-        local active = isActive and Guild.IsSharing() and inGuild
+        local active = isActive and Guild.IsSharingEnabled() and inGuild
         if Guild.updater ~= nil then Guild.updater:SetShown(isActive) end
         if Guild.frame ~= nil then
             local wantAddon = isActive and inGuild
@@ -520,9 +821,17 @@ function D4:CreateGuildMap(options)
             if active and not Guild.zoneEventRegistered then
                 Guild.zoneEventRegistered = true
                 Guild.frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+                Guild.frame:RegisterEvent("ZONE_CHANGED")
+                if Guild.frame.RegisterUnitEvent ~= nil then
+                    pcall(Guild.frame.RegisterUnitEvent, Guild.frame, "UNIT_FACTION", "player")
+                else
+                    pcall(Guild.frame.RegisterEvent, Guild.frame, "UNIT_FACTION")
+                end
             elseif not active and Guild.zoneEventRegistered then
                 Guild.zoneEventRegistered = false
                 Guild.frame:UnregisterEvent("ZONE_CHANGED_NEW_AREA")
+                Guild.frame:UnregisterEvent("ZONE_CHANGED")
+                pcall(Guild.frame.UnregisterEvent, Guild.frame, "UNIT_FACTION")
             end
         end
 
@@ -536,7 +845,7 @@ function D4:CreateGuildMap(options)
             C_Timer.After(delay, function()
                 if Guild.tickerGen ~= gen then return end
                 Guild.initialBroadcastPending = false
-                local stillActive = Guild.IsActive() and Guild.IsSharing() and (IsInGuild and IsInGuild() or false)
+                local stillActive = Guild.IsActive() and Guild.IsSharingEnabled() and (IsInGuild and IsInGuild() or false)
                 if not stillActive then return end
                 Guild.Broadcast()
                 if Guild.ticker == nil then
@@ -634,7 +943,48 @@ function D4:CreateGuildMap(options)
     Guild.parsers = {
         MapUtils = function(message, sender)
             if message:sub(1, 1) ~= Guild.tag then return end
-            local mapID, x, y, class, level, source, taxi, faction = strsplit(":", message:sub(2))
+            local second = message:sub(2, 2)
+            if second == "P" then
+                local guildKey = D4:GetGuildPasswordKey()
+                if guildKey == nil then return end
+                if not Guild.IsSenderGuildMaster(sender) then
+                    if Guild.leader == nil then
+                        Guild.pendingPasswordMsg = {sender = sender, message = message}
+                        Guild.RequestRoster()
+                    end
+
+                    return
+                end
+
+                if message == "GP0" then
+                    Guild.NotifyPasswordState(guildKey, false)
+                else
+                    local tag8 = message:match("^GP1:(%x%x%x%x%x%x%x%x)$")
+                    if tag8 ~= nil then Guild.NotifyPasswordState(guildKey, tag8) end
+                end
+
+                return
+            end
+
+            local body = nil
+            if second == "E" then
+                local tag8 = message:match("^GE(%x%x%x%x%x%x%x%x):")
+                local guildKey = D4:GetGuildPasswordKey()
+                if tag8 == nil or guildKey == nil then return end
+                local pwd, _, activeTag = Guild.GetPasswordConfig(guildKey)
+                local fromGM = Guild.IsSenderGuildMaster(sender)
+                if activeTag == nil or (fromGM and activeTag ~= tag8) then
+                    Guild.NotifyPasswordState(guildKey, tag8)
+                end
+
+                if type(pwd) ~= "string" or pwd == "" then return end
+                body = D4:DecryptGuildPosition(guildKey, pwd, message)
+                if body == nil then return end
+            else
+                body = message:sub(2)
+            end
+
+            local mapID, x, y, class, level, source, taxi, faction = strsplit(":", body)
             x, y = tonumber(x), tonumber(y)
             if x == nil or y == nil then return end
             if not Guild.ownSources[source or ""] then source = "MapUtils" end
@@ -733,6 +1083,12 @@ function D4:CreateGuildMap(options)
         if Guild.leader ~= leader then
             Guild.leader = leader
             Guild.dirty = true
+        end
+
+        if Guild.leader ~= nil and Guild.pendingPasswordMsg ~= nil then
+            local pending = Guild.pendingPasswordMsg
+            Guild.pendingPasswordMsg = nil
+            Guild.parsers.MapUtils(pending.message, pending.sender)
         end
 
         for name in pairs(Guild.members) do
@@ -1762,7 +2118,12 @@ function D4:CreateGuildMap(options)
             return
         end
 
-        if event == "ZONE_CHANGED_NEW_AREA" then
+        if event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" or event == "UNIT_FACTION" then
+            if event == "UNIT_FACTION" then
+                local unit = ...
+                if unit ~= nil and unit ~= "player" then return end
+            end
+
             if Guild.ticker ~= nil then Guild.Broadcast() end
 
             return
@@ -1815,6 +2176,8 @@ function D4:CreateGuildMap(options)
             Guild.onlineCount = nil
             Guild.onlineCountTime = nil
             Guild.lastSent.mapID = nil
+            Guild.gmPasswordAnnounced = nil
+            Guild.pendingPasswordMsg = nil
             wipe(Guild.selfNames)
             wipe(Guild.selfSenderCache)
             Guild.selfSenderCacheSize = 0
@@ -1834,6 +2197,11 @@ function D4:CreateGuildMap(options)
             Guild.rosterLoaded = nil
             Guild.dirty = true
             if inGuild and WorldMapFrame:IsShown() then Guild.RequestRoster() end
+        end
+
+        if Guild.IsActive() and not Guild.gmPasswordAnnounced and IsInGuild ~= nil and IsInGuild() then
+            Guild.gmPasswordAnnounced = true
+            C_Timer.After(4, Guild.AnnouncePasswordOnLogin)
         end
         Guild.RefreshTicker()
     end

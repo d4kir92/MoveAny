@@ -605,10 +605,19 @@ function ST.CreatePanelScroll(panel, name)
     return scroll, content, nil, nil
 end
 
+local function HasSideTabsWindow()
+    for win in pairs(UI.windows or {}) do
+        if win.sideTabs == true then return true end
+    end
+
+    return false
+end
+
 local function IsAutoSideTabsWindow(tab)
     if type(tab) ~= "table" then return false end
     if tab.sideTabs == false then return false end
     if tab.sideTabs == true then return true end
+    if HasSideTabsWindow() then return false end
     if tab.parent ~= nil and tab.parent ~= UIParent then return false end
     local name = tab.name
     if type(name) ~= "string" or name == "" then return false end

@@ -333,6 +333,21 @@ function MoveAny:CreateMinimapBagButton(parent)
 	return CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
 end
 
+function MoveAny:ApplyMinimapBagRowTheme(row, p)
+	p = p or (buttonBag.settings and MoveAny.UI and MoveAny.UI:GetPalette(buttonBag.settings))
+	if row.selection then
+		local selCol = p and (p.cardSelected or p.accentSoft) or {0.2, 0.5, 0.8, 0.4}
+		row.selection:SetColorTexture(unpack(selCol))
+	end
+
+	if MoveAny:IsMinimapBagSeparator(row.key) then
+		if row.label then row.label:SetTextColor(unpack(p and p.muted or {0.6, 0.6, 0.6})) end
+		if row.line then row.line:SetColorTexture(unpack(p and (p.sectionLine or p.cardBorder) or {0.6, 0.6, 0.6, 1})) end
+	else
+		if row.label then row.label:SetTextColor(unpack(p and (p.text or p.labelText) or {1, 0.82, 0})) end
+	end
+end
+
 function MoveAny:FillMinimapBagRow(row, key)
 	row.key = key
 	row.mirrorFlip = nil
@@ -340,7 +355,6 @@ function MoveAny:FillMinimapBagRow(row, key)
 	row.label:SetText(MoveAny:GetMinimapBagKeyLabel(key))
 	if MoveAny:IsMinimapBagSeparator(key) then
 		row.icon:Hide()
-		row.label:SetTextColor(0.6, 0.6, 0.6)
 		row.line:ClearAllPoints()
 		row.line:SetPoint("LEFT", row, "LEFT", 36 + row.label:GetStringWidth(), 0)
 		row.line:SetPoint("RIGHT", row, "RIGHT", -6, 0)
@@ -348,11 +362,11 @@ function MoveAny:FillMinimapBagRow(row, key)
 	else
 		row.icon:Show()
 		row.line:Hide()
-		row.label:SetTextColor(1, 0.82, 0)
 		if not pcall(MoveAny.CopyMinimapButtonIcon, MoveAny, buttonBag.byName[key], row.icon) then row.icon:SetTexture(134400) end
 		pcall(MoveAny.MirrorMinimapButtonFlipBook, MoveAny, buttonBag.byName[key], row)
 	end
 
+	MoveAny:ApplyMinimapBagRowTheme(row)
 	row.selection:SetShown(buttonBag.selected == key)
 	row:Show()
 end
@@ -371,7 +385,12 @@ function MoveAny:RefreshMinimapButtonSettings()
 	end
 
 	table.sort(lists[2], function(a, b) return MoveAny:GetMinimapBagKeyLabel(a):lower() < MoveAny:GetMinimapBagKeyLabel(b):lower() end)
-	window.title:SetText(MoveAny:Trans("LID_MINIMAPBUTTONBAG"))
+	if window.titleBar and window.titleBar.Title then
+		window.titleBar.Title:SetText(MoveAny:Trans("LID_MINIMAPBUTTONBAG"))
+	elseif window.title then
+		window.title:SetText(MoveAny:Trans("LID_MINIMAPBUTTONBAG"))
+	end
+
 	window.hint:SetText(MoveAny:Trans("LID_MINIMAPBUTTONBAGHINT"))
 	window.addSeparator:SetText(MoveAny:Trans("LID_MINIMAPBUTTONBAGADDSEPARATOR"))
 	window.removeSeparator:SetText(MoveAny:Trans("LID_MINIMAPBUTTONBAGREMOVESEPARATOR"))
@@ -424,7 +443,7 @@ function MoveAny:CopyMinimapButtonIcon(button, target)
 	target:SetDesaturated(source:IsDesaturated() and true or false)
 end
 
-function MoveAny:CreateMinimapBagScroll(panel)
+function MoveAny:CreateMinimapBagScroll(panel, scrollName)
 	if ScrollUtil and ScrollUtil.InitScrollBoxWithScrollBar and CreateScrollBoxLinearView and ScrollBoxConstants and MoveAny:CheckTemplates("WowScrollBox, MinimalScrollBar") then
 		panel.scrollBox = CreateFrame("Frame", nil, panel, "WowScrollBox")
 		panel.scrollBox:SetPoint("TOPLEFT", 4, -4)
@@ -443,7 +462,7 @@ function MoveAny:CreateMinimapBagScroll(panel)
 		return
 	end
 
-	panel.scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
+	panel.scroll = CreateFrame("ScrollFrame", scrollName, panel, "UIPanelScrollFrameTemplate")
 	panel.scroll:SetPoint("TOPLEFT", 4, -4)
 	panel.scroll:SetPoint("BOTTOMRIGHT", -26, 4)
 	panel.content = CreateFrame("Frame", nil, panel.scroll)
@@ -494,44 +513,70 @@ end
 function MoveAny:ToggleMinimapButtonSettings()
 	if InCombatLockdown() then return end
 	if not buttonBag.settings then
-		local window = CreateFrame("Frame", "MAMinimapButtonSettings", UIParent, "BackdropTemplate")
+		local db = MATAB.minimapButtonBag
+		local initW = db.settingsWidth and math.max(520, db.settingsWidth) or 580
+		local initH = db.settingsHeight and math.max(360, db.settingsHeight) or 460
+		local window = MoveAny:CreateUIWindow({
+			["name"] = "MAMinimapButtonSettings",
+			["parent"] = UIParent,
+			["pTab"] = {"CENTER"},
+			["width"] = initW,
+			["height"] = initH,
+			["minWidth"] = 520,
+			["minHeight"] = 360,
+			["title"] = MoveAny:Trans("LID_MINIMAPBUTTONBAG"),
+			["design"] = MoveAny.GetDesign and MoveAny:GetDesign() or nil,
+			["sideTabs"] = false,
+			["blizzOptions"] = false,
+			["footerVersion"] = false,
+			["languageButton"] = false,
+			["showVersion"] = false,
+			["onResize"] = function(w, h)
+				db.settingsWidth = math.floor(w + 0.5)
+				db.settingsHeight = math.floor(h + 0.5)
+			end,
+			["onClose"] = function(sel) sel:Hide() end,
+		})
+
 		buttonBag.settings = window
-		window:SetSize(580, 460)
-		window:SetPoint("CENTER")
 		window:SetFrameStrata("DIALOG")
-		window:SetClampedToScreen(true)
-		window:EnableMouse(true)
-		window:SetMovable(true)
-		window:RegisterForDrag("LeftButton")
-		window:SetScript("OnDragStart", window.StartMoving)
-		window:SetScript("OnDragStop", window.StopMovingOrSizing)
-		window:SetBackdrop({bgFile = "Interface\\ChatFrame\\ChatFrameBackground", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
-		window:SetBackdropColor(0.05, 0.05, 0.05, 0.98)
-		window:SetBackdropBorderColor(0.35, 0.35, 0.35, 1)
-		window.title = window:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-		window.title:SetPoint("TOP", 0, -16)
-		window.hint = window:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		window.hint:SetPoint("BOTTOM", 0, 14)
-		window.hint:SetWidth(540)
-		local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
-		close:SetPoint("TOPRIGHT", -2, -2)
+		if window.content then window.content:Hide() end
+		if window.scrollFrame then window.scrollFrame:Hide() end
+		if window.scrollBar then window.scrollBar:Hide() end
+		for _, suffix in ipairs({"ScrollBox", "ScrollBar", "Scroll"}) do
+			local part = _G["MAMinimapButtonSettings" .. suffix]
+			if part then part:Hide() end
+		end
+
+		window.hintFrame = CreateFrame("Frame", nil, window)
+		window.hintFrame:SetAllPoints(window)
+		window.hintFrame:SetFrameLevel(window:GetFrameLevel() + 10)
+		window.hintFrame:EnableMouse(false)
+		window.hint = window.hintFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		window.hint:SetPoint("BOTTOMLEFT", window.hintFrame, "BOTTOMLEFT", 16, 12)
+		window.hint:SetPoint("BOTTOMRIGHT", window.hintFrame, "BOTTOMRIGHT", -28, 12)
+		window.hint:SetJustifyH("CENTER")
 		window.panels = {}
 		for side = 1, 2 do
 			local panel = CreateFrame("Frame", nil, window, "BackdropTemplate")
 			window.panels[side] = panel
 			if side == 1 then
-				panel:SetPoint("TOPLEFT", window, "TOPLEFT", 16, -68)
-				panel:SetPoint("BOTTOMRIGHT", window, "BOTTOM", -38, 76)
+				panel:SetPoint("TOPLEFT", window, "TOPLEFT", 14, -56)
+				panel:SetPoint("BOTTOMRIGHT", window, "BOTTOM", -38, 74)
 			else
-				panel:SetPoint("TOPLEFT", window, "TOP", 38, -68)
-				panel:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -16, 76)
+				panel:SetPoint("TOPLEFT", window, "TOP", 38, -56)
+				panel:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -14, 74)
 			end
 
-			panel:SetBackdrop({bgFile = "Interface\\ChatFrame\\ChatFrameBackground"})
+			panel:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
 			panel:SetBackdropColor(0, 0, 0, 0.5)
+			panel:SetBackdropBorderColor(0.35, 0.35, 0.35, 1)
 			panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-			panel.title:SetPoint("BOTTOM", panel, "TOP", 0, 8)
-			MoveAny:CreateMinimapBagScroll(panel)
+			panel.title:SetPoint("BOTTOM", panel, "TOP", 0, 6)
+			local scrollName = "MAMinimapButtonSettingsPanel" .. side .. "Scroll"
+			MoveAny:CreateMinimapBagScroll(panel, scrollName)
+			local bar = panel.scrollBar or (panel.scroll and (panel.scroll.ScrollBar or _G[scrollName .. "ScrollBar"]))
+			if bar and window.SkinScrollBar then window:SkinScrollBar(bar) end
 			panel.rows = {}
 			panel:SetScript("OnSizeChanged", function(sel, width)
 				sel.content:SetWidth(math.max(1, width - sel.contentInset))
@@ -547,26 +592,47 @@ function MoveAny:ToggleMinimapButtonSettings()
 		window.addSeparator:SetHeight(22)
 		window.addSeparator:SetPoint("TOPLEFT", window.panels[1], "BOTTOMLEFT", 0, -8)
 		window.addSeparator:SetPoint("RIGHT", window.panels[1], "CENTER", -2, 0)
+		if window.SkinButton then window:SkinButton(window.addSeparator) end
 		window.addSeparator:SetScript("OnClick", function() MoveAny:AddMinimapBagSeparator() end)
 		window.removeSeparator = MoveAny:CreateMinimapBagButton(window)
 		window.removeSeparator:SetHeight(22)
 		window.removeSeparator:SetPoint("TOPRIGHT", window.panels[1], "BOTTOMRIGHT", 0, -8)
 		window.removeSeparator:SetPoint("LEFT", window.panels[1], "CENTER", 2, 0)
+		if window.SkinButton then window:SkinButton(window.removeSeparator) end
 		window.removeSeparator:SetScript("OnClick", function()
 			if MoveAny:IsMinimapBagSeparator(buttonBag.selected) then MoveAny:MoveMinimapBagEntry(buttonBag.selected, false) end
 		end)
-		MoveAny:CreateMinimapBagResizeGrip(window)
 
 		window.toMinimap = MoveAny:CreateMinimapBagButton(window)
 		window.toMinimap:SetSize(44, 28)
 		window.toMinimap:SetPoint("CENTER", 0, 20)
 		window.toMinimap:SetText(">")
+		if window.SkinButton then window:SkinButton(window.toMinimap) end
 		window.toMinimap:SetScript("OnClick", function() MoveAny:MoveMinimapBagEntry(buttonBag.selected, false) end)
 		window.toBag = MoveAny:CreateMinimapBagButton(window)
 		window.toBag:SetSize(44, 28)
 		window.toBag:SetPoint("CENTER", 0, -20)
 		window.toBag:SetText("<")
+		if window.SkinButton then window:SkinButton(window.toBag) end
 		window.toBag:SetScript("OnClick", function() MoveAny:MoveMinimapBagEntry(buttonBag.selected, true) end)
+		local origApplyDesign = window.ApplyDesign
+		function window:ApplyDesign()
+			origApplyDesign(self)
+			local p = MoveAny.UI and MoveAny.UI:GetPalette(self) or nil
+			if not p then return end
+			if self.hint and p.muted then self.hint:SetTextColor(unpack(p.muted)) end
+			if self.dropLine and p.accent then self.dropLine:SetColorTexture(unpack(p.accent)) end
+			for _, panel in ipairs(self.panels or {}) do
+				if panel.SetBackdropColor and p.cardBg then panel:SetBackdropColor(unpack(p.cardBg)) end
+				if panel.SetBackdropBorderColor and p.cardBorder then panel:SetBackdropBorderColor(unpack(p.cardBorder)) end
+				if panel.title and (p.labelText or p.textActive) then panel.title:SetTextColor(unpack(p.labelText or p.textActive)) end
+				for _, row in ipairs(panel.rows or {}) do
+					MoveAny:ApplyMinimapBagRowTheme(row, p)
+				end
+			end
+		end
+
+		window:ApplyDesign()
 		window.ghost = CreateFrame("Frame", nil, UIParent)
 		window.ghost:SetFrameStrata("TOOLTIP")
 		window.ghost:SetSize(220, 26)
@@ -582,19 +648,18 @@ function MoveAny:ToggleMinimapButtonSettings()
 		end)
 		window.ghost:SetScript("OnHide", function() window.dropLine:Hide() end)
 		window.ghost:Hide()
-		window:SetScript("OnHide", function()
+		window:HookScript("OnHide", function()
 			buttonBag.dragging = nil
 			window.ghost:Hide()
 			window:StopMovingOrSizing()
 		end)
 		window.iconTime = 0
-		window:SetScript("OnUpdate", function(sel, elapsed)
+		window:HookScript("OnUpdate", function(sel, elapsed)
 			sel.iconTime = sel.iconTime + elapsed
 			if sel.iconTime < 0.05 then return end
 			sel.iconTime = 0
 			MoveAny:SyncMinimapBagRowIcons()
 		end)
-		tinsert(UISpecialFrames, "MAMinimapButtonSettings")
 		window:Hide()
 	end
 

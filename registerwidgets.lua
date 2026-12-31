@@ -269,13 +269,21 @@ function MoveAny:CreateEditModeInfoWindow(name, posKey, titleKey, offsetY)
 		["height"] = 200,
 		["resizable"] = false,
 		["title"] = MoveAny:Trans(titleKey),
+		["design"] = MoveAny.GetDesign and MoveAny:GetDesign() or nil,
+		["sideTabs"] = false,
+		["blizzOptions"] = false,
+		["footerVersion"] = false,
+		["languageButton"] = false,
+		["showVersion"] = false,
 		["onMove"] = function(p1, p3, p4, p5) MoveAny:MASV(posKey, {p1, p3, p4, p5}) end,
 		["onClose"] = function(sel) sel:Hide() end,
 	})
 
 	win:SetFrameStrata("FULLSCREEN")
 	win:SetFrameLevel(1050)
+	if win.CloseButton then win.CloseButton:SetFrameLevel(win:GetFrameLevel() + 510) end
 	if win.content then win.content:Hide() end
+	if win.scrollFrame then win.scrollFrame:Hide() end
 	if win.scrollBar then win.scrollBar:Hide() end
 	for _, suffix in ipairs({"ScrollBox", "ScrollBar", "Scroll"}) do
 		local part = _G[name .. suffix]
@@ -304,6 +312,18 @@ function MoveAny:CreateEditModeInfoWindow(name, posKey, titleKey, offsetY)
 		self:SetHeight(36 + self.info:GetStringHeight() + 12 + self.list:GetStringHeight() + 12 + self.hint:GetStringHeight() + 20 + self.extraHeight)
 	end
 
+	local origApplyDesign = win.ApplyDesign
+	function win:ApplyDesign()
+		origApplyDesign(self)
+		local p = MoveAny.UI and MoveAny.UI:GetPalette(self) or nil
+		if p then
+			if self.info and p.text then self.info:SetTextColor(unpack(p.text)) end
+			if self.list and (p.labelText or p.text) then self.list:SetTextColor(unpack(p.labelText or p.text)) end
+			if self.hint and p.muted then self.hint:SetTextColor(unpack(p.muted)) end
+		end
+	end
+
+	win:ApplyDesign()
 	return win
 end
 
@@ -592,10 +612,11 @@ function MoveAny:CheckEditModeTakeover()
 		win = MoveAny:CreateEditModeInfoWindow("MAEditModeTakeoverWindow", "EDITMODETAKEOVERPOS", "LID_EDITMODETAKEOVERTITLE", 150)
 		MoveAny.editModeTakeoverWindow = win
 		win.extraHeight = 34
-		win.ok = CreateFrame("Button", nil, win.holder, "UIPanelButtonTemplate")
+		win.ok = MoveAny:CreateButton(nil, win.holder)
 		win.ok:SetSize(140, 24)
 		win.ok:SetPoint("BOTTOMRIGHT", win.holder, "BOTTOM", -6, 0)
 		win.ok:SetText(OKAY or "OK")
+		if win.SkinButton then win:SkinButton(win.ok) end
 		win.ok:SetScript("OnClick", function()
 			for _, entry in ipairs(win.entries or {}) do
 				for _, key in ipairs(entry.keys) do
@@ -606,10 +627,11 @@ function MoveAny:CheckEditModeTakeover()
 			ReloadUI()
 		end)
 
-		win.cancel = CreateFrame("Button", nil, win.holder, "UIPanelButtonTemplate")
+		win.cancel = MoveAny:CreateButton(nil, win.holder)
 		win.cancel:SetSize(140, 24)
 		win.cancel:SetPoint("BOTTOMLEFT", win.holder, "BOTTOM", 6, 0)
 		win.cancel:SetText(CANCEL or "Cancel")
+		if win.SkinButton then win:SkinButton(win.cancel) end
 		win.cancel:SetScript("OnClick", function() win:Hide() end)
 	end
 
@@ -802,6 +824,7 @@ function MoveAny:AddEleScale(win, name)
 		btn:SetSize(width, btnsize)
 		btn:SetPoint("TOPLEFT", holder, "TOPLEFT", index * (width + 3), -18)
 		btn:SetText(text)
+		if win.SkinButton then win:SkinButton(btn) end
 		btn:SetScript("OnClick", function()
 			func()
 			holder:UpdateText()
@@ -838,6 +861,7 @@ function MoveAny:AddEleReset(win, name)
 	btn:SetSize(btnsize * 8, MoveAny.UI.ROW)
 	btn:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
 	btn:SetText(label)
+	if win.SkinButton then win:SkinButton(btn) end
 	btn:SetScript("PreClick", function() MoveAny:ResetElement(name) end)
 
 	holder.control = btn
@@ -1086,13 +1110,14 @@ local function AddGeneralOptions(win, name, optionFrame)
 	win.eleScale = MoveAny:AddEleScale(win, name)
 	local clickthrough, lockparent
 	local function UpdateHideDeps(hidden)
+		local p = MoveAny.UI and MoveAny.UI:GetPalette(win) or nil
 		for _, cb in pairs({clickthrough, lockparent}) do
 			cb:SetEnabled(not hidden)
 			if cb.Label then
 				if hidden then
-					cb.Label:SetTextColor(0.5, 0.5, 0.5)
+					cb.Label:SetTextColor(unpack(p and p.disabled or {0.5, 0.5, 0.5}))
 				else
-					cb.Label:SetTextColor(1, 0.82, 0)
+					cb.Label:SetTextColor(unpack(p and (p.labelText or p.text) or {1, 0.82, 0}))
 				end
 			end
 		end
@@ -1158,6 +1183,19 @@ local function AddGeneralOptions(win, name, optionFrame)
 	end)
 
 	lockparent:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	for _, cb in pairs({clickthrough, lockparent}) do
+		if cb.holder then
+			function cb.holder:ApplyTheme(p)
+				if not cb.Label then return end
+				if cb.IsEnabled and not cb:IsEnabled() then
+					cb.Label:SetTextColor(unpack(p and p.disabled or {0.5, 0.5, 0.5}))
+				else
+					cb.Label:SetTextColor(unpack(p and (p.labelText or p.text) or {1, 0.82, 0}))
+				end
+			end
+		end
+	end
+
 	UpdateHideDeps(MoveAny:GetEleOption(name, "Hide", false, "Hide1"))
 	MoveAny:AddEleReset(win, name)
 end
@@ -1904,6 +1942,12 @@ function MoveAny:ToggleElementOptions(name, fram, dragframe)
 			["minHeight"] = 200,
 			["maxWidth"] = 800,
 			["maxHeight"] = GetScreenHeight(),
+			["design"] = MoveAny.GetDesign and MoveAny:GetDesign() or nil,
+			["sideTabs"] = false,
+			["blizzOptions"] = false,
+			["footerVersion"] = false,
+			["languageButton"] = false,
+			["showVersion"] = false,
 			["getCollapsed"] = function(key) return MoveAny:GetCollapsed(key) end,
 			["setCollapsed"] = function(key, collapsed) MoveAny:SetCollapsed(key, collapsed) end,
 		})

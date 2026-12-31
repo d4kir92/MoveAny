@@ -1573,23 +1573,52 @@ function MoveAny:UpdateGrid()
 	end
 end
 
-local function CreateProfileTextWindow(frameName, height)
-	local frame = MoveAny:CreateUIWindowFrame(frameName, MoveAny:GetMainPanel())
-	frame:SetSize(sw - 30, height)
-	frame:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
+local function HideWindowScroll(win, frameName)
+	if win.content then win.content:Hide() end
+	if win.scrollFrame then win.scrollFrame:Hide() end
+	if win.scrollBar then win.scrollBar:Hide() end
+	for _, suffix in ipairs({"ScrollBox", "ScrollBar", "Scroll"}) do
+		local part = _G[frameName .. suffix]
+		if part then part:Hide() end
+	end
+end
+
+local function SetWindowTitle(win, text)
+	if win.titleBar and win.titleBar.Title then
+		win.titleBar.Title:SetText(text)
+	elseif win.TitleText then
+		win.TitleText:SetText(text)
+	end
+end
+
+local function CreateProfileTextWindow(frameName, height, title)
+	local frame = MoveAny:CreateUIWindow({
+		["name"] = frameName,
+		["parent"] = MoveAny:GetMainPanel(),
+		["pTab"] = {"CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0},
+		["width"] = sw - 30,
+		["height"] = height,
+		["resizable"] = false,
+		["title"] = title or "",
+		["design"] = MoveAny.GetDesign and MoveAny:GetDesign() or nil,
+		["sideTabs"] = false,
+		["blizzOptions"] = false,
+		["footerVersion"] = false,
+		["languageButton"] = false,
+		["showVersion"] = false,
+		["onClose"] = function(sel) sel:Hide() end,
+	})
+
 	frame:SetFrameStrata("FULLSCREEN")
 	frame:SetFrameLevel(1010)
-	MoveAny:SetClampedToScreen(frame, true)
-	frame:SetMovable(true)
-	frame:EnableMouse(true)
-	frame:RegisterForDrag("LeftButton")
-	frame:SetScript("OnDragStart", frame.StartMoving)
-	frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-	frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
+	if frame.CloseButton then frame.CloseButton:SetFrameLevel(frame:GetFrameLevel() + 510) end
+	HideWindowScroll(frame, frameName)
 	frame.SF = CreateFrame("ScrollFrame", frameName .. "_SF", frame, "UIPanelScrollFrameTemplate")
-	frame.SF.bg = frame.SF:CreateTexture()
+	frame.SF.bg = frame.SF:CreateTexture(nil, "BACKGROUND")
 	frame.SF.bg:SetAllPoints(frame.SF)
 	frame.SF.bg:SetColorTexture(0.03, 0.03, 0.03, 0.5)
+	local sfBar = frame.SF.ScrollBar or _G[frameName .. "_SFScrollBar"]
+	if sfBar and frame.SkinScrollBar then frame:SkinScrollBar(sfBar) end
 	frame.EditBox = CreateFrame("EditBox", frameName .. "_EditBox", frame.SF)
 	frame.EditBox:SetMultiLine(true)
 	frame.EditBox:SetAutoFocus(false)
@@ -1599,6 +1628,21 @@ local function CreateProfileTextWindow(frameName, height)
 	frame.EditBox:SetScript("OnEscapePressed", function(sel) sel:ClearFocus() end)
 	frame.SF:SetScrollChild(frame.EditBox)
 	frame.SF:SetScript("OnMouseDown", function() frame.EditBox:SetFocus() end)
+	local origApplyDesign = frame.ApplyDesign
+	function frame:ApplyDesign()
+		origApplyDesign(self)
+		local p = MoveAny.UI and MoveAny.UI:GetPalette(self) or nil
+		if p then
+			if self.SF and self.SF.bg then
+				local bg = p.native and {0.03, 0.03, 0.03, 0.5} or (p.control or p.cardBg)
+				if bg then self.SF.bg:SetColorTexture(unpack(bg)) end
+			end
+
+			if self.EditBox and p.text then self.EditBox:SetTextColor(unpack(p.text)) end
+		end
+	end
+
+	frame:ApplyDesign()
 	return frame
 end
 
@@ -1606,9 +1650,9 @@ local function ShowExportProfile(name)
 	local text = MoveAny:EncodeProfileString(name)
 	if text == nil then return end
 	if MAExportProfile == nil then
-		MAExportProfile = CreateProfileTextWindow("MAExportProfile", 300)
-		MAExportProfile.SF:SetPoint("TOPLEFT", MAExportProfile, "TOPLEFT", br, -30)
-		MAExportProfile.SF:SetPoint("BOTTOMRIGHT", MAExportProfile, "BOTTOMRIGHT", -32, br)
+		MAExportProfile = CreateProfileTextWindow("MAExportProfile", 300, MoveAny:Trans("LID_EXPORT"))
+		MAExportProfile.SF:SetPoint("TOPLEFT", MAExportProfile, "TOPLEFT", 12, -36)
+		MAExportProfile.SF:SetPoint("BOTTOMRIGHT", MAExportProfile, "BOTTOMRIGHT", -32, 12)
 		MAExportProfile.EditBox:SetScript("OnTextChanged", function(sel, userInput)
 			if userInput then
 				sel:SetText(MAExportProfile.exportText)
@@ -1618,7 +1662,7 @@ local function ShowExportProfile(name)
 	end
 
 	MAExportProfile.exportText = text
-	MAExportProfile.TitleText:SetText(MoveAny:Trans("LID_EXPORT") .. ": " .. name .. " (v" .. tostring(MoveAny:GetVersion()) .. ")")
+	SetWindowTitle(MAExportProfile, MoveAny:Trans("LID_EXPORT") .. ": " .. name .. " (v" .. tostring(MoveAny:GetVersion()) .. ")")
 	MAExportProfile.EditBox:SetText(text)
 	MAExportProfile:Show()
 	MAExportProfile.EditBox:SetFocus()
@@ -1627,18 +1671,19 @@ end
 
 local function ShowImportProfile(name, text)
 	if MAImportProfile == nil then
-		MAImportProfile = CreateProfileTextWindow("MAImportProfile", 330)
-		MAImportProfile.TitleText:SetText(MoveAny:Trans("LID_IMPORT"))
+		MAImportProfile = CreateProfileTextWindow("MAImportProfile", 336, MoveAny:Trans("LID_IMPORT"))
 		MAImportProfile.Name = CreateFrame("EditBox", "MAImportProfile_Name", MAImportProfile, "InputBoxTemplate")
-		MAImportProfile.Name:SetPoint("TOPLEFT", MAImportProfile, "TOPLEFT", 12, -26)
-		MAImportProfile.Name:SetSize(sw - 30 - 24, 24)
+		MAImportProfile.Name:SetPoint("TOPLEFT", MAImportProfile, "TOPLEFT", 14, -36)
+		MAImportProfile.Name:SetSize(sw - 30 - 28, 24)
 		MAImportProfile.Name:SetAutoFocus(false)
-		MAImportProfile.SF:SetPoint("TOPLEFT", MAImportProfile, "TOPLEFT", br, -26 - 24 - br)
-		MAImportProfile.SF:SetPoint("BOTTOMRIGHT", MAImportProfile, "BOTTOMRIGHT", -32, 24 + br + br)
+		if MAImportProfile.SkinEditBox then MAImportProfile:SkinEditBox(MAImportProfile.Name, false) end
+		MAImportProfile.SF:SetPoint("TOPLEFT", MAImportProfile, "TOPLEFT", 12, -36 - 24 - 8)
+		MAImportProfile.SF:SetPoint("BOTTOMRIGHT", MAImportProfile, "BOTTOMRIGHT", -32, 24 + 16)
 		MAImportProfile.btn = MoveAny:CreateReloadButton("MAImportProfile_Import", MAImportProfile)
-		MAImportProfile.btn:SetPoint("BOTTOMLEFT", MAImportProfile, "BOTTOMLEFT", br, br)
+		MAImportProfile.btn:SetPoint("BOTTOMLEFT", MAImportProfile, "BOTTOMLEFT", 12, 8)
 		MAImportProfile.btn:SetSize(160, 24)
 		MAImportProfile.btn:SetText(MoveAny:Trans("LID_IMPORT"))
+		if MAImportProfile.SkinButton then MAImportProfile:SkinButton(MAImportProfile.btn) end
 		MAImportProfile.btn:SetScript("PreClick", function(sel)
 			MoveAny:SetReloadAction(sel, false)
 			local profileName = strtrim(MAImportProfile.Name:GetText() or "")
@@ -1910,15 +1955,35 @@ end
 
 function MoveAny:ShowProfiles()
 	if MAProfiles == nil then
-		MAProfiles = MoveAny:CreateUIWindowFrame("MAProfiles", MoveAny:GetMainPanel())
-		MAProfiles:SetSize(psw, sh)
-		MAProfiles:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
+		MAProfiles = MoveAny:CreateUIWindow({
+			["name"] = "MAProfiles",
+			["parent"] = MoveAny:GetMainPanel(),
+			["pTab"] = {"CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0},
+			["width"] = psw,
+			["height"] = sh,
+			["minWidth"] = psw,
+			["minHeight"] = 200,
+			["maxWidth"] = psw + 200,
+			["maxHeight"] = GetScreenHeight(),
+			["title"] = format("|T%s:16:16:0:0|t Move|rAny|r - %s", MoveAny:GetAddonIcon(), MoveAny:Trans("LID_PROFILES")),
+			["design"] = MoveAny.GetDesign and MoveAny:GetDesign() or nil,
+			["sideTabs"] = false,
+			["blizzOptions"] = false,
+			["footerVersion"] = false,
+			["languageButton"] = false,
+			["showVersion"] = false,
+			["onMove"] = function(p1, p3, p4, p5) MoveAny:SetElePoint("MALock", p1, nil, p3, MoveAny:Snap(p4), MoveAny:Snap(p5)) end,
+			["onClose"] = function()
+				MoveAny:SetEnabled("MAPROFILES", false)
+				MAProfiles:Hide()
+				MoveAny:Unlock()
+				MoveAny:ShowMALock()
+			end,
+		})
+
 		MAProfiles:SetFrameStrata("FULLSCREEN")
 		MAProfiles:SetFrameLevel(999)
-		MoveAny.UI:ApplyWindow(MAProfiles)
-		MAProfiles.leftInset = MAProfiles.leftInset or 4
-		MAProfiles.headerHeight = 0
-		MAProfiles.footerHeight = 0
+		if MAProfiles.CloseButton then MAProfiles.CloseButton:SetFrameLevel(MAProfiles:GetFrameLevel() + 510) end
 		MAProfiles:AddHeader({
 			["height"] = 24
 		})
@@ -1927,86 +1992,76 @@ function MoveAny:ShowProfiles()
 			["height"] = 24
 		})
 
-		MoveAny:SetClampedToScreen(MAProfiles, true)
-		MAProfiles:SetMovable(true)
-		MAProfiles:EnableMouse(true)
-		MAProfiles:RegisterForDrag("LeftButton")
-		MAProfiles:SetScript("OnDragStart", function() MAProfiles:StartMoving() end)
-		MAProfiles:SetScript("OnDragStop", function()
-			MAProfiles:StopMovingOrSizing()
-			local p1, _, p3, p4, p5 = MAProfiles:GetPoint()
-			p4 = MoveAny:Snap(p4)
-			p5 = MoveAny:Snap(p5)
-			MoveAny:SetElePoint("MALock", p1, _, p3, p4, p5)
-		end)
-
-		MAProfiles.TitleText:SetText(format("|T%s:16:16:0:0|t Move|rAny|r v%s", MoveAny:GetAddonIcon(), MoveAny:GetVersion()))
-		MAProfiles.CloseButton:SetScript("OnClick", function()
-			MoveAny:SetEnabled("MAPROFILES", false)
-			MAProfiles:Hide()
-			MoveAny:Unlock()
-			MoveAny:ShowMALock()
-		end)
-
-		MAProfiles:SetResizable(true)
 		MoveAny:After(0, function()
-			MAProfiles:SetResizeBounds(psw, 200, psw + 200, GetScreenHeight())
-			if MAProfiles:GetHeight() > GetScreenHeight() then MAProfiles:SetHeight(GetScreenHeight()) end
+			if MAProfiles and MAProfiles:GetHeight() > GetScreenHeight() then MAProfiles:SetHeight(GetScreenHeight()) end
 		end, "ShowProfiles")
 
 		MAProfiles.DISCORD = CreateFrame("EditBox", "MAProfiles" .. ".DISCORD", MAProfiles.footer, "InputBoxTemplate")
 		MAProfiles.DISCORD:SetText("discord.gg/qxpK6PKYAD")
 		MAProfiles.DISCORD:SetSize(160, 24)
-		MAProfiles.DISCORD:SetPoint("RIGHT", MAProfiles.footer, "RIGHT", 0, 0)
+		MAProfiles.DISCORD:SetPoint("RIGHT", MAProfiles.footer, "RIGHT", -8, 0)
 		MAProfiles.DISCORD:SetAutoFocus(false)
-		local rb2 = MoveAny:CreateButton(nil, MAProfiles, true)
-		rb2:EnableMouse("true")
-		rb2:SetPoint("BOTTOMRIGHT")
-		rb2:SetSize(32, 32)
-		rb2:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
-		rb2:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
-		rb2:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-		rb2:SetScript("OnMouseDown", function(sel) MoveAny:GetParent(sel):StartSizing("BOTTOMRIGHT") end)
-		rb2:SetScript("OnMouseUp", function(sel) MoveAny:GetParent(sel):StopMovingOrSizing("BOTTOMRIGHT") end)
-		MAProfiles.SC = MoveAny:CreateUIWindowScroll(MAProfiles, "MAProfiles")
+		if MAProfiles.SkinEditBox then MAProfiles:SkinEditBox(MAProfiles.DISCORD, false) end
+		MAProfiles.SC = MAProfiles.content
 		MAProfiles.SF = MAProfiles.scrollFrame
+		MAProfiles.rowCount = 0
+		MAProfiles.profileRows = {}
+		function MAProfiles:Layout()
+			if self.SC and self.SF then
+				self.SC:SetWidth(math.max(1, self.SF:GetWidth()))
+				self.SC:SetHeight(math.max(1, (self.rowCount or 0) * 40))
+			end
+
+			self:UpdateScroll()
+		end
+
 		MAProfiles.SC:SetWidth(math.max(1, MAProfiles.SF:GetWidth()))
 		MAProfiles.SF:HookScript("OnSizeChanged", function(sel) MAProfiles.SC:SetWidth(math.max(1, sel:GetWidth())) end)
 		MAProfiles.AddProfile = MoveAny:CreateButton("MAProfiles_AddProfile", MAProfiles.header)
 		MAProfiles.AddProfile:SetPoint("LEFT", MAProfiles.header, "LEFT", 0, 0)
 		MAProfiles.AddProfile:SetSize(160, 24)
 		MAProfiles.AddProfile:SetText(MoveAny:Trans("LID_ADDPROFILE"))
+		if MAProfiles.SkinButton then MAProfiles:SkinButton(MAProfiles.AddProfile) end
 		MAProfiles.AddProfile:SetScript("OnClick", function()
 			if MAAddProfile == nil then
-				MAAddProfile = MoveAny:CreateUIWindowFrame("MAAddProfile", MoveAny:GetMainPanel())
-				MAAddProfile:SetSize(300, 130)
-				MAAddProfile:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
+				MAAddProfile = MoveAny:CreateUIWindow({
+					["name"] = "MAAddProfile",
+					["parent"] = MoveAny:GetMainPanel(),
+					["pTab"] = {"CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0},
+					["width"] = 300,
+					["height"] = 148,
+					["resizable"] = false,
+					["title"] = MoveAny:Trans("LID_ADDPROFILE"),
+					["design"] = MoveAny.GetDesign and MoveAny:GetDesign() or nil,
+					["sideTabs"] = false,
+					["blizzOptions"] = false,
+					["footerVersion"] = false,
+					["languageButton"] = false,
+					["showVersion"] = false,
+					["onClose"] = function(sel) sel:Hide() end,
+				})
+
 				MAAddProfile:SetFrameStrata("FULLSCREEN")
 				MAAddProfile:SetFrameLevel(1010)
-				MoveAny:SetClampedToScreen(MAAddProfile, true)
-				MAAddProfile:SetMovable(true)
-				MAAddProfile:EnableMouse(true)
-				MAAddProfile:RegisterForDrag("LeftButton")
-				MAAddProfile:SetScript("OnDragStart", MAAddProfile.StartMoving)
-				MAAddProfile:SetScript("OnDragStop", MAAddProfile.StopMovingOrSizing)
+				if MAAddProfile.CloseButton then MAAddProfile.CloseButton:SetFrameLevel(MAAddProfile:GetFrameLevel() + 510) end
+				HideWindowScroll(MAAddProfile, "MAAddProfile")
 				MAAddProfile.name = "NEW"
 				MAAddProfile.inheritFrom = ""
-				MAAddProfile.TitleText:SetText(MoveAny:Trans("LID_ADDPROFILE"))
-				MAAddProfile.CloseButton:SetScript("OnClick", function() MAAddProfile:Hide() end)
 				MAAddProfile.Name = CreateFrame("EditBox", "MAAddProfile_Search", MAAddProfile, "InputBoxTemplate")
-				MAAddProfile.Name:SetPoint("TOPLEFT", MAAddProfile, "TOPLEFT", 12, -26)
-				MAAddProfile.Name:SetSize(300 - 24, 24)
+				MAAddProfile.Name:SetPoint("TOPLEFT", MAAddProfile, "TOPLEFT", 14, -38)
+				MAAddProfile.Name:SetSize(300 - 28, 24)
 				MAAddProfile.Name:SetAutoFocus(false)
 				MAAddProfile.Name:SetText(MAAddProfile.name)
 				MAAddProfile.Name:SetScript("OnTextChanged", function(sel, text) MAAddProfile.name = MAAddProfile.Name:GetText() end)
+				if MAAddProfile.SkinEditBox then MAAddProfile:SkinEditBox(MAAddProfile.Name, false) end
 				local profileNames = {}
 				tinsert(profileNames, "")
 				for name, tab in pairs(MoveAny:GetProfiles()) do
 					tinsert(profileNames, name)
 				end
 
+				local sliderProfiles = nil
 				if true then
-					local sliderProfiles = nil
 					if DoesTemplateExist and DoesTemplateExist("MinimalSliderTemplate") then
 						sliderProfiles = CreateFrame("Slider", nil, MAAddProfile, "MinimalSliderTemplate")
 					elseif DoesTemplateExist and DoesTemplateExist("UISliderTemplate") then
@@ -2015,8 +2070,8 @@ function MoveAny:ShowProfiles()
 						sliderProfiles = CreateFrame("Slider", nil, MAAddProfile, "OptionsSliderTemplate")
 					end
 
-					sliderProfiles:SetSize(MAAddProfile:GetWidth() - 20, 16)
-					sliderProfiles:SetPoint("TOPLEFT", MAAddProfile, "TOPLEFT", 10, -26 - 30 - br)
+					sliderProfiles:SetSize(MAAddProfile:GetWidth() - 24, 16)
+					sliderProfiles:SetPoint("TOPLEFT", MAAddProfile, "TOPLEFT", 12, -88)
 					if sliderProfiles.Low == nil then
 						sliderProfiles.Low = sliderProfiles:CreateFontString(nil, nil, "GameFontNormal")
 						sliderProfiles.Low:SetPoint("BOTTOMLEFT", sliderProfiles, "BOTTOMLEFT", 0, -12)
@@ -2053,16 +2108,30 @@ function MoveAny:ShowProfiles()
 							sel.Text:SetText(MoveAny:Trans("LID_INHERITFROM") .. ": " .. value)
 						end
 					end)
+					if MAAddProfile.SkinSlider then MAAddProfile:SkinSlider(sliderProfiles) end
 				end
 
 				MAAddProfile.AddProfile = MoveAny:CreateReloadButton("MAAddProfile_Profiles", MAAddProfile)
-				MAAddProfile.AddProfile:SetPoint("TOPLEFT", MAAddProfile, "TOPLEFT", br, -26 - 24 - br - 30 - br)
+				MAAddProfile.AddProfile:SetPoint("BOTTOMLEFT", MAAddProfile, "BOTTOMLEFT", 12, 10)
 				MAAddProfile.AddProfile:SetSize(160, 24)
 				MAAddProfile.AddProfile:SetText(MoveAny:Trans("LID_ADD"))
+				if MAAddProfile.SkinButton then MAAddProfile:SkinButton(MAAddProfile.AddProfile) end
 				MAAddProfile.AddProfile:SetScript("PreClick", function() MoveAny:AddProfile(MAAddProfile.name, MAAddProfile.inheritFrom) end)
-			else
-				MAAddProfile:Show()
+				local origAddApply = MAAddProfile.ApplyDesign
+				function MAAddProfile:ApplyDesign()
+					origAddApply(self)
+					local p = MoveAny.UI and MoveAny.UI:GetPalette(self) or nil
+					if p and sliderProfiles then
+						if sliderProfiles.Text and (p.labelText or p.text) then sliderProfiles.Text:SetTextColor(unpack(p.labelText or p.text)) end
+						if sliderProfiles.Low and p.muted then sliderProfiles.Low:SetTextColor(unpack(p.muted)) end
+						if sliderProfiles.High and p.muted then sliderProfiles.High:SetTextColor(unpack(p.muted)) end
+					end
+				end
+
+				MAAddProfile:ApplyDesign()
 			end
+
+			MAAddProfile:Show()
 		end)
 
 		if MoveAny:CanEncodeProfiles() then
@@ -2070,6 +2139,7 @@ function MoveAny:ShowProfiles()
 			MAProfiles.ImportProfile:SetPoint("LEFT", MAProfiles.AddProfile, "RIGHT", br, 0)
 			MAProfiles.ImportProfile:SetSize(160, 24)
 			MAProfiles.ImportProfile:SetText(MoveAny:Trans("LID_IMPORT"))
+			if MAProfiles.SkinButton then MAProfiles:SkinButton(MAProfiles.ImportProfile) end
 			MAProfiles.ImportProfile:SetScript("OnClick", function() ShowImportProfile() end)
 		end
 
@@ -2077,6 +2147,7 @@ function MoveAny:ShowProfiles()
 		MAProfiles.back:SetSize(120, 24)
 		MAProfiles.back:SetPoint("LEFT", MAProfiles.footer, "LEFT", 0, 0)
 		MAProfiles.back:SetText(BACK)
+		if MAProfiles.SkinButton then MAProfiles:SkinButton(MAProfiles.back) end
 		MAProfiles.back:SetScript("OnClick", function()
 			MoveAny:SetEnabled("MAPROFILES", false)
 			MAProfiles:Hide()
@@ -2094,28 +2165,28 @@ function MoveAny:ShowProfiles()
 			row.columnCount = MoveAny:CanEncodeProfiles() and 5 or 3
 			local background = row:CreateTexture(nil, "BACKGROUND")
 			background:SetAllPoints(row)
-			local shade = index % 2 == 0 and 0.12 or 0.19
-			if name == MoveAny:GetCP() then
-				background:SetColorTexture(0.08, 0.3, 0.12, 0.85)
-			else
-				background:SetColorTexture(shade, shade, shade, 0.85)
-			end
-
+			row.bg = background
+			row.isCurrent = name == MoveAny:GetCP()
+			row.rowIndex = index
+			tinsert(MAProfiles.profileRows, row)
 			local btn = MoveAny:CreateReloadButton(name, row)
 			row.buttons[1] = btn
 			btn:SetSize(160, 24)
 			btn:SetText(name)
+			if MAProfiles.SkinButton then MAProfiles:SkinButton(btn) end
 			btn:SetScript("PreClick", function() MoveAny:SetCP(name) end)
 			if MoveAny:CanEncodeProfiles() then
 				local btnExport = MoveAny:CreateButton(name, row)
 				row.buttons[2] = btnExport
 				btnExport:SetSize(100, 24)
 				btnExport:SetText(MoveAny:Trans("LID_EXPORT"))
+				if MAProfiles.SkinButton then MAProfiles:SkinButton(btnExport) end
 				btnExport:SetScript("OnClick", function() ShowExportProfile(name) end)
 				local btnShare = MoveAny:CreateButton(name, row)
 				row.buttons[3] = btnShare
 				btnShare:SetSize(100, 24)
 				btnShare:SetText(MoveAny:Trans("LID_SHARE"))
+				if MAProfiles.SkinButton then MAProfiles:SkinButton(btnShare) end
 				btnShare:SetScript("OnClick", function() ShareProfile(name) end)
 			end
 
@@ -2124,25 +2195,35 @@ function MoveAny:ShowProfiles()
 				row.buttons[row.columnCount - 1] = btnRen
 				btnRen:SetSize(100, 24)
 				btnRen:SetText(MoveAny:Trans("LID_RENAME"))
+				if MAProfiles.SkinButton then MAProfiles:SkinButton(btnRen) end
 				btnRen:SetScript("OnClick", function()
 					if MARenameProfile == nil then
-						MARenameProfile = MoveAny:CreateUIWindowFrame("MARenameProfile", MoveAny:GetMainPanel())
-						MARenameProfile:SetSize(300, 130)
-						MARenameProfile:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
+						MARenameProfile = MoveAny:CreateUIWindow({
+							["name"] = "MARenameProfile",
+							["parent"] = MoveAny:GetMainPanel(),
+							["pTab"] = {"CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0},
+							["width"] = 300,
+							["height"] = 116,
+							["resizable"] = false,
+							["title"] = MoveAny:Trans("LID_RENAME"),
+							["design"] = MoveAny.GetDesign and MoveAny:GetDesign() or nil,
+							["sideTabs"] = false,
+							["blizzOptions"] = false,
+							["footerVersion"] = false,
+							["languageButton"] = false,
+							["showVersion"] = false,
+							["onClose"] = function(sel) sel:Hide() end,
+						})
+
 						MARenameProfile:SetFrameStrata("FULLSCREEN")
 						MARenameProfile:SetFrameLevel(1010)
-						MoveAny:SetClampedToScreen(MARenameProfile, true)
-						MARenameProfile:SetMovable(true)
-						MARenameProfile:EnableMouse(true)
-						MARenameProfile:RegisterForDrag("LeftButton")
-						MARenameProfile:SetScript("OnDragStart", MARenameProfile.StartMoving)
-						MARenameProfile:SetScript("OnDragStop", MARenameProfile.StopMovingOrSizing)
-						MARenameProfile.TitleText:SetText(MoveAny:Trans("LID_RENAME"))
-						MARenameProfile.CloseButton:SetScript("OnClick", function() MARenameProfile:Hide() end)
+						if MARenameProfile.CloseButton then MARenameProfile.CloseButton:SetFrameLevel(MARenameProfile:GetFrameLevel() + 510) end
+						HideWindowScroll(MARenameProfile, "MARenameProfile")
 						MARenameProfile.Name = CreateFrame("EditBox", "MARenameProfile_Search", MARenameProfile, "InputBoxTemplate")
-						MARenameProfile.Name:SetPoint("TOPLEFT", MARenameProfile, "TOPLEFT", 12, -26)
-						MARenameProfile.Name:SetSize(300 - 24, 24)
+						MARenameProfile.Name:SetPoint("TOPLEFT", MARenameProfile, "TOPLEFT", 14, -38)
+						MARenameProfile.Name:SetSize(300 - 28, 24)
 						MARenameProfile.Name:SetAutoFocus(false)
+						if MARenameProfile.SkinEditBox then MARenameProfile:SkinEditBox(MARenameProfile.Name, false) end
 						MARenameProfile.Name:SetScript("OnTextChanged", function()
 							MARenameProfile.name = MARenameProfile.Name:GetText()
 							local profiles = MoveAny:GetProfiles()
@@ -2151,9 +2232,10 @@ function MoveAny:ShowProfiles()
 						end)
 
 						MARenameProfile.RenameProfile = MoveAny:CreateReloadButton("MARenameProfile_Profiles", MARenameProfile, false)
-						MARenameProfile.RenameProfile:SetPoint("TOPLEFT", MARenameProfile, "TOPLEFT", br, -26 - 24 - br - 30 - br)
+						MARenameProfile.RenameProfile:SetPoint("BOTTOMLEFT", MARenameProfile, "BOTTOMLEFT", 12, 10)
 						MARenameProfile.RenameProfile:SetSize(160, 24)
 						MARenameProfile.RenameProfile:SetText(MoveAny:Trans("LID_RENAME"))
+						if MARenameProfile.SkinButton then MARenameProfile:SkinButton(MARenameProfile.RenameProfile) end
 						MARenameProfile.RenameProfile:SetScript("PreClick", function()
 							if MARenameProfile.oldname ~= MARenameProfile.name then
 								MoveAny:RenameProfile(MARenameProfile.oldname, MARenameProfile.name)
@@ -2161,13 +2243,14 @@ function MoveAny:ShowProfiles()
 								MoveAny:ERR("[RENAME PROFILE] New name is same as old name.")
 							end
 						end)
-					else
-						MARenameProfile:Show()
+
+						MARenameProfile:ApplyDesign()
 					end
 
 					MARenameProfile.oldname = name
 					MARenameProfile.name = name
 					MARenameProfile.Name:SetText(name)
+					MARenameProfile:Show()
 				end)
 			end
 
@@ -2176,6 +2259,7 @@ function MoveAny:ShowProfiles()
 				row.buttons[row.columnCount] = btnRem
 				btnRem:SetSize(100, 24)
 				btnRem:SetText(MoveAny:Trans("LID_REMOVE"))
+				if MAProfiles.SkinButton then MAProfiles:SkinButton(btnRem) end
 				btnRem:SetScript("PreClick", function() MoveAny:RemoveProfile(name) end)
 			end
 
@@ -2196,17 +2280,38 @@ function MoveAny:ShowProfiles()
 			index = index + 1
 		end
 
-		MAProfiles.SC:SetHeight(math.max(1, index * 40))
-		if MAProfiles.scrollBox then MAProfiles.scrollBox:FullUpdate(ScrollBoxConstants.UpdateImmediately) end
+		MAProfiles.rowCount = index
+		local origProfilesApply = MAProfiles.ApplyDesign
+		function MAProfiles:ApplyDesign()
+			origProfilesApply(self)
+			local p = MoveAny.UI and MoveAny.UI:GetPalette(self) or nil
+			for _, row in ipairs(self.profileRows or {}) do
+				if row.bg then
+					if row.isCurrent then
+						local col = p and p.cardSelected or {0.08, 0.3, 0.12, 0.85}
+						row.bg:SetColorTexture(unpack(col))
+					elseif row.rowIndex % 2 == 0 then
+						local col = p and p.rowEven or {0.12, 0.12, 0.12, 0.85}
+						row.bg:SetColorTexture(unpack(col))
+					else
+						local col = p and p.rowOdd or {0.19, 0.19, 0.19, 0.85}
+						row.bg:SetColorTexture(unpack(col))
+					end
+				end
+			end
+		end
+
+		MAProfiles:ApplyDesign()
+		MAProfiles:Layout()
 		MAProfiles:HookScript("OnSizeChanged", function(sel) sel:UpdateBodyLayout() end)
 		local dbp1, _, dbp3, dbp4, dbp5 = MoveAny:GetElePoint("MALock")
 		if dbp1 and dbp3 then
 			MAProfiles:ClearAllPoints()
 			MAProfiles:SetPoint(dbp1, MoveAny:GetMainPanel(), dbp3, dbp4, dbp5)
 		end
-	else
-		MAProfiles:Show()
 	end
+
+	MAProfiles:Show()
 end
 
 local hookedRep = false

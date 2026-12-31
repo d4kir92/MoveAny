@@ -657,10 +657,19 @@ function D4:CreateUIWindowFrame(name, parent, templates)
     return win
 end
 
+local function HasSideTabsWindow()
+    for win in pairs(UI.windows) do
+        if win.sideTabs == true then return true end
+    end
+
+    return false
+end
+
 local function IsSettingsWindow(tab)
     if type(tab) ~= "table" then return false end
     if tab.sideTabs == false then return false end
     if tab.sideTabs == true then return true end
+    if HasSideTabsWindow() then return false end
     if tab.parent ~= nil and tab.parent ~= UIParent then return false end
     local name = tab.name
     if type(name) ~= "string" or name == "" then return false end
@@ -897,7 +906,9 @@ function D4:InitAddonDesign(opts)
         })
     end
 
-    return self:GetDesign()
+    local current = self:GetDesign()
+    if UI.PALETTES[current] ~= nil then UI.design = current end
+    return current
 end
 
 function UI.WindowMixin:SyncDesignControl(value)
@@ -1259,7 +1270,8 @@ function D4:CreateUIWindow(tab)
     win.searching = false
     win.pages = tab.pages == true or tab.navigation == "pages"
     win.navWidth = tab.navWidth
-    win.design = (type(tab.design) == "string" and UI.PALETTES[tab.design] ~= nil) and tab.design or "forever"
+    local fallbackDesign = (type(UI.design) == "string" and UI.PALETTES[UI.design] ~= nil) and UI.design or (D4.GetDesign and D4:GetDesign())
+    win.design = (type(tab.design) == "string" and UI.PALETTES[tab.design] ~= nil) and tab.design or (type(fallbackDesign) == "string" and UI.PALETTES[fallbackDesign] ~= nil and fallbackDesign) or "forever"
     if type(tab.design) == "string" and UI.PALETTES[tab.design] ~= nil then UI.design = win.design end
     UI.windows[win] = true
     win.activePage = nil
