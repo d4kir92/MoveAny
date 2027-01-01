@@ -2718,10 +2718,11 @@ function MoveAny:RegisterWidgetRaw(tab)
 	local ma_secure = secure
 	local bToSmall = false
 	if sw or sh then bToSmall = true end
-	sw = sw or frame:GetWidth()
-	sh = sh or frame:GetHeight()
-	sw = MoveAny:MathR(sw)
-	sh = MoveAny:MathR(sh)
+	local rawW = sw or frame:GetWidth()
+	local rawH = sh or frame:GetHeight()
+	local hasValidSize = MoveAny:CanAccessValues(rawW, rawH) and type(rawW) == "number" and type(rawH) == "number"
+	sw = hasValidSize and MoveAny:MathR(rawW) or 0
+	sh = hasValidSize and MoveAny:MathR(rawH) or 0
 	if (not tab.active or tab.active()) and MoveAny:GetElePoint(name) == nil then
 		local an, parent, re, px, py = frame:GetPoint()
 		local fl, fb = frame:GetLeft(), frame:GetBottom()
@@ -2745,17 +2746,40 @@ function MoveAny:RegisterWidgetRaw(tab)
 	local osw, osh = MoveAny:GetEleSize(name)
 	if tab.resizable and osw and osh and osw > 0 and osh > 0 then
 		sw, sh = osw, osh
-	elseif osw ~= sw or osh ~= sh then
+		hasValidSize = true
+	elseif hasValidSize and (osw ~= sw or osh ~= sh) then
 		MoveAny:SetEleSize(name, sw, sh)
 	end
 	if tab.fixedMoverSize then MoveAny:SafeAnchorDrag(MoveAny:GetDragFromName(name), frame, posx, posy) end
 	local pointFunc = "SetPoint"
 	if frame.SetPointBase then pointFunc = "SetPointBase" end
+	local pendingLayoutPoint = false
+	local function ReapplyPointAfterLayout()
+		pendingLayoutPoint = false
+		if elesetpoint or tab.active and not tab.active() then return end
+		if ma_secure then return end
+		elesetpoint = true
+		local dbp1, _, dbp3, dbp4, dbp5 = MoveAny:GetElePoint(name)
+		if dbp1 and dbp3 then MoveAny:SetPoint(frame, dbp1, nil, dbp3, dbp4, dbp5) end
+		if frame == MAMenuBar then MoveAny:UpdateActionBar(frame, "RegisterWidget sel == MAMenuBar") end
+		elesetpoint = false
+		if tab.onPositionChanged then tab.onPositionChanged(frame) end
+	end
+
 	hooksecurefunc(frame, pointFunc, function(sel, p1, p2, p3, p4, p5)
 		if tab.active then MoveAny:UpdateEditorVisibility() end
 
 		if elesetpoint or tab.active and not tab.active() then return end
 		if not ma_secure then
+			if sel.system ~= nil and EditModeManagerFrame and EditModeManagerFrame.layoutApplyInProgress then
+				if not pendingLayoutPoint then
+					pendingLayoutPoint = true
+					MoveAny:After(0, ReapplyPointAfterLayout, "RegisterWidget LayoutPoint")
+				end
+
+				return
+			end
+
 			if not movableSetup and not (InCombatLockdown() and sel.IsProtected and sel:IsProtected()) then
 				movableSetup = true
 				pcall(function()
@@ -2807,6 +2831,7 @@ function MoveAny:RegisterWidgetRaw(tab)
 		if tab.active and not tab.active() then return end
 		local icl = InCombatLockdown()
 		if icl and sel:IsProtected() then return false end
+		if not MoveAny:CanAccessValues(scale) then return end
 		if ma_setscale_ele[sel] then return end
 		ma_setscale_ele[sel] = true
 		local newScale = MoveAny:GetEleScale(name) or 1
@@ -2826,35 +2851,39 @@ function MoveAny:RegisterWidgetRaw(tab)
 	hooksecurefunc(frame, "SetSize", function(sel, w, h)
 		if tab.fixedMoverSize then return end
 		if InCombatLockdown() and sel:IsProtected() then return false end
+		if not MoveAny:CanAccessValues(w, h) or type(w) ~= "number" or type(h) ~= "number" then return end
 		local isToSmall = false
 		local df = MoveAny:GetDragFromName(name)
-		if df.SetSize then df:SetSize(w, h) end
-		if w < sw then
+		if df and df.SetSize then df:SetSize(w, h) end
+		if hasValidSize and w < sw then
 			w = sw
 			isToSmall = true
 		end
 
-		if h < sh then
+		if hasValidSize and h < sh then
 			h = sh
 			isToSmall = true
 		end
 
 		if bToSmall and isToSmall then
-			if df.SetSize then df:SetSize(w, h) end
+			if df and df.SetSize then df:SetSize(w, h) end
 			if sel.SetSize then sel:SetSize(w, h) end
 		end
 	end)
 
 	MoveAny:SafeExec(frame, function()
-		if not tab.fixedMoverSize then frame:SetSize(sw, sh) end
+		if not tab.fixedMoverSize and hasValidSize and (bToSmall or tab.resizable or frame.system == nil) then frame:SetSize(sw, sh) end
 		local eleScale = MoveAny:GetEleScale(name)
-		if (not tab.active or tab.active()) and eleScale and eleScale > 0 then (frame.SetScaleBase or frame.SetScale)(frame, eleScale) end
+		if (not tab.active or tab.active()) and eleScale and eleScale > 0 then
+			local curScale = frame.GetScale and frame:GetScale()
+			if not (curScale and MoveAny:CanAccessValues(curScale) and math.abs(curScale - eleScale) < 0.0001) then (frame.SetScaleBase or frame.SetScale)(frame, eleScale) end
+		end
 	end, "RegisterWidget SetScale " .. tostring(name))
 
 	MoveAny:ApplyEleLayer(name, frame)
 	local dragframe = MoveAny:GetDragFromName(name)
 	if name == "StaticPopup1" then dragframe:SetScale(frame:GetEffectiveScale() / dragframe:GetParent():GetEffectiveScale()) end
-	dragframe:SetSize(sw, sh)
+	if hasValidSize then dragframe:SetSize(sw, sh) end
 	MoveAny:SafeAnchorDrag(dragframe, frame, posx, posy)
 	if MoveAny:GetEleOption(name, "Hide", false, "Hide3") then
 		MoveAny:HideFrame(frame)
@@ -2869,6 +2898,7 @@ function MoveAny:RegisterWidgetRaw(tab)
 		local updatingSize = false
 		local function UpdateMoverSize(width, height)
 			if updatingSize then return end
+			if not MoveAny:CanAccessValues(width, height) or type(width) ~= "number" or type(height) ~= "number" then return end
 			updatingSize = true
 			dragframe:SetSize(width + (cright or 0) - (cleft or 0), height + (ctop or 0) - (cbottom or 0))
 			updatingSize = false

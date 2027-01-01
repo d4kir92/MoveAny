@@ -27,6 +27,12 @@ local function SetupStanceButton(bb, stanceBar)
 	return true
 end
 
+local function HasCustomStanceSpacing()
+	local opts = MoveAny:GetEleOptions("StanceBarAnchor", "StanceBarSpacing")
+	local spacing = opts and opts["SPACING"]
+	return spacing ~= nil and tonumber(spacing) ~= 2
+end
+
 function MoveAny:UpdateStanceBar()
 	if MoveAny:IsEditModeConflict("StanceBarAnchor") then return end
 	if _G["StanceButton" .. 1] then btnsize = _G["StanceButton" .. 1]:GetSize() end
@@ -34,8 +40,13 @@ function MoveAny:UpdateStanceBar()
 	local stanceBar = _G["StanceBar"]
 	if stanceBar and cou and stanceBarCount ~= cou then
 		local deferred = false
+		local isEditModeBar = stanceBar.actionButtons ~= nil
 		MoveAny:ResetAbBtns(stanceBar)
-		if cou ~= 10 then
+		if isEditModeBar then
+			for i, v in pairs(stanceBar.actionButtons) do
+				if i <= cou then MoveAny:AddAbBtns(stanceBar, v) end
+			end
+		elseif cou ~= 10 then
 			for i = 1, cou do
 				local bb = _G["StanceButton" .. i]
 				if bb then
@@ -51,8 +62,13 @@ function MoveAny:UpdateStanceBar()
 			stanceBarCount = cou
 		end
 
-		if MoveAny:CanModify(stanceBar) then stanceBar:SetSize(cou * btnsize, btnsize) end
-		if MoveAny.UpdateActionBar then MoveAny:UpdateActionBar(stanceBar, "UpdateStanceBar") end
+		if not isEditModeBar then
+			if MoveAny:CanModify(stanceBar) then stanceBar:SetSize(cou * btnsize, btnsize) end
+			if MoveAny.UpdateActionBar then MoveAny:UpdateActionBar(stanceBar, "UpdateStanceBar") end
+		elseif MoveAny.UpdateActionBar and HasCustomStanceSpacing() then
+			MoveAny:UpdateActionBar(stanceBar, "UpdateStanceBar")
+		end
+
 		if LibStub then
 			local MSQ = LibStub("Masque", true)
 			if MSQ then
@@ -61,7 +77,7 @@ function MoveAny:UpdateStanceBar()
 					MSQ:Register("MoveAny Blizzard Action Bars", function() end, {})
 				end
 
-				local abtns = MoveAny:GetAbBtns(StanceBar)
+				local abtns = MoveAny:GetAbBtns(stanceBar)
 				for y = 1, #abtns do
 					local btn = abtns[y]
 					if btn then
@@ -145,9 +161,25 @@ function MoveAny:InitStanceBar()
 		end
 
 		local setStanceBarPoint = false
-		local function ApplyStanceBarPoint()
+		local pendingStanceBarPoint = false
+		local ApplyStanceBarPoint
+		local function ApplyStanceBarPointAfterLayout()
+			pendingStanceBarPoint = false
+			ApplyStanceBarPoint()
+		end
+
+		ApplyStanceBarPoint = function()
 			if setStanceBarPoint then return end
 			if MoveAny:IsEditModeConflict("StanceBarAnchor") then return end
+			if EditModeManagerFrame and EditModeManagerFrame.layoutApplyInProgress then
+				if not pendingStanceBarPoint then
+					pendingStanceBarPoint = true
+					MoveAny:After(0, ApplyStanceBarPointAfterLayout, "StanceBar LayoutPoint")
+				end
+
+				return
+			end
+
 			setStanceBarPoint = true
 			MoveAny:GetEleOptions("StanceBarAnchor")["ORIENTATION"] = MoveAny:GetEleOptions("StanceBarAnchor")["ORIENTATION"] or "CENTERED"
 			local orientation = MoveAny:GetEleOptions("StanceBarAnchor")["ORIENTATION"]
@@ -170,9 +202,11 @@ function MoveAny:InitStanceBar()
 			hooksecurefunc(stanceBar, stanceBar.SetPointBase and "SetPointBase" or "SetPoint", ApplyStanceBarPoint)
 			hooksecurefunc(stanceBarAnchor, "SetScale", function(sel, scale)
 				if MoveAny:IsEditModeConflict("StanceBarAnchor") then return end
-				if type(scale) ~= "number" or scale <= 0 then return end
+				if not MoveAny:CanAccessValues(scale) or type(scale) ~= "number" or scale <= 0 then return end
 				local function applyScale()
 					if MoveAny:IsEditModeConflict("StanceBarAnchor") or not MoveAny:CanModify(stanceBar) then return end
+					local cur = stanceBar.GetScale and stanceBar:GetScale()
+					if cur and MoveAny:CanAccessValues(cur) and math.abs(cur - scale) < 0.0001 then return end
 					(stanceBar.SetScaleBase or stanceBar.SetScale)(stanceBar, scale)
 				end
 
@@ -205,7 +239,7 @@ function MoveAny:InitStanceBar()
 
 		if MoveAny.UpdateActionBar then
 			MoveAny:AddBarName(stanceBar, "StanceBar")
-			MoveAny:UpdateActionBar(stanceBar, "InitStanceBar")
+			if not stanceBar.actionButtons or HasCustomStanceSpacing() then MoveAny:UpdateActionBar(stanceBar, "InitStanceBar") end
 		end
 	end
 end

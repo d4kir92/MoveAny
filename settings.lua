@@ -70,8 +70,14 @@ function MoveAny:SetPoint(window, p1, p2, p3, p4, p5)
 	end
 
 	sptab[window] = sptab[window] or false
-	local protected = InCombatLockdown() and window.IsProtected and window:IsProtected()
-	if not protected then
+	local canModify
+	if MoveAny.CanModify then
+		canModify = MoveAny:CanModify(window)
+	else
+		canModify = not (InCombatLockdown() and window.IsProtected and window:IsProtected())
+	end
+
+	if canModify then
 		local ok = pcall(ApplySetPointNow, window, p1, p2, p3, p4, p5)
 		if ok then return true end
 		sptab[window] = false
@@ -5159,13 +5165,30 @@ function MoveAny:LoadAddon()
 					if not petFrameHooked then
 						petFrameHooked = true
 						local secureFlagPetFrame = false
+						local pendingPetPoint = false
+						local function ApplyPetFramePoint()
+							pendingPetPoint = false
+							if secureFlagPetFrame then return end
+							if MoveAny:IsEditModeConflict("MAPetFrame") then return end
+							secureFlagPetFrame = true
+							MoveAny:SetPoint(PetFrame, "CENTER", maPetFrame, "CENTER", 0, 0)
+							secureFlagPetFrame = false
+						end
+
 						local petPointFunc = PetFrame.SetPointBase and "SetPointBase" or "SetPoint"
 						hooksecurefunc(PetFrame, petPointFunc, function(sel, ...)
 							if secureFlagPetFrame then return end
 							if MoveAny:IsEditModeConflict("MAPetFrame") then return end
-							secureFlagPetFrame = true
-							MoveAny:SetPoint(sel, "CENTER", maPetFrame, "CENTER", 0, 0)
-							secureFlagPetFrame = false
+							if EditModeManagerFrame and EditModeManagerFrame.layoutApplyInProgress then
+								if not pendingPetPoint then
+									pendingPetPoint = true
+									MoveAny:After(0, ApplyPetFramePoint, "PetFrame LayoutPoint")
+								end
+
+								return
+							end
+
+							ApplyPetFramePoint()
 						end)
 					end
 
