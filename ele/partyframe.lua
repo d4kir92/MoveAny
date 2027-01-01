@@ -1,5 +1,4 @@
 local _, MoveAny = ...
-local hooksecurefunc = MoveAny.hooksecurefunc
 local TOOLTIP_PROXY_NAME = "MAPartyMemberBuffTooltip"
 local tooltipHooksInstalled = false
 local tooltipProxyHooksInstalled = false
@@ -104,7 +103,7 @@ local function ApplyPartyBuffTooltipState()
 end
 
 local function IsScaledBuffTooltipOwner(frame)
-	if type(frame) ~= "table" or frame.GetEffectiveScale == nil then return false end
+	if type(frame) ~= "table" or (frame.IsForbidden and frame:IsForbidden()) or frame.GetEffectiveScale == nil then return false end
 	if PartyFrame and frame.GetParent and frame:GetParent() == PartyFrame then return MoveAny:IsEnabled("PARTYFRAME", false) end
 	if PetFrame and frame == PetFrame then return MoveAny:IsEnabled("MAPETFRAME", false) end
 	local name = frame.GetName and frame:GetName()
@@ -115,13 +114,14 @@ end
 function MoveAny:InitPartyMemberBuffTooltipHooks()
 	if tooltipHooksInstalled or not PartyMemberBuffTooltip then return end
 	tooltipHooksInstalled = true
-	hooksecurefunc(PartyMemberBuffTooltip, "SetPoint", function(sel, point, relativeTo, relativePoint, xOfs, yOfs)
+	_G.hooksecurefunc(PartyMemberBuffTooltip, "SetPoint", function(sel, point, relativeTo, relativePoint, xOfs, yOfs)
 		if inTooltipSetPoint then return end
 		if tooltipActive then
 			ApplyPartyBuffTooltipPosition()
 			return
 		end
 
+		if not MoveAny:CanAccessValues(point, relativeTo, relativePoint, xOfs, yOfs) then return end
 		if type(point) ~= "string" or type(relativePoint) ~= "string" or type(xOfs) ~= "number" or type(yOfs) ~= "number" then return end
 		if not IsScaledBuffTooltipOwner(relativeTo) then return end
 		local ownerScale = relativeTo:GetEffectiveScale()
@@ -135,24 +135,24 @@ function MoveAny:InitPartyMemberBuffTooltipHooks()
 		inTooltipSetPoint = false
 	end)
 
-	hooksecurefunc(PartyMemberBuffTooltip, "SetScale", function()
+	_G.hooksecurefunc(PartyMemberBuffTooltip, "SetScale", function()
 		if tooltipActive and not inTooltipSetScale then ApplyPartyBuffTooltipScale() end
 	end)
 
-	hooksecurefunc(PartyMemberBuffTooltip, "SetAlpha", function()
+	_G.hooksecurefunc(PartyMemberBuffTooltip, "SetAlpha", function()
 		if tooltipActive and not inTooltipSetAlpha then ApplyPartyBuffTooltipAlpha() end
 	end)
 
-	hooksecurefunc(PartyMemberBuffTooltip, "Show", function(sel)
+	_G.hooksecurefunc(PartyMemberBuffTooltip, "Show", function(sel)
 		if IsPartyBuffTooltipHidden() then sel:Hide() end
 	end)
 
 	if PartyMemberBuffTooltip.UpdateTooltip then
-		hooksecurefunc(PartyMemberBuffTooltip, "UpdateTooltip", function()
+		_G.hooksecurefunc(PartyMemberBuffTooltip, "UpdateTooltip", function()
 			if tooltipActive then ApplyPartyBuffTooltipState() end
 		end)
 	elseif type(PartyMemberBuffTooltip_Update) == "function" then
-		hooksecurefunc("PartyMemberBuffTooltip_Update", function()
+		_G.hooksecurefunc("PartyMemberBuffTooltip_Update", function()
 			if tooltipActive then ApplyPartyBuffTooltipState() end
 		end)
 	end
@@ -174,15 +174,15 @@ function MoveAny:InitPartyMemberBuffTooltipMover()
 
 	if not tooltipProxyHooksInstalled then
 		tooltipProxyHooksInstalled = true
-		hooksecurefunc(proxy, "SetPoint", function()
+		_G.hooksecurefunc(proxy, "SetPoint", function()
 			if tooltipActive and PartyMemberBuffTooltip:IsShown() then ApplyPartyBuffTooltipPosition() end
 		end)
 
-		hooksecurefunc(proxy, "SetScale", function()
+		_G.hooksecurefunc(proxy, "SetScale", function()
 			if tooltipActive then ApplyPartyBuffTooltipScale() end
 		end)
 
-		hooksecurefunc(proxy, "SetAlpha", function()
+		_G.hooksecurefunc(proxy, "SetAlpha", function()
 			if not tooltipActive then return end
 			if IsPartyBuffTooltipHidden() then
 				PartyMemberBuffTooltip:Hide()
@@ -191,15 +191,15 @@ function MoveAny:InitPartyMemberBuffTooltipMover()
 			end
 		end)
 
-		hooksecurefunc(proxy, "EnableMouse", function()
+		_G.hooksecurefunc(proxy, "EnableMouse", function()
 			if tooltipActive then ApplyPartyBuffTooltipMouse() end
 		end)
 
-		hooksecurefunc(proxy, "SetFrameStrata", function()
+		_G.hooksecurefunc(proxy, "SetFrameStrata", function()
 			if tooltipActive then ApplyPartyBuffTooltipLayer() end
 		end)
 
-		hooksecurefunc(proxy, "SetFrameLevel", function()
+		_G.hooksecurefunc(proxy, "SetFrameLevel", function()
 			if tooltipActive then ApplyPartyBuffTooltipLayer() end
 		end)
 	end
@@ -265,6 +265,28 @@ function MoveAny:InitPartyMemberMovers()
 		partyMemberMoversInitialized = true
 		local busy = false
 		local pending = false
+		local function ApplyNow()
+			for memberFrame in PartyFrame.PartyMemberFramePool:EnumerateActive() do
+				local proxy = partyMemberProxies[memberFrame.layoutIndex]
+				if proxy then
+					local pScaleVal = proxy:GetScale()
+					if MoveAny:CanAccessValues(pScaleVal) and type(pScaleVal) == "number" and pScaleVal > 0 then memberFrame:SetScale(pScaleVal) end
+					memberFrame:SetAlpha(proxy:GetAlpha())
+					memberFrame:ClearAllPoints()
+					memberFrame:SetPoint("TOPLEFT", proxy, "TOPLEFT", 0, 0)
+					local mEff, pEff = memberFrame:GetEffectiveScale(), proxy:GetEffectiveScale()
+					local mw, mh = memberFrame:GetWidth(), memberFrame:GetHeight()
+					local pw, ph = proxy:GetWidth(), proxy:GetHeight()
+					if MoveAny:CanAccessValues(mEff, pEff, mw, mh, pw, ph) and type(mEff) == "number" and type(pEff) == "number" and pEff > 0 and type(mw) == "number" and type(mh) == "number" and type(pw) == "number" and type(ph) == "number" then
+						local ratio = mEff / pEff
+						local w = mw * ratio
+						local h = mh * ratio
+						if w > 0 and h > 0 and (math.abs(pw - w) > 0.5 or math.abs(ph - h) > 0.5) then proxy:SetSize(w, h) end
+					end
+				end
+			end
+		end
+
 		local function Apply()
 			if busy or not MoveAny:IsEnabled("PARTYMEMBERFRAMES", false) or MoveAny:IsRaidStylePartyFrames() then return end
 			if InCombatLockdown() then
@@ -274,40 +296,27 @@ function MoveAny:InitPartyMemberMovers()
 
 			pending = false
 			busy = true
-			for memberFrame in PartyFrame.PartyMemberFramePool:EnumerateActive() do
-				local proxy = partyMemberProxies[memberFrame.layoutIndex]
-				if proxy then
-					memberFrame:SetScale(proxy:GetScale())
-					memberFrame:SetAlpha(proxy:GetAlpha())
-					memberFrame:ClearAllPoints()
-					memberFrame:SetPoint("TOPLEFT", proxy, "TOPLEFT", 0, 0)
-					local ratio = memberFrame:GetEffectiveScale() / proxy:GetEffectiveScale()
-					local w = memberFrame:GetWidth() * ratio
-					local h = memberFrame:GetHeight() * ratio
-					if w > 0 and h > 0 and (math.abs(proxy:GetWidth() - w) > 0.5 or math.abs(proxy:GetHeight() - h) > 0.5) then proxy:SetSize(w, h) end
-				end
-			end
-
+			pcall(ApplyNow)
 			busy = false
 		end
 
 		for i, proxy in ipairs(partyMemberProxies) do
-			hooksecurefunc(proxy, "SetAlpha", function(sel, alpha)
+			_G.hooksecurefunc(proxy, "SetAlpha", function(sel, alpha)
 				if not MoveAny:IsEnabled("PARTYMEMBERFRAMES", false) then return end
 				for memberFrame in PartyFrame.PartyMemberFramePool:EnumerateActive() do
 					if memberFrame.layoutIndex == i then memberFrame:SetAlpha(alpha) end
 				end
 			end)
 
-			hooksecurefunc(proxy, "SetScale", Apply)
+			_G.hooksecurefunc(proxy, "SetScale", Apply)
 		end
 
-		hooksecurefunc(PartyFrame, "Layout", Apply)
-		hooksecurefunc(PartyFrame, "InitializePartyMemberFrames", Apply)
-		hooksecurefunc(PartyFrame, "UpdatePartyFrames", Apply)
+		_G.hooksecurefunc(PartyFrame, "Layout", Apply)
+		_G.hooksecurefunc(PartyFrame, "InitializePartyMemberFrames", Apply)
+		_G.hooksecurefunc(PartyFrame, "UpdatePartyFrames", Apply)
 		local combatFrame = CreateFrame("Frame")
 		MoveAny:RegisterEvent(combatFrame, "PLAYER_REGEN_ENABLED")
-		MoveAny:OnEvent(combatFrame, function() if pending then Apply() end end, "PartyMemberMovers")
+		combatFrame:SetScript("OnEvent", function() if pending then Apply() end end)
 		MoveAny.ApplyPartyMemberMovers = Apply
 	end
 

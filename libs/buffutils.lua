@@ -1,5 +1,4 @@
 local _, MoveAny = ...
-local hooksecurefunc = MoveAny.hooksecurefunc
 local buffsDelay = 0.1
 local weakMeta = {__mode = "k"}
 local ma_bb_set_scale = setmetatable({}, weakMeta)
@@ -133,6 +132,7 @@ end
 local function ReadIconTextureId(icon)
     local id = icon:GetTexture()
     if type(id) ~= "number" then return nil end
+    if MoveAny.CanAccessValue and not MoveAny:CanAccessValue(id) then return nil end
 
     return id
 end
@@ -264,7 +264,10 @@ local collapseHooked = setmetatable({}, weakMeta)
 local collapseInfo = setmetatable({}, weakMeta)
 local function IsCollapseBtnAtPoint(cb, p1, root, p3, px, py)
     local cp1, cp2, cp3, cp4, cp5 = cb:GetPoint()
-    return cp1 == p1 and cp2 == root and cp3 == p3 and cp4 == px and cp5 == py
+    if cp1 ~= p1 or cp2 ~= root or cp3 ~= p3 then return false end
+    if type(cp4) ~= "number" or type(cp5) ~= "number" then return false end
+    if MoveAny.CanAccessValues and not MoveAny:CanAccessValues(cp4, cp5) then return false end
+    return math.abs(cp4 - px) <= 0.05 and math.abs(cp5 - py) <= 0.05
 end
 
 local function SetCollapseBtnPoint(cb, p1, root, p3, px, py)
@@ -389,11 +392,15 @@ function MoveAny:LayoutAuraGrid(root, ele, prefix, globalPrefix)
 
         if gridHooked[btn] == nil then
             gridHooked[btn] = true
-            hooksecurefunc(btn, "SetPoint", function(sel) ApplyAuraGrid(sel) end)
+            _G.hooksecurefunc(btn, "SetPoint", function(sel) ApplyAuraGrid(sel) end)
         end
 
         if MoveAny.RegisterChildAlphaFrame then MoveAny:RegisterChildAlphaFrame(btn, root) end
         ApplyAuraGrid(btn)
+    end
+
+    for i = #gridList + 1, #gridEntryPool do
+        gridEntryPool[i].btn = nil
     end
 
     local cb = root.CollapseAndExpandButton
@@ -411,7 +418,7 @@ function MoveAny:LayoutAuraGrid(root, ele, prefix, globalPrefix)
 
         if collapseHooked[cb] == nil then
             collapseHooked[cb] = true
-            hooksecurefunc(cb, "SetPoint", function(sel) ApplyCollapseButton(sel) end)
+            _G.hooksecurefunc(cb, "SetPoint", function(sel) ApplyCollapseButton(sel) end)
         end
 
         if MoveAny.RegisterChildAlphaFrame then MoveAny:RegisterChildAlphaFrame(cb, root) end
@@ -477,11 +484,12 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
             end
         end
 
+        local weakK = {__mode = "k"}
         local buffSize = nil
-        local added = {}
-        local hooked = {}
-        local busy = {}
-        local active = {}
+        local added = setmetatable({}, weakK)
+        local hooked = setmetatable({}, weakK)
+        local busy = setmetatable({}, weakK)
+        local active = setmetatable({}, weakK)
         local inUpdate = false
         local function PositionAuraButton(sel)
             if sel == nil or busy[sel] or not MoveAny:IsEnabled(enableKey, false) then return end
@@ -489,10 +497,11 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
             if idx == nil then return end
             if sel.IsShown and not sel:IsShown() then return end
             if sel.IsProtected and InCombatLockdown() and sel:IsProtected() then return end
-            local sz = SafeSize(sel) or buffSize or 21
-            if buffSize == nil then buffSize = sz end
+            local realSz = SafeSize(sel)
+            if buffSize == nil and realSz then buffSize = realSz end
+            local sz = realSz or buffSize or 21
             if sz < 10 then sz = 10 end
-            local stepW = buffSize
+            local stepW = buffSize or sz
             if stepW < 10 then stepW = sz end
             local mode = MoveAny:GetEleOption(moverName, configPrefix .. "MODE", 0)
             local limit = MoveAny:GetEleOption(moverName, configPrefix .. "LIMIT", 10)
@@ -510,14 +519,14 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
             if okSame and same then return end
             busy[sel] = true
             pcall(SetAuraButtonPoint, sel, frame, posX, posY)
-            busy[sel] = false
+            busy[sel] = nil
         end
 
-        function frame:Update(from)
+        function frame:Update(from, preList)
             if inUpdate or not MoveAny:IsEnabled(enableKey, false) then return end
             if targetFrame == nil then return end
             inUpdate = true
-            local list = MoveAny[updateFunction]()
+            local list = preList or MoveAny[updateFunction]()
             wipe(active)
             for i, bb in ipairs(list) do
                 if bb then
@@ -525,7 +534,7 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
                     added[bb] = i
                     if hooked[bb] == nil then
                         hooked[bb] = true
-                        hooksecurefunc(bb, "SetPoint", function(sel) PositionAuraButton(sel) end)
+                        _G.hooksecurefunc(bb, "SetPoint", function(sel) PositionAuraButton(sel) end)
                     end
 
                     if MoveAny.RegisterChildAlphaFrame then MoveAny:RegisterChildAlphaFrame(bb, frame) end
@@ -542,8 +551,17 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
 
         local function RefreshAll(from)
             if not MoveAny:IsEnabled(enableKey, false) then return end
-            frame:UpdateScaleAndAlpha()
-            frame:Update(from)
+            local list = MoveAny[updateFunction]()
+            local scale = frame:GetScale()
+            local alpha = frame:GetAlpha()
+            for _, bb in pairs(list) do
+                if bb then
+                    if not (bb.IsProtected and InCombatLockdown() and bb:IsProtected()) then bb:SetScale(scale) end
+                    bb:SetAlpha(alpha)
+                end
+            end
+
+            frame:Update(from, list)
         end
 
         targetFrame:HookScript("OnShow", function()
@@ -553,7 +571,7 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
 
         for _, method in ipairs(AURA_UPDATE_METHODS) do
             if type(targetFrame[method]) == "function" then
-                hooksecurefunc(targetFrame, method, function() RefreshAll(method) end)
+                _G.hooksecurefunc(targetFrame, method, function() RefreshAll(method) end)
             end
         end
 
@@ -565,17 +583,21 @@ function MoveAny:CreateTargetFrameMoverSetup(unit, moverName, updateFunction, ta
             MoveAny:RegisterEvent(bbf, "PLAYER_FOCUS_CHANGED")
         end
 
-        MoveAny:OnEvent(bbf, function() RefreshAll("EVENT") end, moverName .. " 7")
-        hooksecurefunc(frame, "SetPoint", function() RefreshAll("frame SetPoint") end)
-        hooksecurefunc(frame, "SetScale", function(sel)
+        bbf:SetScript("OnEvent", function(_, event, arg1)
+            if event == "UNIT_AURA" and arg1 ~= nil and arg1 ~= unit then return end
+            RefreshAll("EVENT")
+        end)
+
+        _G.hooksecurefunc(frame, "SetPoint", function() RefreshAll("frame SetPoint") end)
+        _G.hooksecurefunc(frame, "SetScale", function(sel)
             if InCombatLockdown() and sel:IsProtected() then return false end
             if ma_bb_set_scale[sel] then return end
             ma_bb_set_scale[sel] = true
-            RefreshAll("SetScale")
+            pcall(RefreshAll, "SetScale")
             ma_bb_set_scale[sel] = false
         end)
 
-        hooksecurefunc(frame, "SetAlpha", function() frame:UpdateScaleAndAlpha() end)
+        _G.hooksecurefunc(frame, "SetAlpha", function() frame:UpdateScaleAndAlpha() end)
         RefreshAll("INIT")
     end
 end

@@ -1,13 +1,17 @@
 local _, MoveAny = ...
-local hooksecurefunc = MoveAny.hooksecurefunc
-local ma_db_setpoint = {}
-local ma_buffsetpoint = {}
-local ma_enablemouse = {}
-local ma_debuffsetpoint = {}
-local ma_setpoint_bbtn = {}
-local ma_setpoint_te1 = {}
-local ma_setpoint_te2 = {}
-local ma_setpoint_te3 = {}
+local maWeakK = {__mode = "k"}
+local ma_db_setpoint = setmetatable({}, maWeakK)
+local ma_buffsetpoint = setmetatable({}, maWeakK)
+local ma_enablemouse = setmetatable({}, maWeakK)
+local ma_debuffsetpoint = setmetatable({}, maWeakK)
+local ma_setpoint_bbtn = setmetatable({}, maWeakK)
+local ma_setpoint_te1 = setmetatable({}, maWeakK)
+local ma_setpoint_te2 = setmetatable({}, maWeakK)
+local ma_setpoint_te3 = setmetatable({}, maWeakK)
+local maBuffChildSetup = setmetatable({}, maWeakK)
+local maBuffDebugTex = setmetatable({}, maWeakK)
+local maMasqueBuffs = nil
+local maBuffBarHooks = {}
 local btnsize = 36
 local MABUFFLIMIT = 10
 local MABUFFSPACINGX = 4
@@ -40,63 +44,75 @@ function MoveAny:GetBuffPosition(name, p1, p3)
 end
 
 local once = true
-function MoveAny:InitBuffBar()
-	local maBuffChildSetup = setmetatable({}, {__mode = "k"})
-local maBuffDebugTex = setmetatable({}, {__mode = "k"})
-local maMasqueBuffs = nil
-local function SafeDisableMouse(sel)
+local function SafeSetBuffMouse(sel, enabled)
 	if not MoveAny:CanModify(sel) then
 		MoveAny:SafeExec(sel, function()
 			if MoveAny:CanModify(sel) then
 				ma_enablemouse[sel] = true
-				sel:EnableMouse(false)
-				ma_enablemouse[sel] = false
+				sel:EnableMouse(enabled)
+				ma_enablemouse[sel] = nil
 			end
 		end, "BuffBar EnableMouse " .. tostring(sel))
 		return
 	end
 
 	ma_enablemouse[sel] = true
-	sel:EnableMouse(false)
-	ma_enablemouse[sel] = false
+	sel:EnableMouse(enabled)
+	ma_enablemouse[sel] = nil
+end
+
+local function SafeBuffReparent(sel, parent, tag)
+	if not MoveAny:CanModify(sel) then
+		MoveAny:SafeExec(sel, function()
+			if MoveAny:CanModify(sel) then
+				sel:SetMovable(true)
+				if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
+				sel:SetParent(parent)
+			end
+		end, tag)
+		return
+	end
+
+	sel:SetMovable(true)
+	if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
+	sel:SetParent(parent)
 end
 
 local dbtab = {}
-	if MoveAny:IsEnabled("BUFFS", false) and (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC") and BuffFrame ~= nil then
-		local MABuffBar = CreateFrame("Frame", "MABuffBar", MoveAny:GetMainPanel())
-		local sw1, sh1 = BuffFrame:GetSize()
-		MABuffBar:SetSize(sw1, sh1)
-		MABuffBar:SetPoint(BuffFrame:GetPoint())
-		function MABuffBar:GetRealEle()
-			return BuffFrame
-		end
+function MoveAny:InitBuffBar()
+	if MoveAny:IsEnabled("BUFFS", false) and (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC" and MoveAny:GetWoWBuild() ~= "MISTS") and BuffFrame ~= nil then
+		local MABuffBar = _G["MABuffBar"]
+		if MABuffBar == nil then
+			MABuffBar = CreateFrame("Frame", "MABuffBar", MoveAny:GetMainPanel())
+			local sw1, sh1 = BuffFrame:GetSize()
+			MABuffBar:SetSize(sw1, sh1)
+			function MABuffBar:GetRealEle()
+				return BuffFrame
+			end
 
-		if BuffFrame then
+			MABuffBar:ClearAllPoints()
 			MABuffBar:SetPoint("TOPRIGHT", MoveAny:GetMainPanel(), "TOPRIGHT", -165, -32)
 		else
-			MABuffBar:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
+			MABuffBar:Show()
 		end
 
-		if MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC" and MoveAny:GetWoWBuild() ~= "MISTS" then
-			if MoveAny:IsEnabled("DEBUFFS", false) then
-				MABuffBar:SetSize(btnsize * 10, btnsize * 3)
-			else
-				MABuffBar:SetSize(btnsize * 10, btnsize * 6)
-			end
+		if MoveAny:IsEnabled("DEBUFFS", false) then
+			MABuffBar:SetSize(btnsize * 10, btnsize * 3)
 		else
-			sw1, sh1 = BuffFrame:GetSize()
-			MABuffBar:SetSize(sw1, sh1)
+			MABuffBar:SetSize(btnsize * 10, btnsize * 6)
 		end
 
 		if not MoveAny:IsEnabled("DEBUFFS", false) then
-			if DebuffFrame == nil then
+			local debuffHolder = DebuffFrame or _G["MABuffBarDebuffHolder"]
+			if debuffHolder == nil then
 				local sw, sh = BuffFrame:GetSize()
-				local df = CreateFrame("FRAME", "DebuffFrame", MoveAny:GetMainPanel())
-				df:SetSize(sw, sh)
-				df:SetPoint("CENTER", 0, 0)
+				debuffHolder = CreateFrame("FRAME", "MABuffBarDebuffHolder", MoveAny:GetMainPanel())
+				debuffHolder:SetSize(sw, sh)
+				debuffHolder:SetPoint("CENTER", 0, 0)
 			end
 
 			function MoveAny:UpdateDebuffs(from)
+				if not MoveAny:IsEnabled("BUFFS", false) or MoveAny:IsEnabled("DEBUFFS", false) then return end
 				MABUFFLIMIT = MoveAny:GetEleOption("MABuffBar", "MABUFFLIMIT", 10)
 				MABUFFSPACINGX = MoveAny:GetEleOption("MABuffBar", "MABUFFSPACINGX", 4)
 				MABUFFSPACINGY = MoveAny:GetEleOption("MABuffBar", "MABUFFSPACINGY", 10)
@@ -106,15 +122,15 @@ local dbtab = {}
 				local bottom = bp1 == "BOTTOMLEFT" or bp1 == "BOTTOM" or bp1 == "BOTTOMRIGHT"
 				if left then
 					if bottom then
-						MoveAny:SetPoint(DebuffFrame, "BOTTOMLEFT", MABuffBar, "BOTTOMLEFT", 0, MADEBUFFSPACING + 2 * MABUFFSPACINGY)
+						MoveAny:SetPoint(debuffHolder, "BOTTOMLEFT", MABuffBar, "BOTTOMLEFT", 0, MADEBUFFSPACING + 2 * MABUFFSPACINGY)
 					else
-						MoveAny:SetPoint(DebuffFrame, "TOPLEFT", MABuffBar, "TOPLEFT", 0, -(MADEBUFFSPACING + 2 * MABUFFSPACINGY))
+						MoveAny:SetPoint(debuffHolder, "TOPLEFT", MABuffBar, "TOPLEFT", 0, -(MADEBUFFSPACING + 2 * MABUFFSPACINGY))
 					end
 				else
 					if bottom then
-						MoveAny:SetPoint(DebuffFrame, "BOTTOMRIGHT", MABuffBar, "BOTTOMRIGHT", 0, MADEBUFFSPACING + 2 * MABUFFSPACINGY)
+						MoveAny:SetPoint(debuffHolder, "BOTTOMRIGHT", MABuffBar, "BOTTOMRIGHT", 0, MADEBUFFSPACING + 2 * MABUFFSPACINGY)
 					else
-						MoveAny:SetPoint(DebuffFrame, "TOPRIGHT", MABuffBar, "TOPRIGHT", 0, -(MADEBUFFSPACING + 2 * MABUFFSPACINGY))
+						MoveAny:SetPoint(debuffHolder, "TOPRIGHT", MABuffBar, "TOPRIGHT", 0, -(MADEBUFFSPACING + 2 * MABUFFSPACINGY))
 					end
 				end
 
@@ -124,11 +140,11 @@ local dbtab = {}
 					if db then
 						if dbtab[i] == nil then
 							dbtab[i] = {}
-							hooksecurefunc(db, "SetPoint", function(sel, o1, o2, o3, o4, o5)
-								if ma_db_setpoint[sel] then return end
+							_G.hooksecurefunc(db, "SetPoint", function(sel, o1, o2, o3, o4, o5)
+								if ma_db_setpoint[sel] or not MoveAny:IsEnabled("BUFFS", false) or MoveAny:IsEnabled("DEBUFFS", false) then return end
 								ma_db_setpoint[sel] = true
-								MoveAny:SetPoint(sel, dbtab[i]["p1"], dbtab[i]["p2"], dbtab[i]["p3"], dbtab[i]["p4"], dbtab[i]["p5"])
-								ma_db_setpoint[sel] = false
+								pcall(MoveAny.SetPoint, MoveAny, sel, dbtab[i]["p1"], dbtab[i]["p2"], dbtab[i]["p3"], dbtab[i]["p4"], dbtab[i]["p5"])
+								ma_db_setpoint[sel] = nil
 							end)
 
 							MoveAny:RegisterChildAlphaFrame(db, MABuffBar)
@@ -142,34 +158,30 @@ local dbtab = {}
 								dbtab[i]["p3"] = "RIGHT"
 								dbtab[i]["p4"] = MABUFFSPACINGX
 								dbtab[i]["p5"] = 0
-								db:ClearAllPoints()
-								db:SetPoint("LEFT", olddb, "RIGHT", MABUFFSPACINGX, 0)
+								MoveAny:SetPoint(db, "LEFT", olddb, "RIGHT", MABUFFSPACINGX, 0)
 							else
 								dbtab[i]["p1"] = "RIGHT"
 								dbtab[i]["p2"] = olddb
 								dbtab[i]["p3"] = "LEFT"
 								dbtab[i]["p4"] = -MABUFFSPACINGX
 								dbtab[i]["p5"] = 0
-								db:ClearAllPoints()
-								db:SetPoint("RIGHT", olddb, "LEFT", -MABUFFSPACINGX, 0)
+								MoveAny:SetPoint(db, "RIGHT", olddb, "LEFT", -MABUFFSPACINGX, 0)
 							end
 						else
 							if left then
 								dbtab[i]["p1"] = "TOPLEFT"
-								dbtab[i]["p2"] = DebuffFrame
+								dbtab[i]["p2"] = debuffHolder
 								dbtab[i]["p3"] = "TOPLEFT"
 								dbtab[i]["p4"] = 0
 								dbtab[i]["p5"] = 0
-								db:ClearAllPoints()
-								db:SetPoint("TOPLEFT", DebuffFrame, "TOPLEFT", 0, 0)
+								MoveAny:SetPoint(db, "TOPLEFT", debuffHolder, "TOPLEFT", 0, 0)
 							else
 								dbtab[i]["p1"] = "TOPRIGHT"
-								dbtab[i]["p2"] = DebuffFrame
+								dbtab[i]["p2"] = debuffHolder
 								dbtab[i]["p3"] = "TOPRIGHT"
 								dbtab[i]["p4"] = 0
 								dbtab[i]["p5"] = 0
-								db:ClearAllPoints()
-								db:SetPoint("TOPRIGHT", DebuffFrame, "TOPRIGHT", 0, 0)
+								MoveAny:SetPoint(db, "TOPRIGHT", debuffHolder, "TOPRIGHT", 0, 0)
 							end
 						end
 
@@ -180,39 +192,46 @@ local dbtab = {}
 				end
 			end
 
-			hooksecurefunc(DebuffFrame, "SetPoint", function(sel, ...)
-				if ma_debuffsetpoint[sel] then return end
-				ma_debuffsetpoint[sel] = true
-				if MoveAny.UpdateDebuffs then MoveAny:UpdateDebuffs("SetPoint 3") end
-				ma_debuffsetpoint[sel] = false
-			end)
+			if not maBuffBarHooks.debuffHolder then
+				maBuffBarHooks.debuffHolder = true
+				_G.hooksecurefunc(debuffHolder, "SetPoint", function(sel, ...)
+					if ma_debuffsetpoint[sel] or not MoveAny:IsEnabled("BUFFS", false) or MoveAny:IsEnabled("DEBUFFS", false) then return end
+					ma_debuffsetpoint[sel] = true
+					if MoveAny.UpdateDebuffs then pcall(MoveAny.UpdateDebuffs, MoveAny, "SetPoint 3") end
+					ma_debuffsetpoint[sel] = nil
+				end)
 
-			hooksecurefunc(MABuffBar, "SetPoint", function(sel, ...)
-				if ma_debuffsetpoint[sel] then return end
-				ma_debuffsetpoint[sel] = true
-				if MoveAny.UpdateDebuffs then MoveAny:UpdateDebuffs("SetPoint 2") end
-				ma_debuffsetpoint[sel] = false
-			end)
+				_G.hooksecurefunc(MABuffBar, "SetPoint", function(sel, ...)
+					if ma_debuffsetpoint[sel] or not MoveAny:IsEnabled("BUFFS", false) or MoveAny:IsEnabled("DEBUFFS", false) then return end
+					ma_debuffsetpoint[sel] = true
+					if MoveAny.UpdateDebuffs then pcall(MoveAny.UpdateDebuffs, MoveAny, "SetPoint 2") end
+					ma_debuffsetpoint[sel] = nil
+				end)
 
-			local f = CreateFrame("FRAME")
-			MoveAny:RegisterEvent(f, "UNIT_AURA", "player")
-			MoveAny:OnEvent(f, function(sel, event, ...) if event == "UNIT_AURA" and MoveAny.UpdateDebuffs then MoveAny:UpdateDebuffs("event 2") end end, "UNIT_AURA 2")
-			if not InCombatLockdown() then MoveAny:SetPoint(DebuffFrame, "TOPRIGHT", MABuffBar, "TOPRIGHT", 0, -128) end
+				local f = CreateFrame("FRAME")
+				MoveAny:RegisterEvent(f, "UNIT_AURA", "player")
+				f:SetScript("OnEvent", function(sel, event, arg1)
+					if event == "UNIT_AURA" and (arg1 == nil or arg1 == "player") and MoveAny:IsEnabled("BUFFS", false) and not MoveAny:IsEnabled("DEBUFFS", false) and MoveAny.UpdateDebuffs then MoveAny:UpdateDebuffs("event 2") end
+				end)
+			end
+
+			MoveAny:SetPoint(debuffHolder, "TOPRIGHT", MABuffBar, "TOPRIGHT", 0, -128)
 		end
 
-		hooksecurefunc(BuffFrame, "SetPoint", function(sel, ...)
-			if ma_buffsetpoint[sel] then return end
-			ma_buffsetpoint[sel] = true
-			sel:SetMovable(true)
-			if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
-			sel:SetParent(MABuffBar)
-			local ax, ay = MoveAny:GetPixelAlignOffset(sel, MABuffBar, "TOPRIGHT")
-			MoveAny:SetPoint(sel, "TOPRIGHT", MABuffBar, "TOPRIGHT", ax, ay)
-			ma_buffsetpoint[sel] = false
-		end)
+		if not maBuffBarHooks.buffFrame then
+			maBuffBarHooks.buffFrame = true
+			_G.hooksecurefunc(BuffFrame, "SetPoint", function(sel, ...)
+				if ma_buffsetpoint[sel] or not MoveAny:IsEnabled("BUFFS", false) then return end
+				ma_buffsetpoint[sel] = true
+				SafeBuffReparent(sel, MABuffBar, "BuffFrame SetParent")
+				local ax, ay = MoveAny:GetPixelAlignOffset(sel, MABuffBar, "TOPRIGHT")
+				pcall(MoveAny.SetPoint, MoveAny, sel, "TOPRIGHT", MABuffBar, "TOPRIGHT", ax, ay)
+				ma_buffsetpoint[sel] = nil
+			end)
+		end
 
 		MoveAny:SetPoint(BuffFrame, "TOPRIGHT", MABuffBar, "TOPRIGHT", 0, 0)
-		if MoveAny:DEBUG() then
+		if MoveAny:DEBUG() and maBuffDebugTex[BuffFrame] == nil then
 			local bft = BuffFrame:CreateTexture()
 			bft:SetAllPoints(BuffFrame)
 			bft:SetColorTexture(0, 1, 1, 1)
@@ -250,14 +269,13 @@ local dbtab = {}
 		end
 
 		MoveAny:UpdateBuffDirections()
-		if TempEnchant1 then
+		if TempEnchant1 and not maBuffBarHooks.te1 then
+			maBuffBarHooks.te1 = true
 			MoveAny:RegisterChildAlphaFrame(TempEnchant1, MABuffBar)
-			hooksecurefunc(TempEnchant1, "SetPoint", function(sel, ...)
-				if ma_setpoint_te1[sel] then return end
+			_G.hooksecurefunc(TempEnchant1, "SetPoint", function(sel, ...)
+				if ma_setpoint_te1[sel] or not MoveAny:IsEnabled("BUFFS", false) then return end
 				ma_setpoint_te1[sel] = true
-				sel:SetMovable(true)
-				if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
-				sel:SetParent(MABuffBar)
+				SafeBuffReparent(sel, MABuffBar, "TempEnchant1 SetParent")
 				local p1, _, p3, _, _ = MABuffBar:GetPoint()
 				local bp1, bp3 = MoveAny:GetBuffPosition("MABuffBar", p1, p3)
 				local x = 0
@@ -271,23 +289,22 @@ local dbtab = {}
 				end
 
 				if dirH == "LEFT" then
-					MoveAny:SetPoint(sel, bp1, MABuffBar, bp3, x * -(30 + MABUFFSPACINGX), 0)
+					pcall(MoveAny.SetPoint, MoveAny, sel, bp1, MABuffBar, bp3, x * -(30 + MABUFFSPACINGX), 0)
 				else
-					MoveAny:SetPoint(sel, bp1, MABuffBar, bp3, x * (30 + MABUFFSPACINGX), 0)
+					pcall(MoveAny.SetPoint, MoveAny, sel, bp1, MABuffBar, bp3, x * (30 + MABUFFSPACINGX), 0)
 				end
 
-				ma_setpoint_te1[sel] = false
+				ma_setpoint_te1[sel] = nil
 			end)
 		end
 
-		if TempEnchant2 then
+		if TempEnchant2 and not maBuffBarHooks.te2 then
+			maBuffBarHooks.te2 = true
 			MoveAny:RegisterChildAlphaFrame(TempEnchant2, MABuffBar)
-			hooksecurefunc(TempEnchant2, "SetPoint", function(sel, ...)
-				if ma_setpoint_te2[sel] then return end
+			_G.hooksecurefunc(TempEnchant2, "SetPoint", function(sel, ...)
+				if ma_setpoint_te2[sel] or not MoveAny:IsEnabled("BUFFS", false) then return end
 				ma_setpoint_te2[sel] = true
-				sel:SetMovable(true)
-				if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
-				sel:SetParent(MABuffBar)
+				SafeBuffReparent(sel, MABuffBar, "TempEnchant2 SetParent")
 				local p1, _, p3, _, _ = MABuffBar:GetPoint()
 				local bp1, bp3 = MoveAny:GetBuffPosition("MABuffBar", p1, p3)
 				local x = 1
@@ -303,23 +320,22 @@ local dbtab = {}
 				local posy = 0
 				if MABUFFLIMIT == 1 then posy = -30 - MABUFFSPACINGY end
 				if dirH == "LEFT" then
-					MoveAny:SetPoint(sel, bp1, MABuffBar, bp3, x * -(30 + MABUFFSPACINGX), posy)
+					pcall(MoveAny.SetPoint, MoveAny, sel, bp1, MABuffBar, bp3, x * -(30 + MABUFFSPACINGX), posy)
 				else
-					MoveAny:SetPoint(sel, bp1, MABuffBar, bp3, x * (30 + MABUFFSPACINGX), 0)
+					pcall(MoveAny.SetPoint, MoveAny, sel, bp1, MABuffBar, bp3, x * (30 + MABUFFSPACINGX), 0)
 				end
 
-				ma_setpoint_te2[sel] = false
+				ma_setpoint_te2[sel] = nil
 			end)
 		end
 
-		if TempEnchant3 then
+		if TempEnchant3 and not maBuffBarHooks.te3 then
+			maBuffBarHooks.te3 = true
 			MoveAny:RegisterChildAlphaFrame(TempEnchant3, MABuffBar)
-			hooksecurefunc(TempEnchant3, "SetPoint", function(sel, ...)
-				if ma_setpoint_te3[sel] then return end
+			_G.hooksecurefunc(TempEnchant3, "SetPoint", function(sel, ...)
+				if ma_setpoint_te3[sel] or not MoveAny:IsEnabled("BUFFS", false) then return end
 				ma_setpoint_te3[sel] = true
-				sel:SetMovable(true)
-				if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
-				sel:SetParent(MABuffBar)
+				SafeBuffReparent(sel, MABuffBar, "TempEnchant3 SetParent")
 				local p1, _, p3, _, _ = MABuffBar:GetPoint()
 				local bp1, bp3 = MoveAny:GetBuffPosition("MABuffBar", p1, p3)
 				local x = 2
@@ -333,12 +349,12 @@ local dbtab = {}
 				end
 
 				if dirH == "LEFT" then
-					MoveAny:SetPoint(sel, bp1, MABuffBar, bp3, -x * (30 + MABUFFSPACINGX), 0)
+					pcall(MoveAny.SetPoint, MoveAny, sel, bp1, MABuffBar, bp3, -x * (30 + MABUFFSPACINGX), 0)
 				else
-					MoveAny:SetPoint(sel, bp1, MABuffBar, bp3, x * (30 + MABUFFSPACINGX), 0)
+					pcall(MoveAny.SetPoint, MoveAny, sel, bp1, MABuffBar, bp3, x * (30 + MABUFFSPACINGX), 0)
 				end
 
-				ma_setpoint_te3[sel] = false
+				ma_setpoint_te3[sel] = nil
 			end)
 		end
 
@@ -352,133 +368,115 @@ local dbtab = {}
 		end
 
 		function MoveAny:UpdateBuffs()
+			if not MoveAny:IsEnabled("BUFFS", false) then return end
 			MABUFFLIMIT = MoveAny:GetEleOption("MABuffBar", "MABUFFLIMIT", 10)
 			MABUFFSPACINGX = MoveAny:GetEleOption("MABuffBar", "MABUFFSPACINGX", 4)
 			MABUFFSPACINGY = MoveAny:GetEleOption("MABuffBar", "MABUFFSPACINGY", 10)
 			MoveAny:UpdateBuffDirections()
-			if ConsolidatedBuffs then ConsolidatedBuffs:SetParent(MABuffBar) end
+			if ConsolidatedBuffs and MoveAny:CanModify(ConsolidatedBuffs) then ConsolidatedBuffs:SetParent(MABuffBar) end
 			local bax, bay = MoveAny:GetPixelAlignOffset(BuffFrame, MABuffBar, "TOPRIGHT")
 			MoveAny:SetPoint(BuffFrame, "TOPRIGHT", MABuffBar, "TOPRIGHT", bax, bay)
 			if TempEnchant1 then
-				TempEnchant1:SetPoint("CENTER", 0, 0)
+				if MoveAny:CanModify(TempEnchant1) then TempEnchant1:SetPoint("CENTER", 0, 0) end
 				MoveAny:StyleAuraDuration(TempEnchant1, "MABuffBar", "MABUFFDURATION")
 			end
 
 			if TempEnchant2 then
-				TempEnchant2:SetPoint("CENTER", 0, 0)
+				if MoveAny:CanModify(TempEnchant2) then TempEnchant2:SetPoint("CENTER", 0, 0) end
 				MoveAny:StyleAuraDuration(TempEnchant2, "MABuffBar", "MABUFFDURATION")
 			end
 
 			if TempEnchant3 then
-				TempEnchant3:SetPoint("CENTER", 0, 0)
+				if MoveAny:CanModify(TempEnchant3) then TempEnchant3:SetPoint("CENTER", 0, 0) end
 				MoveAny:StyleAuraDuration(TempEnchant3, "MABuffBar", "MABUFFDURATION")
 			end
 
-			if MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC" or MoveAny:GetWoWBuild() == "MISTS" then
-				MoveAny:ForeachChildren(BuffFrame.AuraContainer, function(child)
-					if child and maBuffChildSetup[child] == nil then
-						maBuffChildSetup[child] = true
-						MoveAny:RegisterChildAlphaFrame(child, MABuffBar)
-						if MoveAny:GetEleOption("MABuffBar", "ClickThrough", false, "ClickThrough6") then
-							hooksecurefunc(child, "EnableMouse", function(sel, bo)
-								if ma_enablemouse[sel] then return end
-								SafeDisableMouse(sel)
-							end)
+			local clickThrough = MoveAny:GetEleOption("MABuffBar", "ClickThrough", false, "ClickThrough7")
+			for bid = 1, 32 do
+				local bbtn = _G["BuffButton" .. bid]
+				if bbtn then
+					if maBuffChildSetup[bbtn] == nil then
+						maBuffChildSetup[bbtn] = true
+						MoveAny:RegisterChildAlphaFrame(bbtn, MABuffBar)
+						_G.hooksecurefunc(bbtn, "EnableMouse", function(sel, bo)
+							if ma_enablemouse[sel] or not MoveAny:IsEnabled("BUFFS", false) then return end
+							if MoveAny:GetEleOption("MABuffBar", "ClickThrough", false, "ClickThrough7") and bo ~= false then SafeSetBuffMouse(sel, false) end
+						end)
 
-							SafeDisableMouse(child)
-						end
-					end
-
-					if child then MoveAny:StyleAuraDuration(child, "MABuffBar", "MABUFFDURATION") end
-				end, "Buffbar")
-			else
-				for bid = 1, 32 do
-					local bbtn = _G["BuffButton" .. bid]
-					if bbtn then
-						if maBuffChildSetup[bbtn] == nil then
-							maBuffChildSetup[bbtn] = true
-							MoveAny:RegisterChildAlphaFrame(bbtn, MABuffBar)
-							if MoveAny:GetEleOption("MABuffBar", "ClickThrough", false, "ClickThrough7") then
-								hooksecurefunc(bbtn, "EnableMouse", function(sel, bo)
-									if ma_enablemouse[sel] then return end
-									SafeDisableMouse(sel)
-								end)
-
-								SafeDisableMouse(bbtn)
+						_G.hooksecurefunc(bbtn, "SetPoint", function(sel, ...)
+							if ma_setpoint_bbtn[sel] or not MoveAny:IsEnabled("BUFFS", false) then return end
+							ma_setpoint_bbtn[sel] = true
+							local p1, _, p3, _, _ = MABuffBar:GetPoint()
+							local bp1, bp3 = MoveAny:GetBuffPosition("MABuffBar", p1, p3)
+							local sw2, sh2 = sel:GetSize()
+							local numBuffs = 1
+							local prevBuff = nil
+							for i = 1, 32 do
+								local btn = _G["BuffButton" .. i]
+								if i == bid then break end
+								if btn and MoveAny:GetParent(btn) == BuffFrame then
+									numBuffs = numBuffs + 1
+									prevBuff = btn
+								end
 							end
 
-							hooksecurefunc(bbtn, "SetPoint", function(sel, ...)
-								if ma_setpoint_bbtn[sel] then return end
-								ma_setpoint_bbtn[sel] = true
-								local p1, _, p3, _, _ = MABuffBar:GetPoint()
-								local bp1, bp3 = MoveAny:GetBuffPosition("MABuffBar", p1, p3)
-								local sw2, sh2 = sel:GetSize()
-								local numBuffs = 1
-								local prevBuff = nil
-								for i = 1, 32 do
-									local btn = _G["BuffButton" .. i]
-									if i == bid then break end
-									if btn and MoveAny:GetParent(btn) == BuffFrame then
-										numBuffs = numBuffs + 1
-										prevBuff = btn
-									end
+							local count = MoveAny:GetEnchantCount()
+							if GetCVarBool("consolidateBuffs") then
+								if MoveAny:GetWoWBuild() == "CLASSIC" then
+									SetCVar("consolidateBuffs", false)
+									MoveAny:INFO("Consolidate Buffs is 'true', but classic era don't have this. Setting it to 'false'.")
+								else
+									count = count + 1
 								end
+							end
 
-								local count = MoveAny:GetEnchantCount()
-								if GetCVarBool("consolidateBuffs") then
-									if MoveAny:GetWoWBuild() == "CLASSIC" then
-										SetCVar("consolidateBuffs", false)
-										MoveAny:INFO("Consolidate Buffs is 'true', but classic era don't have this. Setting it to 'false'.")
+							local id = numBuffs + count
+							local caly = (id - 0.1) / MABUFFLIMIT
+							local cy = caly - caly % 1
+							if MoveAny:GetParent(bbtn) == BuffFrame then
+								if numBuffs == 1 then
+									local posx = 0
+									if rel == "RIGHT" then
+										posx = -count * (sw2 + MABUFFSPACINGX)
 									else
-										count = count + 1
+										posx = count * (sw2 + MABUFFSPACINGX)
 									end
-								end
 
-								local id = numBuffs + count
-								local caly = (id - 0.1) / MABUFFLIMIT
-								local cy = caly - caly % 1
-								if MoveAny:GetParent(bbtn) == BuffFrame then
-									if numBuffs == 1 then
-										local posx = 0
-										if rel == "RIGHT" then
-											posx = -count * (sw2 + MABUFFSPACINGX)
+									local posy = 0
+									if MABUFFLIMIT == 1 then
+										posx = 0
+										if dirV == "BOTTOM" then
+											posy = -30 - MABUFFSPACINGY
 										else
-											posx = count * (sw2 + MABUFFSPACINGX)
+											posy = 30 + MABUFFSPACINGY
 										end
+									end
 
-										local posy = 0
-										if MABUFFLIMIT == 1 then
-											posx = 0
-											if dirV == "BOTTOM" then
-												posy = -30 - MABUFFSPACINGY
-											else
-												posy = 30 + MABUFFSPACINGY
-											end
+									pcall(MoveAny.SetPoint, MoveAny, sel, bp1, MABuffBar, bp3, posx, posy)
+								else
+									if id % MABUFFLIMIT == 1 or MABUFFLIMIT == 1 then
+										if dirV == "BOTTOM" then
+											pcall(MoveAny.SetPoint, MoveAny, sel, bp1, MABuffBar, bp3, 0, -cy * (sh2 + MABUFFSPACINGY))
+										else
+											pcall(MoveAny.SetPoint, MoveAny, sel, bp1, MABuffBar, bp3, 0, cy * (sh2 + MABUFFSPACINGY))
 										end
-
-										MoveAny:SetPoint(sel, bp1, MABuffBar, bp3, posx, posy)
-									else
-										if id % MABUFFLIMIT == 1 or MABUFFLIMIT == 1 then
-											if dirV == "BOTTOM" then
-												MoveAny:SetPoint(sel, bp1, MABuffBar, bp3, 0, -cy * (sh2 + MABUFFSPACINGY))
-											else
-												MoveAny:SetPoint(sel, bp1, MABuffBar, bp3, 0, cy * (sh2 + MABUFFSPACINGY))
-											end
-										elseif prevBuff then
-											if rel == "RIGHT" then
-												MoveAny:SetPoint(sel, rel, prevBuff, dirH, -MABUFFSPACINGX, 0)
-											else
-												MoveAny:SetPoint(sel, rel, prevBuff, dirH, MABUFFSPACINGX, 0)
-											end
+									elseif prevBuff then
+										if rel == "RIGHT" then
+											pcall(MoveAny.SetPoint, MoveAny, sel, rel, prevBuff, dirH, -MABUFFSPACINGX, 0)
+										else
+											pcall(MoveAny.SetPoint, MoveAny, sel, rel, prevBuff, dirH, MABUFFSPACINGX, 0)
 										end
 									end
 								end
+							end
 
-								ma_setpoint_bbtn[sel] = false
-							end)
-						end
+							ma_setpoint_bbtn[sel] = nil
+						end)
+					end
 
-						MoveAny:StyleAuraDuration(bbtn, "MABuffBar", "MABUFFDURATION")
+					if clickThrough then SafeSetBuffMouse(bbtn, false) end
+					MoveAny:StyleAuraDuration(bbtn, "MABuffBar", "MABUFFDURATION")
+					if MoveAny:CanModify(bbtn) then
 						bbtn:ClearAllPoints()
 						bbtn:SetPoint("CENTER", 0, 0)
 					end
@@ -488,7 +486,7 @@ local dbtab = {}
 			if LibStub then
 				local MSQ = LibStub("Masque", true)
 				if MSQ then
-					if once then
+					if once or maMasqueBuffs == nil then
 						once = false
 						MSQ:Register("Buffs", function() end, {})
 						maMasqueBuffs = MSQ:Group("MA Blizzard Buffs")
@@ -534,15 +532,15 @@ local dbtab = {}
 			end
 		end
 
-		hooksecurefunc(MABuffBar, "SetPoint", function(sel, ...) MoveAny:UpdateBuffs() end)
-		local f = CreateFrame("FRAME")
-		MoveAny:RegisterEvent(f, "UNIT_AURA", "player")
-		MoveAny:OnEvent(f, function(sel, event, ...)
-			if event == "UNIT_AURA" then
-				local unit = ...
-				if unit and unit == "player" then MoveAny:UpdateBuffs() end
-			end
-		end, "UNIT_AURA 1")
+		if not maBuffBarHooks.bar then
+			maBuffBarHooks.bar = true
+			_G.hooksecurefunc(MABuffBar, "SetPoint", function(sel, ...) MoveAny:UpdateBuffs() end)
+			local f = CreateFrame("FRAME")
+			MoveAny:RegisterEvent(f, "UNIT_AURA", "player")
+			f:SetScript("OnEvent", function(sel, event, unit)
+				if event == "UNIT_AURA" and (unit == nil or unit == "player") then MoveAny:UpdateBuffs() end
+			end)
+		end
 
 		MoveAny:After(1, MoveAny.UpdateBuffs, "UpdateBuffs")
 	end

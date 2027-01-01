@@ -20,6 +20,8 @@ compat.legacyTemplates = {
 	["UICheckButtonTemplate"] = true,
 	["OptionsSliderTemplate"] = true,
 	["InputBoxTemplate"] = true,
+	["ActionBarButtonTemplate"] = true,
+	["SecureActionButtonTemplate"] = true,
 }
 
 compat.extraMoveFrames = {"AudioOptionsFrame", "GuildInfoFrame", "GuildMemberDetailFrame", "GuildControlPopupFrame", "GuildRegistrarFrame", "PetitionFrame", "ArenaFrame", "ArenaRegistrarFrame", "LFDParentFrame", "LFRParentFrame", "LFDDungeonReadyDialog", "RaidInfoFrame", "CalendarViewEventFrame", "CalendarCreateEventFrame", "ColorPickerFrame", "TokenFramePopup", "GearManagerDialog", "MacroPopupFrame", "ReputationDetailFrame", "StaticPopup3", "StaticPopup4", "GMSurveyFrame", "BarberShopFrame"}
@@ -28,7 +30,7 @@ compat.slashCommands = {}
 compat.slashCount = 0
 compat.nameCount = 0
 compat.pendingForward = {}
-compat.forwardedChildren = {}
+compat.forwardedChildren = setmetatable({}, {__mode = "k"})
 compat.skipForward = {
 	["WorldMapFrame"] = true
 }
@@ -469,6 +471,7 @@ end
 function compat.overrides.CustomBars(original)
 	return function(sel, ...)
 		local results = compat.Pack(original(sel, ...))
+		if not sel:IsEnabled("ACTIONBARS", false) then return unpack(results, 1, results.n) end
 		local bonusBar = realG.BonusActionBarFrame
 		if bonusBar and not compat.bonusBarHooked and not InCombatLockdown() then
 			compat.bonusBarHooked = true
@@ -547,17 +550,22 @@ end
 
 if realG.C_Timer == nil then
 	compat.timers = {}
+	compat.dueTimers = {}
 	compat.timerFrame = CreateFrame("Frame")
 	compat.timerFrame:Hide()
 	compat.timerFrame:SetScript(
 		"OnUpdate",
 		function(sel)
 			local now = GetTime()
+			local limit = #compat.timers
+			local due = compat.dueTimers
+			local dueCount = 0
 			local index = 1
-			while index <= #compat.timers do
+			while index <= limit do
 				local timer = compat.timers[index]
 				if timer.cancelled then
 					table.remove(compat.timers, index)
+					limit = limit - 1
 				elseif timer.due <= now then
 					if timer.remaining then timer.remaining = timer.remaining - 1 end
 					if timer.repeating and not (timer.remaining and timer.remaining <= 0) then
@@ -566,13 +574,21 @@ if realG.C_Timer == nil then
 					else
 						timer.cancelled = true
 						table.remove(compat.timers, index)
+						limit = limit - 1
 					end
 
-					local ok, err = pcall(timer.callback, timer.handle)
-					if not ok then geterrorhandler()(err) end
+					dueCount = dueCount + 1
+					due[dueCount] = timer
 				else
 					index = index + 1
 				end
+			end
+
+			for i = 1, dueCount do
+				local timer = due[i]
+				due[i] = nil
+				local ok, err = pcall(timer.callback, timer.handle)
+				if not ok then geterrorhandler()(err) end
 			end
 
 			if #compat.timers == 0 then sel:Hide() end

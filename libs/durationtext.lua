@@ -287,6 +287,7 @@ local function GetUnitFactor(fmt)
 	end
 
 	if type(fmt) ~= "string" then return nil end
+	if MoveAny.CanAccessValue and not MoveAny:CanAccessValue(fmt) then return nil end
 	return unitFactors[fmt]
 end
 
@@ -400,8 +401,8 @@ local function TakeRefresh(btn, now)
 	if type(bs.refresh) == "number" and bs.refresh >= refreshStamp then return false end
 	if MoveAny.GetAuraIconTexture == nil then return false end
 	local tex = MoveAny:GetAuraIconTexture(btn)
-	if tex == nil or tex == false then return false end
 	if MoveAny.CanAccessValue and not MoveAny:CanAccessValue(tex) then return false end
+	if tex == nil or tex == false then return false end
 
 	local stamp = refreshTex[tex]
 	if type(stamp) ~= "number" then return false end
@@ -657,7 +658,7 @@ local function SafeApplyFormat(fs)
 end
 
 local function WriteCompactFormat(fs, fmt, value)
-	if type(fmt) ~= "string" then return end
+	if type(fmt) ~= "string" or (MoveAny.CanAccessValue and not MoveAny:CanAccessValue(fmt)) then return end
 
 	local new = GetCompactFmt(fmt)
 	if new == fmt then return end
@@ -668,7 +669,7 @@ local function WriteCompactFormat(fs, fmt, value)
 end
 
 local function WriteShortFormat(fs, fmt, value)
-	if type(fmt) ~= "string" then return end
+	if type(fmt) ~= "string" or (MoveAny.CanAccessValue and not MoveAny:CanAccessValue(fmt)) then return end
 
 	local new = GetShortFmt(fmt)
 	if new == fmt then return end
@@ -965,7 +966,7 @@ local function StyleAuraCount(btn, ele, prefix)
 	fstate.countGen = gen
 	if not fstate.countHooked then
 		fstate.countHooked = true
-		pcall(hooksecurefunc, fs, "SetTextColor", OnCountColor)
+		pcall(_G.hooksecurefunc, fs, "SetTextColor", OnCountColor)
 	end
 
 	if not fstate.countCaptured then
@@ -1058,8 +1059,8 @@ local function ApplyAnchor(fs, btn, ele, prefix, onlyChanged)
 	if onlyChanged and fstate.anchorPoint == point and fstate.anchorSpacing == spacing and fstate.anchorRel == rel then return true end
 	if not fstate.anchorHooked then
 		fstate.anchorHooked = true
-		pcall(hooksecurefunc, fs, "SetPoint", OnDurationMoved)
-		pcall(hooksecurefunc, fs, "ClearAllPoints", OnDurationMoved)
+		pcall(_G.hooksecurefunc, fs, "SetPoint", OnDurationMoved)
+		pcall(_G.hooksecurefunc, fs, "ClearAllPoints", OnDurationMoved)
 	end
 
 	local x = anchor[2] * spacing
@@ -1082,9 +1083,10 @@ function MoveAny:StyleAuraDuration(btn, ele, prefix, onlyNew)
 	if not shown then return false end
 	local now = GetTime()
 	local bs = GetBtnState(btn)
+	local gen = MoveAny.eleOptionGen or 0
 	if onlyNew and bs.styleStamp == now and bs.fs then
 		local existingFS = fsState[bs.fs]
-		if existingFS and existingFS.anchorPoint ~= nil then return true end
+		if existingFS and existingFS.styleGen == gen and existingFS.anchorPoint ~= nil then return true end
 	end
 
 	prefix = prefix or "MABUFFDURATION"
@@ -1092,7 +1094,6 @@ function MoveAny:StyleAuraDuration(btn, ele, prefix, onlyNew)
 	pcall(StyleAuraCount, btn, ele, prefix)
 	if fs == nil then return false end
 	local fstate = GetFSState(fs)
-	local gen = MoveAny.eleOptionGen or 0
 	if fstate.hooked and fstate.styleGen == gen and fstate.ele == ele and fstate.key == prefix then
 		ApplyAnchor(fs, btn, ele, prefix, true)
 		bs.styleStamp = now
@@ -1118,11 +1119,11 @@ function MoveAny:StyleAuraDuration(btn, ele, prefix, onlyNew)
 	fstate.key = prefix
 	if not fstate.hooked then
 		fstate.hooked = true
-		pcall(hooksecurefunc, fs, "SetText", OnDurationText)
-		pcall(hooksecurefunc, fs, "SetFormattedText", OnDurationFormatted)
-		pcall(hooksecurefunc, fs, "SetTextColor", OnDurationColor)
-		pcall(hooksecurefunc, fs, "SetVertexColor", OnDurationColor)
-		pcall(hooksecurefunc, fs, "SetFontObject", OnDurationFontObject)
+		pcall(_G.hooksecurefunc, fs, "SetText", OnDurationText)
+		pcall(_G.hooksecurefunc, fs, "SetFormattedText", OnDurationFormatted)
+		pcall(_G.hooksecurefunc, fs, "SetTextColor", OnDurationColor)
+		pcall(_G.hooksecurefunc, fs, "SetVertexColor", OnDurationColor)
+		pcall(_G.hooksecurefunc, fs, "SetFontObject", OnDurationFontObject)
 	end
 
 	if not pcall(ApplyLook, fs) then
@@ -1137,6 +1138,7 @@ function MoveAny:StyleAuraDuration(btn, ele, prefix, onlyNew)
 	end
 
 	SafeApplyFormat(fs)
+	bs.styleStamp = now
 	return true
 end
 
@@ -1199,7 +1201,7 @@ end
 local function GetBuffEle()
 	if not MoveAny:IsEnabled("BUFFS", false) then return nil end
 	local build = MoveAny:GetWoWBuild()
-	if (build == "RETAIL" or build == "CLASSIC" or build == "TBC") and BuffFrame then return "BuffFrame" end
+	if (build == "RETAIL" or build == "CLASSIC" or build == "TBC" or build == "MISTS") and BuffFrame then return "BuffFrame" end
 	return "MABuffBar"
 end
 
@@ -1239,6 +1241,7 @@ local function OnAuraButtonUpdateDuration(btn, timeLeft)
 	else
 		bs.left = nil
 		bs.stamp = nil
+		return
 	end
 	local ele, prefix = GetFormatTarget(btn)
 	if ele == nil then return end
@@ -1330,7 +1333,7 @@ local function HookAuraFrame(frame, from)
 	local hooked = false
 	for i = 1, #AURA_FRAME_METHODS do
 		local method = AURA_FRAME_METHODS[i]
-		if type(frame[method]) == "function" and pcall(hooksecurefunc, frame, method, function() RunAuraFrameHook(from .. ":" .. method) end) then hooked = true end
+		if type(frame[method]) == "function" and pcall(_G.hooksecurefunc, frame, method, function() RunAuraFrameHook(from .. ":" .. method) end) then hooked = true end
 	end
 
 	if hooked then hookedAuraFrames[frame] = true end
@@ -1341,7 +1344,7 @@ local function HookAuraGlobals()
 	if auraGlobalsHooked then return false end
 	if type(_G["AuraButton_Update"]) ~= "function" then return false end
 	auraGlobalsHooked = true
-	pcall(hooksecurefunc, "AuraButton_Update", function(buttonName, index)
+	pcall(_G.hooksecurefunc, "AuraButton_Update", function(buttonName, index)
 		if type(buttonName) ~= "string" then return end
 		pcall(StyleAuraButtonNow, _G[buttonName .. tostring(index or "")])
 	end)
@@ -1390,6 +1393,8 @@ function MoveAny:InitAuraDurations()
 	MoveAny:RegisterEvent(f, "WEAPON_ENCHANT_CHANGED")
 	MoveAny:RegisterEvent(f, "UNIT_INVENTORY_CHANGED", "player")
 	MoveAny:OnEvent(f, function(sel, event, ...)
+		local arg1 = ...
+		if (event == "UNIT_AURA" or event == "UNIT_INVENTORY_CHANGED") and arg1 ~= nil and arg1 ~= "player" then return end
 		if event == "UNIT_AURA" then pcall(NoteAuraUpdate, ...) end
 		if event == "PLAYER_ENTERING_WORLD" then
 			MoveAny.eleOptionGen = (MoveAny.eleOptionGen or 0) + 1

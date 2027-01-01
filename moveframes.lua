@@ -166,7 +166,7 @@ local function StepCurrentWindowScale()
 		return
 	end
 
-	local currentWindow = _G[currentWindowName]
+	local currentWindow = MoveAny:GetFrameByName(currentWindowName)
 	if currentWindow == nil then
 		currentWindowName = nil
 		prevMouseX = nil
@@ -319,7 +319,7 @@ function MoveAny:MAFrameStopMoving(frameObj, name)
 		end
 
 		local scale = frameObj:GetScale()
-		if scale and scale > 0 then fM:SetScale(scale) end
+		if MoveAny:CanAccessValues(scale) and type(scale) == "number" and scale > 0 then fM:SetScale(scale) end
 	elseif name then
 		local fM = _G[name .. "Move"]
 		if fM == nil then
@@ -335,7 +335,7 @@ function MoveAny:MAFrameStopMoving(frameObj, name)
 		end
 
 		local scale = frameObj:GetScale()
-		if scale and scale > 0 then fM:SetScale(scale) end
+		if MoveAny:CanAccessValues(scale) and type(scale) == "number" and scale > 0 then fM:SetScale(scale) end
 	end
 
 	currentWindowName = nil
@@ -344,17 +344,23 @@ function MoveAny:MAFrameStopMoving(frameObj, name)
 	StopScaleWindowDriver()
 end
 
+function MoveAny:IsResetButtonDown(btn)
+	return btn == "MiddleButton"
+end
+
 function MoveAny:IsOffScreenPoint(...)
 	local limit = 10000
 	if UIParent and UIParent.GetWidth then
 		local w, h = UIParent:GetWidth() or 0, UIParent:GetHeight() or 0
-		local screen = math.max(w, h) * 1.25
-		if screen > 0 and screen < limit then limit = screen end
+		if MoveAny:CanAccessValues(w, h) then
+			local screen = math.max(w, h) * 1.25
+			if screen > 0 and screen < limit then limit = screen end
+		end
 	end
 
 	for i = 1, select("#", ...) do
 		local v = select(i, ...)
-		if type(v) == "number" and (v >= limit or v <= -limit) then return true end
+		if MoveAny:CanAccessValues(v) and type(v) == "number" and (v >= limit or v <= -limit) then return true end
 	end
 
 	return false
@@ -518,12 +524,12 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 					end
 
 					if name == "LFGParentFrame" then
-						if LFGListingFrame then LFGListingFrame:EnableMouse(false) end
-						if LFGBrowseFrame then LFGBrowseFrame:EnableMouse(false) end
-						if LFGWhoListFrame then LFGWhoListFrame:EnableMouse(false) end
+						if LFGListingFrame then MASetEnableMouse(LFGListingFrame, false, "MoveFrames LFGListingFrame") end
+						if LFGBrowseFrame then MASetEnableMouse(LFGBrowseFrame, false, "MoveFrames LFGBrowseFrame") end
+						if LFGWhoListFrame then MASetEnableMouse(LFGWhoListFrame, false, "MoveFrames LFGWhoListFrame") end
 					end
 
-					if name == "HouseEditorFrame.StoragePanel" and HouseEditorFrame and HouseEditorFrame.StoragePanel and HouseEditorFrame.StoragePanel.InputBlocker then HouseEditorFrame.StoragePanel.InputBlocker:Hide() end
+					if name == "HouseEditorFrame.StoragePanel" and HouseEditorFrame and HouseEditorFrame.StoragePanel and HouseEditorFrame.StoragePanel.InputBlocker and MACanChangeProtectedState(HouseEditorFrame.StoragePanel.InputBlocker) then HouseEditorFrame.StoragePanel.InputBlocker:Hide() end
 					if (name == "TradeSkillFrame" and MoveAny:IsAddOnLoaded("DragonflightUI", "TradeSkillFrame") and DragonflightUIProfessionFrame) or (name == "BankFrame" and MoveAny:IsAddOnLoaded("Sorted", "BankFrame")) then
 						frame:SetAlpha(0)
 						local enableMouse = false
@@ -551,13 +557,6 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 							local offsetr = 7
 							local offsett = 18
 							local offsetb = 23
-							if MoveAny:GetWoWBuild() == "CLASSIC" then
-								offsetl = 15
-								offsetr = 7
-								offsett = 0
-								offsetb = 1
-							end
-
 							if MoveAny:IsAddOnLoaded("ElvUI") then
 								offsetl = 8
 								offsetr = 66
@@ -582,14 +581,15 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 								local multiPoint = sel:GetNumPoints() > 1
 								maframesetpoint[sel] = true
 								pcall(MoveAny.SetPoint, MoveAny, sel, dbp1, nil, dbp3, dbp4, dbp5)
-								if multiPoint and MACanChangeProtectedState(sel) then pcall(sel.SetSize, sel, w, h) end
+								if multiPoint and MoveAny:CanAccessValues(w, h) and MACanChangeProtectedState(sel) then pcall(sel.SetSize, sel, w, h) end
 								maframesetpoint[sel] = false
 							end
 						end)
 
 						hooksecurefunc(frame, "SetScale", function(sel, scale)
 							if MoveAny:IsEnabled("SCALEFRAMES", true) == false then return false end
-							MoveAny:SafeExec(fm, function() if scale and type(scale) == "number" and scale > 0 and (currentWindowName == nil) then fm:SetScale(scale) end end, "frame SetScale MoveFrames " .. tostring(name))
+							if not MoveAny:CanAccessValues(scale) or type(scale) ~= "number" or scale <= 0 then return end
+							MoveAny:SafeExec(fm, function() if currentWindowName == nil then fm:SetScale(scale) end end, "frame SetScale MoveFrames " .. tostring(name))
 						end)
 
 						local function StepPreview()
@@ -630,20 +630,9 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 						hooksecurefunc(frame, "SetShown", function(sel, shown) if not shown then OnMAFrameHidden() end end)
 					end
 
-					function MoveAny:IsResetButtonDown(btn)
-						return btn == "MiddleButton"
-					end
-
-					frame:RegisterForDrag("LeftClick")
+					if MACanChangeProtectedState(frame) then frame:RegisterForDrag("LeftButton") end
 					local gamepadUI = MAIsGamepadUI()
-					if frame:IsMovable() then
-						if not gamepadUI then
-							if frame:HasScript("OnMouseDown") then frame:SetScript("OnMouseDown", function() end) end
-							if frame:HasScript("OnMouseUp") then frame:SetScript("OnMouseUp", function() end) end
-						end
-					else
-						if MACanChangeProtectedState(frame) then frame:SetMovable(true) end
-					end
+					if not frame:IsMovable() and MACanChangeProtectedState(frame) then frame:SetMovable(true) end
 
 					if name == "StopwatchFrame" and not gamepadUI then
 						frame:RegisterForDrag()
@@ -661,13 +650,13 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 					local function OnFrameMouseDown(sel, btn)
 						if ma_externalmove[frame] then return end
 						if frame:GetPoint() then
-							fm:SetSize(frame:GetSize())
+							local fw, fh = frame:GetSize()
+							if MoveAny:CanAccessValues(fw, fh) and type(fw) == "number" and type(fh) == "number" then fm:SetSize(fw, fh) end
 							fm:ClearAllPoints()
-							if frame:GetLeft() then
-								local x = frame:GetLeft()
-								local y = frame:GetTop() - frame:GetHeight()
-								x = MoveAny:Snap(x, MoveAny:GetSnapWindowSize())
-								y = MoveAny:Snap(y, MoveAny:GetSnapWindowSize())
+							local fl, ft = frame:GetLeft(), frame:GetTop()
+							if MoveAny:CanAccessValues(fl, ft, fh) and fl and ft and fh then
+								local x = MoveAny:Snap(fl, MoveAny:GetSnapWindowSize())
+								local y = MoveAny:Snap(ft - fh, MoveAny:GetSnapWindowSize())
 								fm:SetPoint("BOTTOMLEFT", MoveAny:GetMainPanel(), "BOTTOMLEFT", x, y)
 							else
 								fm:SetAllPoints(frame)
@@ -750,26 +739,27 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 						end
 
 						if MAFRAMESIGNORECLAMP[name] == nil and MoveAny:IsEnabled("CLAMPWINDOWTOSCREEN", true) and not sel:IsClampedToScreen() then MoveAny:SetClampedToScreen(sel, true, "UpdateMoveFrames OnScreen") end
-						maframesetpoint[sel] = true
 						if name == "LootFrame" and MoveAny:IsEnabled("MOVELOOTFRAME", false) == false then return end
 						local dbp1, _, dbp3, dbp4, dbp5 = MoveAny:GetFramePoint(name)
 						if dbp1 and dbp3 then
 							local w, h = sel:GetSize()
-							MoveAny:SetPoint(sel, dbp1, nil, dbp3, dbp4, dbp5)
-							if sel:GetNumPoints() > 1 and MACanChangeProtectedState(sel) then sel:SetSize(w, h) end
+							local multiPoint = sel:GetNumPoints() > 1
+							maframesetpoint[sel] = true
+							pcall(MoveAny.SetPoint, MoveAny, sel, dbp1, nil, dbp3, dbp4, dbp5)
+							if multiPoint and MoveAny:CanAccessValues(w, h) and MACanChangeProtectedState(sel) then pcall(sel.SetSize, sel, w, h) end
+							maframesetpoint[sel] = false
 						end
-
-						maframesetpoint[sel] = false
 					end)
 
 					hooksecurefunc(frame, "SetScale", function(sel, scale)
 						if masetscale_frame[sel] then return end
+						if not MoveAny:CanAccessValues(scale) then return end
 						masetscale_frame[sel] = true
 						MoveAny:SafeExec(sel, function()
 							if (name ~= "LootFrame" or MoveAny:IsEnabled("SCALELOOTFRAME", false) ~= false) and (MoveAny:GetFrameScale(name) or (scale and type(scale) == "number")) then
 								local sca = MoveAny:GetFrameScale(name) or scale
-								if sel.isMaximized and sca and sca > 1 then sca = 1 end
-								if MoveAny:IsEnabled("SCALEFRAMES", true) and sca and type(sca) == "number" and sca > 0 and (currentWindowName == nil) and type(scale) == "number" and scale > 0.001 and MACanChangeProtectedState(sel) then (sel.SetScaleBase or sel.SetScale)(sel, sca) end
+								if sel.isMaximized and MoveAny:CanAccessValues(sca) and sca and sca > 1 then sca = 1 end
+								if MoveAny:IsEnabled("SCALEFRAMES", true) and MoveAny:CanAccessValues(sca, scale) and type(sca) == "number" and sca > 0 and (currentWindowName == nil) and type(scale) == "number" and scale > 0.001 and math.abs(sca - scale) > 0.0001 and MACanChangeProtectedState(sel) then pcall(sel.SetScaleBase or sel.SetScale, sel, sca) end
 							end
 
 							masetscale_frame[sel] = false
@@ -778,13 +768,15 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 
 					if MoveAny:IsEnabled("SCALEFRAMES", true) then
 						local savedScale = MoveAny:GetFrameScale(name)
-						if savedScale and savedScale > 0 then
-							if frame:GetHeight() * savedScale > GetScreenHeight() then
+						if MoveAny:CanAccessValues(savedScale) and type(savedScale) == "number" and savedScale > 0 then
+							local fh = frame:GetHeight()
+							if MoveAny:CanAccessValues(fh) and type(fh) == "number" and fh * savedScale > GetScreenHeight() then
 								MASetScale(frame, savedScale, "MoveFrames InitScale " .. name)
 								MoveAny:After(4, function()
 									local curSaved = MoveAny:GetFrameScale(name)
-									if curSaved and curSaved > 0 and frame:GetHeight() * curSaved > GetScreenHeight() then
-										if GetScreenHeight() / frame:GetHeight() > 0 then MoveAny:SetFrameScale(name, GetScreenHeight() / frame:GetHeight()) end
+									local curH = frame:GetHeight()
+									if MoveAny:CanAccessValues(curSaved, curH) and type(curSaved) == "number" and curSaved > 0 and type(curH) == "number" and curH > 0 and curH * curSaved > GetScreenHeight() then
+										if GetScreenHeight() / curH > 0 then MoveAny:SetFrameScale(name, GetScreenHeight() / curH) end
 										MASetScale(frame, MoveAny:GetFrameScale(name), "MoveFrames ClampScale " .. name)
 									end
 								end, "SCALEFRAMES")
@@ -793,7 +785,7 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 							end
 						else
 							local scale = frame:GetScale()
-							if scale and scale > 0 then MASetScale(frame, scale, "MoveFrames InitScale " .. name) end
+							if MoveAny:CanAccessValues(scale) and type(scale) == "number" and scale > 0 then MASetScale(frame, scale, "MoveFrames InitScale " .. name) end
 						end
 					end
 
@@ -848,9 +840,21 @@ function MoveAny:UpdateMoveFrames(from, force, ts)
 end
 
 function MoveAny:MoveParent(receive, from)
-	receive:SetMovable(true)
-	receive:EnableMouse(true)
-	from:EnableMouse(false)
+	if receive then
+		if MACanChangeProtectedState(receive) then
+			receive:SetMovable(true)
+			receive:EnableMouse(true)
+		else
+			MoveAny:SafeExec(receive, function()
+				if MACanChangeProtectedState(receive) then
+					receive:SetMovable(true)
+					receive:EnableMouse(true)
+				end
+			end, "MoveFrames MoveParent " .. tostring(receive))
+		end
+	end
+
+	if from then MASetEnableMouse(from, false, "MoveFrames MoveParentFrom " .. tostring(from)) end
 end
 
 local allowedFrameTypes = {}
@@ -915,6 +919,6 @@ function MoveAny:MoveFrames()
 		if giveUpScheduled then MoveAny:After(5, function() MAFSGiveUpUnresolved() end, "MAFS GiveUp 2") end
 	end, "ADDON_LOADED 123")
 
-	if BattlefieldFrame then BattlefieldFrame:EnableMouse(false) end
-	if MoveAny.IsWotLK335 and PVPFrame and PVPParentFrame then PVPFrame:EnableMouse(false) end
+	if BattlefieldFrame then MASetEnableMouse(BattlefieldFrame, false, "MoveFrames BattlefieldFrame") end
+	if MoveAny.IsWotLK335 and PVPFrame and PVPParentFrame then MASetEnableMouse(PVPFrame, false, "MoveFrames PVPFrame") end
 end

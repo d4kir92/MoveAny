@@ -44,7 +44,7 @@ function MoveAny:GetPixelUnit(frame)
 	if physH == nil then return nil end
 	if frame == nil or frame.GetEffectiveScale == nil then return nil end
 	local ok, scale = pcall(frame.GetEffectiveScale, frame)
-	if not ok or type(scale) ~= "number" or scale <= 0 then return nil end
+	if not ok or not MoveAny:CanAccessValues(scale) or type(scale) ~= "number" or scale <= 0 then return nil end
 
 	return (768 / physH) / scale
 end

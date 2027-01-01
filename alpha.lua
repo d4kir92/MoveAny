@@ -11,8 +11,8 @@ local incombat = nil
 local inpetbattle = nil
 local isstealthed = nil
 local lastEle = nil
-local hookedAlphaFrames = {}
-local hookedChildren = {}
+local hookedAlphaFrames = setmetatable({}, {__mode = "k"})
+local hookedChildren = setmetatable({}, {__mode = "k"})
 local hoverSets = setmetatable({}, {__mode = "k"})
 local maFrameShow = {}
 function MoveAny:SetMAShow(frame, val)
@@ -95,10 +95,13 @@ local function makeAlphaEnterLeave(parentAlphaFrame)
 end
 
 function MoveAny:AddAlphaFrame(frame)
-    if MAAFS[frame] then return end
+    if frame == nil or MAAFS[frame] then return end
+    if frame.IsForbidden and frame:IsForbidden() then return end
     MAAF[#MAAF + 1] = frame
     MAAFS[frame] = true
-    if hookedAlphaFrames[frame] or not frame:IsMouseEnabled() then return end
+    if hookedAlphaFrames[frame] or not frame.IsMouseEnabled or not frame.HookScript then return end
+    local mouseEnabled = frame:IsMouseEnabled()
+    if MoveAny:IsSecret(mouseEnabled) or not mouseEnabled then return end
     hookedAlphaFrames[frame] = true
     local onEnter, onLeave = makeAlphaEnterLeave(frame)
     frame:HookScript("OnEnter", onEnter)
@@ -108,13 +111,13 @@ end
 
 function MoveAny:RegisterChildAlphaFrame(child, parentAlphaFrame)
     if not child or not parentAlphaFrame then return end
+    if child.IsForbidden and child:IsForbidden() then return end
     if not child.IsMouseEnabled or not child.HookScript then return end
     local mouseEnabled = child:IsMouseEnabled()
     if MoveAny:IsSecret(mouseEnabled) or not mouseEnabled then return end
     if child == UIParent then return end
     if child == MoveAny:GetMainPanel() then return end
     if hookedChildren[child] then return end
-    if child.IsForbidden and child:IsForbidden() then return end
     hookedChildren[child] = true
     local onEnter, onLeave = makeAlphaEnterLeave(parentAlphaFrame)
     child:HookScript("OnEnter", onEnter)
@@ -243,6 +246,7 @@ end
 
 function MoveAny:InitAlphaFullHealth()
     if not MoveAny:IsFullHealthAlphaSupported() then return end
+    MoveAny:UpdateAlphaFullHealth()
     local alphaFrameHealth = CreateFrame("Frame")
     MoveAny:RegisterEvent(alphaFrameHealth, "UNIT_HEALTH", "player")
     MoveAny:OnEvent(alphaFrameHealth, function(sel, event, ...) MoveAny:UpdateAlphaFullHealth() end, "alphaFrameHealth")
@@ -478,10 +482,6 @@ function MoveAny:SafeUpdateAlphas(from, mouseEle, lastMouseEle)
     retryAlpha = false
     timeStampAlpha = GetTime() + delayAlpha
     MoveAny:UpdateAlphas(from, mouseEle, lastMouseEle)
-    if not retryScheduled then
-        retryScheduled = true
-        MoveAny:After(delayAlpha + 0.02, RunRetryAlpha, "retryAlpha")
-    end
 end
 
 function MoveAny:UpdateAlphas(from, mouseEle, lastMouseEle)

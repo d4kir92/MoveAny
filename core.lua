@@ -211,7 +211,12 @@ local function SetupHiddenParentHooks(frame)
 
 	local function HideAgain(sel, shown)
 		if sethidden[sel] == nil then return end
-		oldsethiddenshown[sel] = shown ~= false
+		if shown ~= nil and not MoveAny:CanAccessValues(shown) then
+			oldsethiddenshown[sel] = true
+		else
+			oldsethiddenshown[sel] = shown ~= false
+		end
+
 		HideAgainNow(sel)
 	end
 
@@ -219,10 +224,36 @@ local function SetupHiddenParentHooks(frame)
 	if frame.SetShown then hooksecurefunc(frame, "SetShown", HideAgain) end
 end
 
+local hiddenChildOrig = setmetatable({}, maWeakMeta)
+local function CaptureHiddenChildOrig(child)
+	if hiddenChildOrig[child] ~= nil then return end
+	local origAlpha = child.GetAlpha and child:GetAlpha()
+	if not MoveAny:CanAccessValues(origAlpha) then origAlpha = 1 end
+	local origMouse = child.IsMouseEnabled and child:IsMouseEnabled()
+	if not MoveAny:CanAccessValues(origMouse) then origMouse = nil end
+	local origIgnore = child.IsIgnoringParentAlpha and child:IsIgnoringParentAlpha()
+	if not MoveAny:CanAccessValues(origIgnore) then origIgnore = nil end
+	hiddenChildOrig[child] = {
+		alpha = origAlpha,
+		mouse = origMouse,
+		ignore = origIgnore,
+	}
+end
+
 local function HideAlphaChild(child)
-	child:SetIgnoreParentAlpha(false)
-	child:SetAlpha(0)
+	CaptureHiddenChildOrig(child)
+	if child.SetIgnoreParentAlpha then child:SetIgnoreParentAlpha(false) end
+	if child.SetAlpha then child:SetAlpha(0) end
 	if MoveAny:CanModify(child) and child.EnableMouse then child:EnableMouse(false) end
+end
+
+local function RestoreAlphaChild(child)
+	local orig = hiddenChildOrig[child]
+	if orig == nil then return end
+	hiddenChildOrig[child] = nil
+	if orig.ignore ~= nil and child.SetIgnoreParentAlpha then child:SetIgnoreParentAlpha(orig.ignore) end
+	if child.SetAlpha then child:SetAlpha(orig.alpha or 1) end
+	if orig.mouse ~= nil and MoveAny:CanModify(child) and child.EnableMouse then child:EnableMouse(orig.mouse) end
 end
 
 local function DisableMouseChild(child)
@@ -302,6 +333,8 @@ function MoveAny:HideFrame(frame)
 			if oldsethiddenshown[frame] == nil then oldsethiddenshown[frame] = frame:IsShown() end
 			(frame.HideBase or frame.Hide)(frame)
 		end
+	elseif frame.GetChildren then
+		MoveAny:ForeachChildren(frame, HideAlphaChild, "HideFrame ForeachChildren")
 	end
 end
 
@@ -328,8 +361,9 @@ function MoveAny:ShowFrame(frame)
 		end)
 	end
 
+	if not sethiddenCanParent[frame] and frame.GetChildren then MoveAny:ForeachChildren(frame, RestoreAlphaChild, "ShowFrame ForeachChildren") end
 	if oldsethiddenshown[frame] ~= nil then
-		if oldsethiddenshown[frame] then frame:Show() end
+		if oldsethiddenshown[frame] then (frame.ShowBase or frame.Show)(frame) end
 		oldsethiddenshown[frame] = nil
 	end
 

@@ -990,31 +990,37 @@ function MoveAny:InitMinimapButtonBag()
 	MoveAny:UpdateMinimapButtonBag()
 end
 
+local minimapAlphaHooked = false
 function MoveAny:InitMinimap()
 	if not MoveAny:IsEnabled("MINIMAP", false) then return end
 	if ElvUI then return end
-	if MinimapToggleButton then MinimapToggleButton:SetParent(MoveAny:GetHidden()) end
-	if MinimapBorderTop then MinimapBorderTop:SetParent(MoveAny:GetHidden()) end
-	hooksecurefunc(Minimap, "SetAlpha", function()
-		local alpha = MoveAny:GetMainPanel():GetAlpha()
-		if alpha == 0 then
-			if ma_setalpha[self] then return end
-			ma_setalpha[self] = true
-			Minimap:SetAlpha(0)
-			ma_setalpha[self] = false
-		end
-	end)
-
-	if MinimapBackdrop then
-		hooksecurefunc(MinimapBackdrop, "SetAlpha", function()
+	if MinimapToggleButton and MoveAny:CanModify(MinimapToggleButton) then MinimapToggleButton:SetParent(MoveAny:GetHidden()) end
+	if MinimapBorderTop and MoveAny:CanModify(MinimapBorderTop) then MinimapBorderTop:SetParent(MoveAny:GetHidden()) end
+	if not minimapAlphaHooked then
+		minimapAlphaHooked = true
+		_G.hooksecurefunc(Minimap, "SetAlpha", function(sel)
+			if not MoveAny:IsEnabled("MINIMAP", false) then return end
 			local alpha = MoveAny:GetMainPanel():GetAlpha()
 			if alpha == 0 then
-				if ma_setalpha[self] then return end
-				ma_setalpha[self] = true
-				MinimapBackdrop:SetAlpha(0)
-				ma_setalpha[self] = false
+				if ma_setalpha[sel] then return end
+				ma_setalpha[sel] = true
+				Minimap:SetAlpha(0)
+				ma_setalpha[sel] = false
 			end
 		end)
+
+		if MinimapBackdrop then
+			_G.hooksecurefunc(MinimapBackdrop, "SetAlpha", function(sel)
+				if not MoveAny:IsEnabled("MINIMAP", false) then return end
+				local alpha = MoveAny:GetMainPanel():GetAlpha()
+				if alpha == 0 then
+					if ma_setalpha[sel] then return end
+					ma_setalpha[sel] = true
+					MinimapBackdrop:SetAlpha(0)
+					ma_setalpha[sel] = false
+				end
+			end)
+		end
 	end
 
 	local debugMinimap = false

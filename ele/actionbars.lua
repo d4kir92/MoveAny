@@ -173,8 +173,19 @@ local hookedHidden = {}
 function MoveAny:SetupHide(btn)
 	if hookedHidden[btn] == nil then
 		hookedHidden[btn] = true
-		hooksecurefunc(btn, "SetAlpha", function(sel, alpha) if HiddenButtons[sel] ~= nil and alpha and alpha > 0 then sel:SetAlpha(0) end end)
-		hooksecurefunc(btn, "EnableMouse", function(sel, enabled) if HiddenButtons[sel] ~= nil and enabled then sel:EnableMouse(false) end end)
+		hooksecurefunc(btn, "SetAlpha", function(sel, alpha)
+			if HiddenButtons[sel] ~= nil and MoveAny:CanAccessValues(alpha) and type(alpha) == "number" and alpha > 0 then sel:SetAlpha(0) end
+		end)
+
+		hooksecurefunc(btn, "EnableMouse", function(sel, enabled)
+			if HiddenButtons[sel] ~= nil and enabled then
+				if MoveAny:CanModify(sel) then
+					sel:EnableMouse(false)
+				elseif MAMenuBar then
+					combatPending[MAMenuBar] = true
+				end
+			end
+		end)
 	end
 end
 
@@ -249,13 +260,13 @@ function MoveAny:UpdateActionBar(bar, from)
 					if C_Widget.IsWidget(PetBattleFrame) and PetBattleFrame:IsShown() then
 						MoveAny:SetPoint(frame, "BOTTOMRIGHT", PetBattleFrame.BottomFrame, "BOTTOMRIGHT", -20, 10)
 					elseif C_Widget.IsWidget(OverrideActionBar) and OverrideActionBar:IsShown() then
-						MoveAny:SetPoint(frame, "BOTTOMRIGHT", PetBattleFrame.BottomFrame, "BOTTOMRIGHT", 3, -3)
+						MoveAny:SetPoint(frame, "BOTTOMRIGHT", OverrideActionBar, "BOTTOMRIGHT", 3, -3)
 					end
 				else
 					if C_Widget.IsWidget(PetBattleFrame) and PetBattleFrame:IsShown() then
 						MoveAny:SetPoint(frame, "BOTTOMRIGHT", PetBattleFrame.BottomFrame, "BOTTOMRIGHT", -20, 10)
 					elseif C_Widget.IsWidget(OverrideActionBar) and OverrideActionBar:IsShown() then
-						MoveAny:SetPoint(frame, "BOTTOMRIGHT", PetBattleFrame.BottomFrame, "BOTTOMRIGHT", 30, 10)
+						MoveAny:SetPoint(frame, "BOTTOMRIGHT", OverrideActionBar, "BOTTOMRIGHT", 30, 10)
 					end
 				end
 
@@ -275,15 +286,6 @@ function MoveAny:UpdateActionBar(bar, from)
 				if rows == 13 then
 					if HelpMicroButton then MoveAny:ShowBtn(HelpMicroButton) end
 					if MainMenuMicroButton then MoveAny:ShowBtn(MainMenuMicroButton) end
-				elseif rows == 3 or rows == 4 or rows == 6 or rows == 7 or rows == 8 or rows == 9 or rows == 12 then
-					if HelpMicroButton then MoveAny:HideBtn(HelpMicroButton) end
-					if MainMenuMicroButton then MoveAny:ShowBtn(MainMenuMicroButton) end
-				elseif rows == 11 or rows == 1 then
-					if HelpMicroButton then MoveAny:HideBtn(HelpMicroButton) end
-					if MainMenuMicroButton then MoveAny:ShowBtn(MainMenuMicroButton) end
-				elseif rows == 10 or rows == 5 or rows == 2 then
-					if HelpMicroButton then MoveAny:HideBtn(HelpMicroButton) end
-					if MainMenuMicroButton then MoveAny:ShowBtn(MainMenuMicroButton) end
 				else
 					if HelpMicroButton then MoveAny:HideBtn(HelpMicroButton) end
 					if MainMenuMicroButton then MoveAny:ShowBtn(MainMenuMicroButton) end
@@ -294,7 +296,7 @@ function MoveAny:UpdateActionBar(bar, from)
 					if HelpMicroButton then MoveAny:ShowBtn(HelpMicroButton) end
 					if MainMenuMicroButton then MoveAny:ShowBtn(MainMenuMicroButton) end
 					if StoreMicroButton then MoveAny:ShowBtn(StoreMicroButton) end
-				elseif rows == 1 or rows == 2 or rows == 3 or rows == 4 or rows == 5 or rows == 6 or rows == 7 or rows == 8 then
+				elseif rows == 1 or rows == 2 or rows == 4 or rows == 5 or rows == 6 or rows == 7 or rows == 8 then
 					if HelpMicroButton then MoveAny:ShowBtn(HelpMicroButton) end
 					if MainMenuMicroButton then MoveAny:ShowBtn(MainMenuMicroButton) end
 					if StoreMicroButton then MoveAny:HideBtn(StoreMicroButton) end
@@ -385,14 +387,24 @@ function MoveAny:UpdateActionBar(bar, from)
 			local rsh = layout and layout.rsh
 			if rsw then
 				fSizeW = MoveAny:MathR(rsw, 0)
-			else
+			elseif MoveAny:CanAccessValues(fSizeW) and type(fSizeW) == "number" then
 				fSizeW = MoveAny:MathR(fSizeW, 0)
+			else
+				fSizeW = nil
 			end
 
 			if rsh then
 				fSizeH = MoveAny:MathR(rsh, 0)
-			else
+			elseif MoveAny:CanAccessValues(fSizeH) and type(fSizeH) == "number" then
 				fSizeH = MoveAny:MathR(fSizeH, 0)
+			else
+				fSizeH = nil
+			end
+
+			if not fSizeW or not fSizeH then
+				ma_setpoint_ab = false
+				insideUpdateActionBar[frame] = false
+				return
 			end
 
 			local id = 1
@@ -400,13 +412,15 @@ function MoveAny:UpdateActionBar(bar, from)
 			for i = 1, #abtns2 do
 				local abtn = abtns2[i]
 				if MoveAny:CanModify(abtn) then
-					abtn:ClearAllPoints()
+					local clearPoints = abtn.ClearAllPointsBase or abtn.ClearAllPoints
+					local setPoint = abtn.SetPointBase or abtn.SetPoint
+					clearPoints(abtn)
 					if flipped then
-						abtn:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", (id - 1) % cols * (fSizeW + spacing) + ofx + offset, ((id - 1) / cols - (id - 1) % cols / cols) * (fSizeH + spacing) + ofy - offset)
+						setPoint(abtn, "BOTTOMLEFT", frame, "BOTTOMLEFT", (id - 1) % cols * (fSizeW + spacing) + ofx + offset, ((id - 1) / cols - (id - 1) % cols / cols) * (fSizeH + spacing) + ofy - offset)
 					else
 						local topPad = 1
 						if frame == MAMenuBar and MoveAny:GetWoWBuild() == "RETAIL" then topPad = 0 end
-						abtn:SetPoint("TOPLEFT", frame, "TOPLEFT", (id - 1) % cols * (fSizeW + spacing) + ofx + offset, topPad - ((id - 1) / cols - (id - 1) % cols / cols) * (fSizeH + spacing) + ofy - offset)
+						setPoint(abtn, "TOPLEFT", frame, "TOPLEFT", (id - 1) % cols * (fSizeW + spacing) + ofx + offset, topPad - ((id - 1) / cols - (id - 1) % cols / cols) * (fSizeH + spacing) + ofy - offset)
 					end
 
 					if ma_setup[abtn] == nil then
@@ -444,6 +458,10 @@ function MoveAny:UpdateActionBar(bar, from)
 						ma_hide[abtn] = true
 						abtn:SetParent(MoveAny:GetHidden())
 						if abtn:IsShown() then abtn:Hide() end
+					elseif frame ~= MAMenuBar and frame ~= StanceBar and ma_hide[abtn] then
+						ma_hide[abtn] = false
+						if MoveAny:GetParent(abtn) == MoveAny:GetHidden() then abtn:SetParent(frame) end
+						if not abtn:IsShown() then abtn:Show() end
 					end
 
 					if frame == MAMenuBar then
@@ -461,12 +479,14 @@ function MoveAny:UpdateActionBar(bar, from)
 				frame:SetSize(cols * (fSizeW + spacing) - spacing + offset * 2, rows * (fSizeH + spacing) - spacing + offset * 2)
 				if frame ~= StanceBar then
 					local sw, sh = frame:GetSize()
-					local osw, osh = MoveAny:GetEleSize(name)
-					sw = MoveAny:MathR(sw)
-					sh = MoveAny:MathR(sh)
-					if osw ~= sw or osh ~= sh then MoveAny:SetEleSize(name, sw, sh) end
-					local mover = MoveAny:GetDragFromName(name)
-					if mover then mover:SetSize(frame:GetSize()) end
+					if MoveAny:CanAccessValues(sw, sh) and type(sw) == "number" and type(sh) == "number" then
+						local osw, osh = MoveAny:GetEleSize(name)
+						sw = MoveAny:MathR(sw)
+						sh = MoveAny:MathR(sh)
+						if osw ~= sw or osh ~= sh then MoveAny:SetEleSize(name, sw, sh) end
+						local mover = MoveAny:GetDragFromName(name)
+						if mover then mover:SetSize(sw, sh) end
+					end
 				end
 			else
 				combatPending[frame] = true
@@ -501,26 +521,27 @@ function MoveAny:UpdateCombatPending()
 end
 
 function MoveAny:InitActionBarLayouts()
-	if MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC" or MoveAny:GetWoWBuild() == "MISTS" then
-		MASetPoint("MainMenuBar", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1) -- MainMenuBar
-		MASetPoint("MultiBarBottomLeft", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, -60, 1) -- MultiBarBottomLeft
-		MASetPoint("MultiBarBottomRight", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, -120, 1) -- MultiBarBottomRight
-		MASetPoint("MultiBarRight", "RIGHT", MoveAny:GetMainPanel(), "RIGHT", 0, 0, 12) -- MultiBarRight
-		MASetPoint("MultiBarLeft", "RIGHT", MoveAny:GetMainPanel(), "RIGHT", -36, 0, 12) -- MultiBarLeft
-		MASetPoint("MultiBar" .. 5, "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1) -- "MultiBar" .. 5
-		MASetPoint("MultiBar" .. 6, "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1) -- "MultiBar" .. 6
-		MASetPoint("MultiBar" .. 7, "CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0, 1) -- "MultiBar" .. 7
+	if MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC" then
+		MASetPoint("MainMenuBar", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1)
+		MASetPoint("MainActionBar", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1)
+		MASetPoint("MultiBarBottomLeft", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, -60, 1)
+		MASetPoint("MultiBarBottomRight", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, -120, 1)
+		MASetPoint("MultiBarRight", "RIGHT", MoveAny:GetMainPanel(), "RIGHT", 0, 0, 12)
+		MASetPoint("MultiBarLeft", "RIGHT", MoveAny:GetMainPanel(), "RIGHT", -36, 0, 12)
+		MASetPoint("MultiBar" .. 5, "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1)
+		MASetPoint("MultiBar" .. 6, "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1)
+		MASetPoint("MultiBar" .. 7, "CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0, 1)
 		MASetPoint("MultiBar" .. 8, "CENTER", MoveAny:GetMainPanel(), "CENTER", -360, 1 * 36, 1)
 		MASetPoint("MultiBar" .. 9, "CENTER", MoveAny:GetMainPanel(), "CENTER", -360, 2 * 36, 1)
 	elseif MoveAny:GetWoWBuild() == "MISTS" then
-		MASetPoint("MainActionBar", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1) -- MainMenuBar
-		MASetPoint("MultiBarBottomLeft", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, -60, 1) -- MultiBarBottomLeft
-		MASetPoint("MultiBarBottomRight", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, -120, 1) -- MultiBarBottomRight
-		MASetPoint("MultiBarRight", "RIGHT", MoveAny:GetMainPanel(), "RIGHT", 0, 0, 12) -- MultiBarRight
-		MASetPoint("MultiBarLeft", "RIGHT", MoveAny:GetMainPanel(), "RIGHT", -36, 0, 12) -- MultiBarLeft
-		MASetPoint("MultiBar" .. 5, "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1) -- "MultiBar" .. 5
-		MASetPoint("MultiBar" .. 6, "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1) -- "MultiBar" .. 6
-		MASetPoint("MultiBar" .. 7, "CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0, 1) -- "MultiBar" .. 7
+		MASetPoint("MainActionBar", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1)
+		MASetPoint("MultiBarBottomLeft", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, -60, 1)
+		MASetPoint("MultiBarBottomRight", "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, -120, 1)
+		MASetPoint("MultiBarRight", "RIGHT", MoveAny:GetMainPanel(), "RIGHT", 0, 0, 12)
+		MASetPoint("MultiBarLeft", "RIGHT", MoveAny:GetMainPanel(), "RIGHT", -36, 0, 12)
+		MASetPoint("MultiBar" .. 5, "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1)
+		MASetPoint("MultiBar" .. 6, "BOTTOM", MoveAny:GetMainPanel(), "BOTTOM", 0, 0, 1)
+		MASetPoint("MultiBar" .. 7, "CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0, 1)
 		MASetPoint("MultiBar" .. 8, "CENTER", MoveAny:GetMainPanel(), "CENTER", -360, 1 * 36, 1)
 		MASetPoint("MultiBar" .. 9, "CENTER", MoveAny:GetMainPanel(), "CENTER", -360, 2 * 36, 1)
 	else
@@ -538,7 +559,7 @@ end
 
 local once = true
 function MoveAny:CustomBars()
-	if (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC") and MoveAny:IsEnabled("ACTIONBARS", false) then
+	if (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC" and MoveAny:GetWoWBuild() ~= "MISTS") and MoveAny:IsEnabled("ACTIONBARS", false) then
 		for i = 0, 3 do
 			local texture = _G["MainMenuMaxLevelBar" .. i]
 			if texture then
@@ -643,7 +664,6 @@ function MoveAny:CustomBars()
 						end
 					end)
 				else
-					btn.bindingID = x
 					if not InCombatLockdown() then btn:RegisterForClicks("AnyUp") end
 				end
 
@@ -707,22 +727,24 @@ function MoveAny:CustomBars()
 					for y, btn in pairs(MoveAny:GetAbBtns(bar)) do
 						if btn then
 							local btnName = MoveAny:GetName(btn)
-							if _G[btnName .. "FloatingBG"] then _G[btnName .. "FloatingBG"]:SetParent(MoveAny:GetHidden()) end
+							if btnName and _G[btnName .. "FloatingBG"] then _G[btnName .. "FloatingBG"]:SetParent(MoveAny:GetHidden()) end
 							local parent = MoveAny:GetName(MoveAny:GetParent(btn))
-							local group = nil
-							if MAMasqueGroups.Groups["MA " .. parent] == nil then MAMasqueGroups.Groups["MA " .. parent] = MSQ:Group("MA Blizzard Action Bars", "MA " .. parent) end
-							group = MAMasqueGroups.Groups["MA " .. parent]
-							local data = MoveAny:GetMasqueButtonData(btn)
-							if not data then
-								data = {
-									Button = btn,
-									Icon = _G[btnName .. "IconTexture"],
-								}
+							if btnName and parent then
+								local group = nil
+								if MAMasqueGroups.Groups["MA " .. parent] == nil then MAMasqueGroups.Groups["MA " .. parent] = MSQ:Group("MA Blizzard Action Bars", "MA " .. parent) end
+								group = MAMasqueGroups.Groups["MA " .. parent]
+								local data = MoveAny:GetMasqueButtonData(btn)
+								if not data then
+									data = {
+										Button = btn,
+										Icon = _G[btnName .. "IconTexture"],
+									}
 
-								MoveAny:SetMasqueButtonData(btn, data)
+									MoveAny:SetMasqueButtonData(btn, data)
+								end
+
+								group:AddButton(btn, data, "Item")
 							end
-
-							group:AddButton(btn, data, "Item")
 						end
 					end
 				end
@@ -742,11 +764,9 @@ function MoveAny:InitActionBar1()
 				frame:SetFrameRef("ActionButton" .. i, _G["ActionButton" .. i])
 			end
 
-			if build ~= "CLASSIC" then
-				for i = 1, 6 do
-					local ob = _G["OverrideActionBarButton" .. i]
-					if ob then frame:SetFrameRef("OverrideActionBarButton" .. i, ob) end
-				end
+			for i = 1, 6 do
+				local ob = _G["OverrideActionBarButton" .. i]
+				if ob then frame:SetFrameRef("OverrideActionBarButton" .. i, ob) end
 			end
 
 			frame:Execute([[
@@ -759,34 +779,24 @@ function MoveAny:InitActionBar1()
 					overridebuttons[i] = self:GetFrameRef('OverrideActionBarButton'..i)
 				end
 			]])
-			local showButtons
-			if build == "CLASSIC" then
-				showButtons = [[
+			local showButtons = [[
+				if HasOverrideActionBar() or HasVehicleActionBar() or HasTempShapeshiftActionBar() then
+					for i = 1, 12 do
+						local btn = overridebuttons[i]
+						if btn and btn:GetAttribute('statehidden') then
+							btn:Hide()
+						else
+							btn = buttons[i]
+							if btn then btn:Show() end
+						end
+					end
+				else
 					for i = 1, 12 do
 						local btn = buttons[i]
 						if btn then btn:Show() end
 					end
-				]]
-			else
-				showButtons = [[
-					if HasOverrideActionBar() or HasVehicleActionBar() or HasTempShapeshiftActionBar() then
-						for i = 1, 12 do
-							local btn = overridebuttons[i]
-							if btn and btn:GetAttribute('statehidden') then
-								btn:Hide()
-							else
-								btn = buttons[i]
-								if btn then btn:Show() end
-							end
-						end
-					else
-						for i = 1, 12 do
-							local btn = buttons[i]
-							if btn then btn:Show() end
-						end
-					end
-				]]
-			end
+				end
+			]]
 
 			frame:SetAttribute("_onstate-page", [[
 				if newstate == "possess" or newstate == "dragon" or newstate == "11" then

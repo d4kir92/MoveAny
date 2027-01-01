@@ -2,7 +2,9 @@ local _, MoveAny = ...
 local hooksecurefunc = MoveAny.hooksecurefunc
 local ma_ismoving = {}
 local ma_setup = {}
-local ma_enablemouse = {}
+local ma_enablemouse = setmetatable({}, {__mode = "k"})
+local maClickThroughHooked = setmetatable({}, {__mode = "k"})
+local maResizableHooked = setmetatable({}, {__mode = "k"})
 local ma_scri = {}
 local ma_setscale_ele = {}
 local ma_setlayer_ele = {}
@@ -1143,6 +1145,43 @@ local function AddGeneralOptions(win, name, optionFrame)
 		end,
 	})
 
+	local function ApplyClickThroughState(targetFrame, enabled)
+		local clickKey = "ClickThrough " .. tostring(name)
+		local function run()
+			if not MoveAny:CanModify(targetFrame) then return end
+			ma_enablemouse[targetFrame] = true
+			if targetFrame.EnableMouse then targetFrame:EnableMouse(not enabled) end
+			local container = targetFrame.AuraContainer or targetFrame
+			MoveAny:ForeachChildren(container, function(child)
+				if C_Widget.IsWidget(child) and MoveAny:CanModify(child) and child.EnableMouse then
+					child:EnableMouse(not enabled)
+					if not enabled and MoveAny.RegisterChildAlphaFrame then MoveAny:RegisterChildAlphaFrame(child, targetFrame) end
+				end
+			end, "clickthrough")
+
+			ma_enablemouse[targetFrame] = false
+		end
+
+		if enabled and not maClickThroughHooked[targetFrame] and targetFrame.EnableMouse then
+			maClickThroughHooked[targetFrame] = true
+			_G.hooksecurefunc(targetFrame, "EnableMouse", function(sel)
+				if ma_enablemouse[sel] then return end
+				if not MoveAny:GetEleOption(name, "ClickThrough", false, "ClickThrough3") then return end
+				if MoveAny:CanModify(sel) then
+					ApplyClickThroughState(sel, true)
+				else
+					MoveAny:SafeExec(sel, function() ApplyClickThroughState(sel, true) end, clickKey)
+				end
+			end)
+		end
+
+		if MoveAny:CanModify(targetFrame) then
+			run()
+		else
+			MoveAny:SafeExec(targetFrame, run, clickKey)
+		end
+	end
+
 	clickthrough = win:AddCheckbox({
 		["label"] = "LID_CLICKTHROUGH",
 		["search"] = "CLICKTHROUGH",
@@ -1157,14 +1196,7 @@ local function AddGeneralOptions(win, name, optionFrame)
 
 			MoveAny:UpdateEditorVisibility()
 			MoveAny:UpdateEleColor(dragf)
-			optionFrame:EnableMouse(not value)
-			local target = optionFrame.AuraContainer or optionFrame
-			MoveAny:ForeachChildren(target, function(child)
-				if C_Widget.IsWidget(child) then
-					child:EnableMouse(not value)
-					if not value and MoveAny.RegisterChildAlphaFrame then MoveAny:RegisterChildAlphaFrame(child, optionFrame) end
-				end
-			end, "clickthrough")
+			ApplyClickThroughState(optionFrame, value)
 		end,
 	})
 
@@ -1443,10 +1475,12 @@ end
 
 local function AddStatusTrackingBarOptions(win, name, opts, frame, label)
 	AddEleCategory(win, "STATUSBAR", label)
+	local rawW = frame:GetWidth()
+	local baseW = MoveAny:CanAccessValues(rawW) and type(rawW) == "number" and MoveAny:MathR(rawW) or 500
 	win:AddSlider({
 		["label"] = MoveAny:Trans("LID_WIDTH"),
 		["search"] = "WIDTH",
-		["value"] = opts["WIDTH"] or MoveAny:MathR(frame:GetWidth()),
+		["value"] = opts["WIDTH"] or baseW,
 		["min"] = 100,
 		["max"] = 1000,
 		["step"] = 1,
@@ -1674,7 +1708,8 @@ end
 local function AddCastBarOptions(win, name, frame)
 	AddEleCategory(win, "CASTBAR", MoveAny:Trans("LID_CASTINGBAR"))
 	local fs = castBarState[frame]
-	local base = MoveAny:MathR((fs and fs.base) or frame:GetWidth())
+	local rawW = (fs and fs.base) or frame:GetWidth()
+	local base = MoveAny:CanAccessValues(rawW) and type(rawW) == "number" and MoveAny:MathR(rawW) or 208
 	AddEleSlider(win, name, "CASTBARWIDTH", base, 50, 600, 1, 0, function() MoveAny:UpdateCastBarWidth(name) end, "LID_WIDTH", "value")
 end
 
@@ -1724,7 +1759,10 @@ local function AddAlphaOptions(win, name)
 			["label"] = "LID_FULLHPENABLED",
 			["search"] = "FULLHPENABLED",
 			["value"] = MoveAny:GetEleOption(name, "FULLHPENABLED", false, "fullhp1"),
-			["func"] = function(value) MoveAny:SetEleOption(name, "FULLHPENABLED", value) end,
+			["func"] = function(value)
+				MoveAny:SetEleOption(name, "FULLHPENABLED", value)
+				apply()
+			end,
 		})
 
 		AddEleSlider(win, name, "ALPHAISFULLHEALTH", 1, 0, 1, 0.1, 1, apply)
@@ -1852,6 +1890,7 @@ function MoveAny:IsPresetProfileActive()
 	if C_Widget.IsWidget(EditModeManagerFrame) then
 		if not EditModeManagerFrame:IsInitialized() or EditModeManagerFrame.layoutApplyInProgress then return true end
 		local layoutInfo = EditModeManagerFrame:GetActiveLayoutInfo()
+		if layoutInfo == nil then return true end
 		local isPresetLayout = layoutInfo.layoutType == Enum.EditModeLayoutType.Preset
 		return isPresetLayout
 	end
@@ -1887,13 +1926,16 @@ local restoreEleOptions = false
 function MoveAny:HideEleOptions()
 	if activeEleOptions and activeEleOptions:IsShown() then
 		restoreEleOptions = true
-		activeEleOptions:Hide()
+		MoveAny:SafeHideEditorFrame(activeEleOptions)
 	end
 end
 
 function MoveAny:RestoreEleOptions()
-	if restoreEleOptions and activeEleOptions then activeEleOptions:Show() end
-	restoreEleOptions = false
+	if restoreEleOptions and activeEleOptions and not InCombatLockdown() then
+		MoveAny:RestoreEditorFrameAlpha(activeEleOptions)
+		activeEleOptions:Show()
+		restoreEleOptions = false
+	end
 end
 
 local activeEleOptionsArgs = nil
@@ -1987,6 +2029,7 @@ function MoveAny:GetDragFromName(name)
 	return cacheDrags[name]
 end
 
+local reapplyPoints = {}
 function MoveAny:ReleaseWidget(name, created)
 	local frame = MoveAny:GetFrameByName(name)
 	local dragframe = cacheDrags[name]
@@ -2002,6 +2045,7 @@ function MoveAny:ReleaseWidget(name, created)
 		cacheDrags[name] = nil
 	end
 
+	reapplyPoints[name] = nil
 	MoveAny.registeredWidgets[name] = nil
 	if frame then
 		local eleFrames = MoveAny:GetEleFrames()
@@ -2010,11 +2054,13 @@ function MoveAny:ReleaseWidget(name, created)
 		end
 
 		if MoveAny.RemoveAlphaFrame then MoveAny:RemoveAlphaFrame(frame) end
-		if not created then MoveAny:RestoreWidgetState(name, frame) end
+		if not created then
+			if MoveAny:GetEleOption(name, "Hide", false, "HideRelease") and MoveAny.ShowFrame then MoveAny:ShowFrame(frame) end
+			MoveAny:RestoreWidgetState(name, frame)
+		end
 	end
 end
 
-local reapplyPoints = {}
 local reapplyPending = false
 function MoveAny:ReapplyElePoints(from)
 	for _, applyElePoint in pairs(reapplyPoints) do
@@ -2054,8 +2100,11 @@ function MoveAny:SafeAnchorDrag(dragframe, anchor, posx, posy)
 	if dragframe.maName == "StaticPopup1" and anchor == StaticPopup1 then
 		local _, root, point, x, y = MoveAny:GetElePoint("StaticPopup1")
 		if point and x and y then
-			local scale = StaticPopup1:GetEffectiveScale() / dragframe:GetEffectiveScale()
-			if pcall(dragframe.SetPoint, dragframe, "CENTER", root, point, x * scale + posx, y * scale + posy) then return true end
+			local fs, ds = StaticPopup1:GetEffectiveScale(), dragframe:GetEffectiveScale()
+			if MoveAny:CanAccessValues(fs, ds) and type(fs) == "number" and type(ds) == "number" and ds > 0 then
+				local scale = fs / ds
+				if pcall(dragframe.SetPoint, dragframe, "CENTER", root, point, x * scale + posx, y * scale + posy) then return true end
+			end
 		end
 	end
 
@@ -2450,8 +2499,9 @@ function MoveAny:RegisterWidgetRaw(tab)
 				dragframe:EnableKeyboard(true)
 				dragframe:SetPropagateKeyboardInput(true)
 				dragframe:HookScript("OnKeyDown", function(sel, btn)
-					if dragframe == MACurrentEle then
+					if dragframe == MACurrentEle and not InCombatLockdown() then
 						local p1, _, p3, p4, p5 = MoveAny:GetElePoint(name)
+						if not (p1 and p3 and type(p4) == "number" and type(p5) == "number") then return end
 						if btn == "RIGHT" then
 							MoveAny:SetElePoint(name, p1, MoveAny:GetMainPanel(), p3, p4 + 1, p5)
 						elseif btn == "LEFT" then
@@ -2697,14 +2747,18 @@ function MoveAny:RegisterWidgetRaw(tab)
 			ma_enablemouse[sel] = false
 		end
 
-		hooksecurefunc(frame, "EnableMouse", function(sel, bo)
-			if ma_enablemouse[sel] then return end
-			if MoveAny:CanModify(sel) then
-				applyClickThrough(sel)
-			else
-				MoveAny:SafeExec(sel, function() applyClickThrough(sel) end, clickKey)
-			end
-		end)
+		if not maClickThroughHooked[frame] then
+			maClickThroughHooked[frame] = true
+			_G.hooksecurefunc(frame, "EnableMouse", function(sel, bo)
+				if ma_enablemouse[sel] then return end
+				if not MoveAny:GetEleOption(name, "ClickThrough", false, "ClickThrough3") then return end
+				if MoveAny:CanModify(sel) then
+					applyClickThrough(sel)
+				else
+					MoveAny:SafeExec(sel, function() applyClickThrough(sel) end, clickKey)
+				end
+			end)
+		end
 
 		if MoveAny:CanModify(frame) then
 			applyClickThrough(frame)
@@ -2727,12 +2781,12 @@ function MoveAny:RegisterWidgetRaw(tab)
 		local an, parent, re, px, py = frame:GetPoint()
 		local fl, fb = frame:GetLeft(), frame:GetBottom()
 		local pl, pb = nil, nil
-		if parent ~= nil and parent.GetLeft then pl, pb = parent:GetLeft(), parent:GetBottom() end
-		if (parent == nil or parent == UIParent or parent == MoveAny:GetMainPanel()) and an ~= nil and re ~= nil and MoveAny:CanAccessValues(px, py) then
+		if MoveAny:CanAccessValues(parent) and parent ~= nil and parent.GetLeft then pl, pb = parent:GetLeft(), parent:GetBottom() end
+		if MoveAny:CanAccessValues(an, parent, re, px, py) and (parent == nil or parent == UIParent or parent == MoveAny:GetMainPanel()) and an ~= nil and re ~= nil then
 			MoveAny:SetElePoint(name, an, MoveAny:GetMainPanel(), re, MoveAny:Snap(px), MoveAny:Snap(py))
 		elseif MoveAny:CanAccessValues(fl, fb) and fl and fb then
 			MoveAny:SetElePoint(name, "BOTTOMLEFT", MoveAny:GetMainPanel(), "BOTTOMLEFT", MoveAny:Snap(fl), MoveAny:Snap(fb))
-		elseif parent ~= nil and MoveAny:CanAccessValues(pl, pb) then
+		elseif MoveAny:CanAccessValues(an, parent, re, pl, pb) and parent ~= nil and an ~= nil and re ~= nil and pl and pb then
 			MoveAny:SetElePoint(name, an, MoveAny:GetMainPanel(), re, MoveAny:Snap(pl), MoveAny:Snap(pb))
 		else
 			local an1 = tab.an or "CENTER"
@@ -2767,7 +2821,7 @@ function MoveAny:RegisterWidgetRaw(tab)
 	end
 
 	hooksecurefunc(frame, pointFunc, function(sel, p1, p2, p3, p4, p5)
-		if tab.active then MoveAny:UpdateEditorVisibility() end
+		if tab.active and MoveAny:IsEnabled("MALOCK", false) and not MoveAny:IsInCombat() then MoveAny:UpdateEditorVisibility() end
 
 		if elesetpoint or tab.active and not tab.active() then return end
 		if not ma_secure then
@@ -2838,7 +2892,14 @@ function MoveAny:RegisterWidgetRaw(tab)
 		if MoveAny:CheckIfMicroMenuInVehicle(frame) then newScale = 1 end
 		if newScale and type(newScale) == "number" and newScale > 0 and scale ~= newScale and not icl then (sel.SetScaleBase or sel.SetScale)(sel, newScale) end
 		local dragframe = MoveAny:GetDragFromName(name)
-		if dragframe then dragframe:SetScale(name == "StaticPopup1" and sel:GetEffectiveScale() / dragframe:GetParent():GetEffectiveScale() or newScale) end
+		if dragframe then
+			if name == "StaticPopup1" then
+				local fs, ps = sel:GetEffectiveScale(), dragframe:GetParent():GetEffectiveScale()
+				if MoveAny:CanAccessValues(fs, ps) and type(fs) == "number" and type(ps) == "number" and ps > 0 then dragframe:SetScale(fs / ps) end
+			else
+				dragframe:SetScale(newScale)
+			end
+		end
 		ma_setscale_ele[sel] = false
 	end)
 
@@ -2882,7 +2943,10 @@ function MoveAny:RegisterWidgetRaw(tab)
 
 	MoveAny:ApplyEleLayer(name, frame)
 	local dragframe = MoveAny:GetDragFromName(name)
-	if name == "StaticPopup1" then dragframe:SetScale(frame:GetEffectiveScale() / dragframe:GetParent():GetEffectiveScale()) end
+	if name == "StaticPopup1" then
+		local fs, ps = frame:GetEffectiveScale(), dragframe:GetParent():GetEffectiveScale()
+		if MoveAny:CanAccessValues(fs, ps) and type(fs) == "number" and type(ps) == "number" and ps > 0 then dragframe:SetScale(fs / ps) end
+	end
 	if hasValidSize then dragframe:SetSize(sw, sh) end
 	MoveAny:SafeAnchorDrag(dragframe, frame, posx, posy)
 	if MoveAny:GetEleOption(name, "Hide", false, "Hide3") then
@@ -2957,7 +3021,15 @@ function MoveAny:RegisterWidgetRaw(tab)
 		end)
 		grip:SetScript("OnMouseUp", StopResize)
 		grip:SetScript("OnHide", StopResize)
-		frame:HookScript("OnSizeChanged", MoveAny.Profile("script Element OnSizeChanged", function(_, width, height) UpdateMoverSize(width, height) end))
+		if not maResizableHooked[frame] then
+			maResizableHooked[frame] = true
+			frame:HookScript("OnSizeChanged", MoveAny.Profile("script Element OnSizeChanged", function(_, width, height)
+				local curDrag = MoveAny:GetDragFromName(name)
+				if curDrag and curDrag.UpdateMoverSize then curDrag.UpdateMoverSize(width, height) end
+			end))
+		end
+
+		dragframe.UpdateMoverSize = UpdateMoverSize
 		grip:Show()
 	end
 

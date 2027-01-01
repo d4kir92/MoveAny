@@ -12,7 +12,7 @@ local function UpdateBagDividerPool(pool)
 		local hide = false
 		for i = 1, divider:GetNumPoints() do
 			local _, relativeTo = divider:GetPoint(i)
-			if relativeTo and hiddenBagsTemp[relativeTo] then
+			if MoveAny:CanAccessValues(relativeTo) and relativeTo and hiddenBagsTemp[relativeTo] then
 				hide = true
 				break
 			end
@@ -91,10 +91,12 @@ function MoveAny:UpdateBags()
 	local sw, sh = 0, 0
 	for i, mbname in pairs(BAGS) do
 		local bb = _G[mbname]
-		if bb ~= nil and bb:IsShown() and MoveAny:GetParent(bb):IsShown() and bb:GetAlpha() > 0 then
+		local parent = bb and MoveAny:GetParent(bb)
+		local alpha = bb and bb:GetAlpha()
+		if bb ~= nil and bb:IsShown() and parent and parent:IsShown() and MoveAny:CanAccessValues(alpha) and type(alpha) == "number" and alpha > 0 then
 			if not tContains(hookedBags, mbname) then
 				tinsert(hookedBags, mbname)
-				hooksecurefunc(bb, "SetParent", function(sel, parent)
+				hooksecurefunc(bb, "SetParent", function(sel, newParent)
 					if run then return end
 					if ma_setparent[sel] then return end
 					ma_setparent[sel] = true
@@ -104,13 +106,15 @@ function MoveAny:UpdateBags()
 			end
 
 			local w, h = bb:GetSize()
-			sw = sw + w
-			if h > sh then sh = h end
+			if MoveAny:CanAccessValues(w, h) and type(w) == "number" and type(h) == "number" then
+				sw = sw + w
+				if h > sh then sh = h end
+			end
 		end
 	end
 
 	if BagsBar then
-		if MoveAny:CanModify(BagsBar) then BagsBar:SetSize(sw, sh) end
+		if sw > 0 and sh > 0 and MoveAny:CanModify(BagsBar) then BagsBar:SetSize(sw, sh) end
 		local BagsBarDrag = MoveAny:GetDragFromName("BagsBar")
 		if BagsBarDrag then
 			if hooksetsize == nil then
@@ -124,35 +128,58 @@ function MoveAny:UpdateBags()
 				end)
 			end
 
-			BagsBarDrag:SetSize(sw, sh)
+			if sw > 0 and sh > 0 then BagsBarDrag:SetSize(sw, sh) end
 		end
 
 		local x = 0
+		local deferred = false
 		for i, mbname in pairs(BAGS) do
 			local bb = _G[mbname]
-			if bb ~= nil and bb:IsShown() and MoveAny:GetParent(bb):IsShown() and bb:GetAlpha() > 0 then
+			local parent = bb and MoveAny:GetParent(bb)
+			local alpha = bb and bb:GetAlpha()
+			if bb ~= nil and bb:IsShown() and parent and parent:IsShown() and MoveAny:CanAccessValues(alpha) and type(alpha) == "number" and alpha > 0 then
 				local w, h = bb:GetSize()
-				if MainMenuBarArtFrame and MoveAny:GetParent(bb) == MainMenuBarArtFrame then bb:SetParent(BagsBar) end
-				if ma_setup[bb] == nil then
-					ma_setup[bb] = true
-					hooksecurefunc(bb, "SetPoint", function(sel, ...)
-						if ma_bags_setpoint[sel] then return end
-						ma_bags_setpoint[sel] = true
-						MoveAny:SetPoint(sel, "TOPLEFT", BagsBar, "TOPLEFT", ma_px[sel], -(ma_psh[sel] / 2 - ma_ph[sel] / 2))
-						ma_bags_setpoint[sel] = false
-					end)
+				if MoveAny:CanAccessValues(w, h) and type(w) == "number" and type(h) == "number" then
+					if MainMenuBarArtFrame and parent == MainMenuBarArtFrame then
+						if MoveAny:CanModify(bb) then
+							bb:SetParent(BagsBar)
+						else
+							deferred = true
+						end
+					end
 
-					MoveAny:RegisterChildAlphaFrame(bb, BagsBar)
+					if ma_setup[bb] == nil then
+						ma_setup[bb] = true
+						_G.hooksecurefunc(bb, "SetPoint", function(sel, ...)
+							if not MoveAny:IsEnabled("BAGS", false) then return end
+							if ma_bags_setpoint[sel] then return end
+							if ma_px[sel] == nil or ma_psh[sel] == nil or ma_ph[sel] == nil then return end
+							ma_bags_setpoint[sel] = true
+							MoveAny:SetPoint(sel, "TOPLEFT", BagsBar, "TOPLEFT", ma_px[sel], -(ma_psh[sel] / 2 - ma_ph[sel] / 2))
+							ma_bags_setpoint[sel] = false
+						end)
+
+						MoveAny:RegisterChildAlphaFrame(bb, BagsBar)
+					end
+
+					ma_px[bb] = x
+					ma_psh[bb] = sh
+					ma_ph[bb] = h
+					if MoveAny:CanModify(bb) then
+						local clearFn = bb.ClearAllPointsBase or bb.ClearAllPoints
+						local setFn = bb.SetPointBase or bb.SetPoint
+						clearFn(bb)
+						setFn(bb, "TOPLEFT", BagsBar, "TOPLEFT", x, -(sh / 2 - h / 2))
+					else
+						deferred = true
+					end
+
+					x = x + w
 				end
-
-				ma_px[bb] = x
-				ma_psh[bb] = sh
-				ma_ph[bb] = h
-				bb:ClearAllPoints()
-				bb:SetPoint("TOPLEFT", BagsBar, "TOPLEFT", x, -(sh / 2 - h / 2))
-				x = x + w
 			end
 		end
+
+		if deferred then MoveAny:SafeExec(BagsBar, function() MoveAny:UpdateBags() end, "UpdateBags Combat") end
 	end
 
 	UpdateBagDividers()
@@ -189,15 +216,15 @@ function MoveAny:InitBags()
 
 			for i, mbname in pairs(BAGS) do
 				local bb = _G[mbname]
-				if bb and (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC") then
+				if bb and (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC" and MoveAny:GetWoWBuild() ~= "MISTS") then
 					hooksecurefunc(bb, "Hide", function(sel)
-						if ma_show_guard[sel] then return end
+						if ma_show_guard[sel] or not MoveAny:CanModify(sel) then return end
 						ma_show_guard[sel] = true
 						sel:Show()
 						ma_show_guard[sel] = false
 					end)
 
-					bb:Show()
+					if MoveAny:CanModify(bb) then bb:Show() end
 				end
 			end
 
@@ -213,8 +240,10 @@ function MoveAny:InitBags()
 				maBagNormalScaled[NT] = true
 				if NT:GetTexture() == 130841 then
 					local sw, sh = bagF:GetSize()
-					local scale = 1.66
-					NT:SetSize(sw * scale, sh * scale)
+					if MoveAny:CanAccessValues(sw, sh) and type(sw) == "number" and type(sh) == "number" then
+						local scale = 1.66
+						NT:SetSize(sw * scale, sh * scale)
+					end
 				end
 			end
 		end

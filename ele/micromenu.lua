@@ -1,15 +1,18 @@
 local _, MoveAny = ...
 local hooksecurefunc = MoveAny.hooksecurefunc
-local ma_set_s = {}
-local ma_SetScaleAdjustment = {}
+local ma_set_s = setmetatable({}, {__mode = "k"})
+local ma_SetScaleAdjustment = setmetatable({}, {__mode = "k"})
+local microMenuHooks = {}
 function MoveAny:UpdateMicroButtonScale(button)
-	if ma_set_s[button] then return end
+	if button == nil or ma_set_s[button] then return end
 	MoveAny:SafeExec(button, function()
-		if ma_set_s[button] then return end
+		if ma_set_s[button] or not MAMenuBar then return end
+		local scale = MAMenuBar:GetScale()
+		if not MoveAny:CanAccessValues(scale) or type(scale) ~= "number" or scale <= 0 then return end
 		ma_set_s[button] = true
-		button:SetScale(MAMenuBar:GetScale())
+		pcall(button.SetScale, button, scale)
 		ma_set_s[button] = false
-	end, "UpdateMicroButtonScale:" .. button:GetName())
+	end, "UpdateMicroButtonScale:" .. tostring(button:GetName()))
 end
 function MoveAny:GetMicroButtonSize()
 	if MoveAny:GetWoWBuild() == "RETAIL" then return 24, 32 end
@@ -111,7 +114,7 @@ end
 local function HookMicroMenuContainerAlpha()
 	if MicroMenuContainer == nil or mmcAlphaHooked then return end
 	mmcAlphaHooked = true
-	hooksecurefunc(MicroMenuContainer, "SetAlpha", function()
+	_G.hooksecurefunc(MicroMenuContainer, "SetAlpha", function()
 		if mmcAlpha then return end
 		UpdateMicroMenuContainerVisibility()
 	end)
@@ -126,16 +129,17 @@ end
 function MoveAny:InitMicroMenu()
 	if MoveAny:IsEnabled("MICROMENU", false) then
 		HideMicroMenuArt()
-		if MicroMenuContainer then
-			hooksecurefunc(MicroMenuContainer, "SetPoint", function(sel, ...)
-				if mmcMoved then return end
+		if MicroMenuContainer and not microMenuHooks.container then
+			microMenuHooks.container = true
+			_G.hooksecurefunc(MicroMenuContainer, "SetPoint", function(sel, ...)
+				if mmcMoved or not MoveAny:IsEnabled("MICROMENU", false) then return end
 				mmcMoved = true
 				if MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("MMC SetPoint") end
 				mmcMoved = false
 			end)
 
-			hooksecurefunc(MicroMenuContainer, "SetScale", function(sel, ...)
-				if mmcScaled then return end
+			_G.hooksecurefunc(MicroMenuContainer, "SetScale", function(sel, ...)
+				if mmcScaled or not MoveAny:IsEnabled("MICROMENU", false) then return end
 				mmcScaled = true
 				if MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("MMC SetScale") end
 				mmcScaled = false
@@ -144,170 +148,228 @@ function MoveAny:InitMicroMenu()
 			HookMicroMenuContainerAlpha()
 		end
 
-		if MicroMenu and MicroMenu.Layout then
-			hooksecurefunc(MicroMenu, "Layout", function()
-				if updateBar or MAMenuBar == nil then return end
+		if MicroMenu and MicroMenu.Layout and not microMenuHooks.layout then
+			microMenuHooks.layout = true
+			_G.hooksecurefunc(MicroMenu, "Layout", function()
+				if updateBar or MAMenuBar == nil or not MoveAny:IsEnabled("MICROMENU", false) then return end
 				MoveAny:DoUpdateMicroBar("MM Layout")
 			end)
 		end
 
-		local MBTNS = MoveAny:GetMicroMenuButtons()
-		if MoveAny:GetWoWBuild() == "CLASSIC" then
-			for i, v in pairs(MBTNS) do
-				if v == "LFGMicroButton" then tremove(MBTNS, i) end
+		local rawBtns = MoveAny:GetMicroMenuButtons()
+		local MBTNS = {}
+		if rawBtns then
+			for _, v in ipairs(rawBtns) do
+				if not (MoveAny:GetWoWBuild() == "CLASSIC" and v == "LFGMicroButton") then tinsert(MBTNS, v) end
 			end
 		end
 
 		if MicroButtonAndBagsBar and MicroButtonAndBagsBar.MicroBagBar then MicroButtonAndBagsBar.MicroBagBar:Hide() end
 		local sw1, sh1 = MoveAny:GetMicroButtonSize()
-		local mbc = 11
-		if MBTNS then mbc = #MBTNS end
+		local mbc = #MBTNS > 0 and #MBTNS or 11
 		local opts = MoveAny:GetEleOptions("MICROMENU")
 		opts["ROWS"] = opts["ROWS"] or 1
-		local menuBar = CreateFrame("Frame", "MAMenuBar", MoveAny:GetMainPanel())
-		menuBar:SetSize(sw1 * mbc, sh1)
-		if MicroButtonAndBagsBar then
-			local p1, _, p3, p4, p5 = MicroButtonAndBagsBar:GetPoint()
-			MAMenuBar:SetPoint(p1, MoveAny:GetMainPanel(), p3, p4, p5)
-		elseif MoveAny:GetWoWBuild() ~= "RETAIL" then
-			MAMenuBar:SetPoint("BOTTOMRIGHT", MoveAny:GetMainPanel(), "BOTTOMRIGHT", 0, 0)
+		local menuBar = _G["MAMenuBar"]
+		local createdMenuBar = false
+		if menuBar == nil then
+			createdMenuBar = true
+			menuBar = CreateFrame("Frame", "MAMenuBar", MoveAny:GetMainPanel())
+			menuBar:SetSize(sw1 * mbc, sh1)
+			if MicroButtonAndBagsBar then
+				local p1, _, p3, p4, p5 = MicroButtonAndBagsBar:GetPoint()
+				if MoveAny:CanAccessValues(p1, p3, p4, p5) and p1 and p3 then
+					menuBar:SetPoint(p1, MoveAny:GetMainPanel(), p3, p4, p5)
+				else
+					menuBar:SetPoint("BOTTOMRIGHT", MoveAny:GetMainPanel(), "BOTTOMRIGHT", 0, 0)
+				end
+			elseif MoveAny:GetWoWBuild() ~= "RETAIL" then
+				menuBar:SetPoint("BOTTOMRIGHT", MoveAny:GetMainPanel(), "BOTTOMRIGHT", 0, 0)
+			else
+				menuBar:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
+			end
 		else
-			MAMenuBar:SetPoint("CENTER", MoveAny:GetMainPanel(), "CENTER", 0, 0)
+			menuBar:Show()
 		end
 
-		MoveAny:ResetAbBtns(MAMenuBar)
-		hooksecurefunc(MAMenuBar, "SetParent", function(sel, parent)
-			if parent == MoveAny:GetHidden() then
-				for i, mbname in pairs(MBTNS) do
-					local mb = _G[mbname]
-					if mb then MoveAny:HideBtn(mb) end
-				end
-			else
-				for i, mbname in pairs(MBTNS) do
-					local mb = _G[mbname]
-					if mb then MoveAny:ShowBtn(mb) end
-				end
-			end
-			UpdateMicroMenuContainerVisibility()
-		end)
-
-		if MBTNS then
-			for i, mbname in pairs(MBTNS) do
-				local mb = _G[mbname]
-				if mb then
-					MoveAny:RegisterChildAlphaFrame(mb, MAMenuBar)
-					local sw2, sh2 = MoveAny:GetMicroButtonSize()
-					if MoveAny:GetWoWBuild() == "RETAIL" then
-						mb:SetSize(sw2, sh2)
-						if mb.Background then
-							local bw, bh = mb.Background:GetSize()
-							local dx = math.max(0, (bw - sw2) / 2)
-							local dy = math.max(0, (bh - sh2) / 2)
-							mb:SetHitRectInsets(-dx, -dx, -dy, -dy)
-						end
-					elseif MoveAny:GetWoWBuild() == "CLASSIC" then
-						mb:SetParent(MAMenuBar)
-						MoveAny:SetAbBtnLayout(mb, -2, 2, 24, 33)
-					elseif MoveAny:GetWoWBuild() == "TBC" then
-						mb:SetParent(MAMenuBar)
-						MoveAny:SetAbBtnLayout(mb, -2, 2, 24, 33)
-					elseif MoveAny:GetWoWBuild() == "MISTS" then
-						mb:SetParent(MAMenuBar)
-						MoveAny:SetAbBtnLayout(mb, -2, 2, 24, 33)
-					else
-						mb:SetParent(MAMenuBar)
-						MoveAny:SetAbBtnLayout(mb, -2, 22, 24, 33)
+		MoveAny:ResetAbBtns(menuBar)
+		if createdMenuBar or not microMenuHooks.menuBar then
+			microMenuHooks.menuBar = true
+			_G.hooksecurefunc(menuBar, "SetParent", function(sel, parent)
+				if not MoveAny:IsEnabled("MICROMENU", false) then return end
+				if parent == MoveAny:GetHidden() then
+					for _, mbname in ipairs(MBTNS) do
+						local mb = _G[mbname]
+						if mb then MoveAny:HideBtn(mb) end
 					end
-
-					if i == 1 or mb == MainMenuMicroButton then
-						hooksecurefunc(mb, "SetPoint", function(sel, ...)
-							if mbMovedOrScaled then return end
-							mbMovedOrScaled = true
-							if MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("mb") end
-							mbMovedOrScaled = false
-						end)
-
-						hooksecurefunc(mb, "SetScale", function(sel, ...)
-							if mbMovedOrScaled then return end
-							mbMovedOrScaled = true
-							if MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("mb") end
-							mbMovedOrScaled = false
-						end)
+				else
+					for _, mbname in ipairs(MBTNS) do
+						local mb = _G[mbname]
+						if mb then MoveAny:ShowBtn(mb) end
 					end
+				end
 
-					mb:ClearAllPoints()
-					mb:SetPoint("BOTTOM", MAMenuBar, "BOTTOM", 0, MoveAny:GetMicroButtonYOffset())
-					hooksecurefunc(MAMenuBar, "SetAlpha", function(sel, alpha)
-						if MoveAny:GetParent(sel) == MoveAny:GetHidden() then
+				UpdateMicroMenuContainerVisibility()
+			end)
+
+			_G.hooksecurefunc(menuBar, "SetAlpha", function(sel, alpha)
+				if not MoveAny:IsEnabled("MICROMENU", false) then return end
+				local hidden = MoveAny:GetParent(sel) == MoveAny:GetHidden()
+				for _, mbname in ipairs(MBTNS) do
+					local mb = _G[mbname]
+					if mb then
+						if hidden then
 							MoveAny:HideBtn(mb)
 						else
 							mb:SetAlpha(alpha)
 						end
-						UpdateMicroMenuContainerVisibility()
-					end)
+					end
+				end
+
+				UpdateMicroMenuContainerVisibility()
+			end)
+
+			_G.hooksecurefunc(menuBar, "Hide", function(sel)
+				if not MoveAny:IsEnabled("MICROMENU", false) then return end
+				if MoveAny:GetParent(sel) == MoveAny:GetHidden() then return end
+				for _, mbname in ipairs(MBTNS) do
+					local mb = _G[mbname]
+					if mb and MoveAny:CanModify(mb) then mb:Show() end
+				end
+			end)
+
+			if MoveAny:GetWoWBuild() == "RETAIL" then
+				_G.hooksecurefunc(menuBar, "SetScale", function()
+					if not MoveAny:IsEnabled("MICROMENU", false) then return end
+					for _, mbname in ipairs(MBTNS) do
+						local mb = _G[mbname]
+						if mb then MoveAny:UpdateMicroButtonScale(mb) end
+					end
+				end)
+			end
+		end
+
+		if MicroMenu and MicroMenu.SetScaleAdjustment then
+			local function ResetMicroScaleAdjustment(sel)
+				if ma_SetScaleAdjustment[sel] or not MoveAny:IsEnabled("MICROMENU", false) then return end
+				if not MoveAny:CanModify(sel) then
+					MoveAny:SafeExec(sel, function() ResetMicroScaleAdjustment(sel) end, "MicroMenu SetScaleAdjustment")
+					return
+				end
+
+				ma_SetScaleAdjustment[sel] = true
+				pcall(sel.SetScaleAdjustment, sel, 1)
+				ma_SetScaleAdjustment[sel] = false
+			end
+
+			if not microMenuHooks.scaleAdjustment then
+				microMenuHooks.scaleAdjustment = true
+				_G.hooksecurefunc(MicroMenu, "SetScaleAdjustment", ResetMicroScaleAdjustment)
+			end
+
+			ResetMicroScaleAdjustment(MicroMenu)
+		end
+
+		if #MBTNS > 0 then
+			for i, mbname in ipairs(MBTNS) do
+				local mb = _G[mbname]
+				if mb then
+					MoveAny:RegisterChildAlphaFrame(mb, menuBar)
+					local sw2, sh2 = MoveAny:GetMicroButtonSize()
 					if MoveAny:GetWoWBuild() == "RETAIL" then
-						hooksecurefunc(MAMenuBar, "SetScale", function()
-							MoveAny:UpdateMicroButtonScale(mb)
-						end)
-
-						hooksecurefunc(mb, "SetScale", function()
-							MoveAny:UpdateMicroButtonScale(mb)
-						end)
-
-						MoveAny:UpdateMicroButtonScale(mb)
+						if MoveAny:CanModify(mb) then mb:SetSize(sw2, sh2) end
+						if mb.Background then
+							local bw, bh = mb.Background:GetSize()
+							if MoveAny:CanAccessValues(bw, bh) and type(bw) == "number" and type(bh) == "number" and MoveAny:CanModify(mb) then
+								local dx = math.max(0, (bw - sw2) / 2)
+								local dy = math.max(0, (bh - sh2) / 2)
+								mb:SetHitRectInsets(-dx, -dx, -dy, -dy)
+							end
+						end
+					elseif MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC" or MoveAny:GetWoWBuild() == "MISTS" then
+						if MoveAny:CanModify(mb) then mb:SetParent(menuBar) end
+						MoveAny:SetAbBtnLayout(mb, -2, 2, 24, 33)
+					else
+						if MoveAny:CanModify(mb) then mb:SetParent(menuBar) end
+						MoveAny:SetAbBtnLayout(mb, -2, 22, 24, 33)
 					end
 
-					hooksecurefunc(MAMenuBar, "Hide", function(sel)
-						if MoveAny:GetParent(sel) ~= MoveAny:GetHidden() and MoveAny:CanModify(mb) then mb:Show() end
-					end)
-					if MicroMenu and MicroMenu.SetScaleAdjustment then
-						hooksecurefunc(MicroMenu, "SetScaleAdjustment", function(sel)
-							if ma_SetScaleAdjustment[sel] then return end
-							ma_SetScaleAdjustment[sel] = true
-							sel:SetScaleAdjustment(1)
-							ma_SetScaleAdjustment[sel] = false
-						end)
+					if not microMenuHooks[mb] then
+						microMenuHooks[mb] = true
+						if i == 1 or mb == MainMenuMicroButton then
+							_G.hooksecurefunc(mb, "SetPoint", function(sel, ...)
+								if mbMovedOrScaled or not MoveAny:IsEnabled("MICROMENU", false) then return end
+								mbMovedOrScaled = true
+								if MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("mb") end
+								mbMovedOrScaled = false
+							end)
 
-						MicroMenu:SetScaleAdjustment(1)
+							_G.hooksecurefunc(mb, "SetScale", function(sel, ...)
+								if mbMovedOrScaled or not MoveAny:IsEnabled("MICROMENU", false) then return end
+								mbMovedOrScaled = true
+								if MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("mb") end
+								mbMovedOrScaled = false
+							end)
+						end
+
+						if MoveAny:GetWoWBuild() == "RETAIL" then
+							_G.hooksecurefunc(mb, "SetScale", function()
+								if not MoveAny:IsEnabled("MICROMENU", false) then return end
+								MoveAny:UpdateMicroButtonScale(mb)
+							end)
+						end
 					end
 
-					if mb ~= StoreMicroButton then mb:Show() end
-					MoveAny:AddAbBtns(MAMenuBar, mb)
+					if MoveAny:CanModify(mb) then
+						mb:ClearAllPoints()
+						mb:SetPoint("BOTTOM", menuBar, "BOTTOM", 0, MoveAny:GetMicroButtonYOffset())
+						if mb ~= StoreMicroButton then mb:Show() end
+					end
+
+					if MoveAny:GetWoWBuild() == "RETAIL" then MoveAny:UpdateMicroButtonScale(mb) end
+					MoveAny:AddAbBtns(menuBar, mb)
 				end
 			end
-			UpdateMicroMenuContainerVisibility()
 
+			UpdateMicroMenuContainerVisibility()
 			if GuildMicroButton and SocialsMicroButton then
-				SocialsMicroButton:SetScale(0.5)
+				if MoveAny:CanModify(SocialsMicroButton) then SocialsMicroButton:SetScale(0.5) end
 				MoveAny:SetPoint(SocialsMicroButton, "CENTER", GuildMicroButton, "CENTER", 0, 0)
 			end
 
-			local f = CreateFrame("Frame")
-			MoveAny:RegisterEvent(f, "UNIT_EXITED_VEHICLE", "player")
-			MoveAny:RegisterEvent(f, "ACTIONBAR_PAGE_CHANGED")
-			MoveAny:RegisterEvent(f, "UPDATE_OVERRIDE_ACTIONBAR")
-			MoveAny:RegisterEvent(f, "UPDATE_BONUS_ACTIONBAR")
-			MoveAny:RegisterEvent(f, "UPDATE_VEHICLE_ACTIONBAR")
-			MoveAny:RegisterEvent(f, "PET_BATTLE_CLOSE")
-			MoveAny:RegisterEvent(f, "PET_BATTLE_OPENING_START")
-			MoveAny:RegisterEvent(f, "PET_BATTLE_OPENING_DONE")
-			MoveAny:OnEvent(f, function(sel, event, unit) if MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("EVENT") end end, "UpdateMicroBar")
+			if not microMenuHooks.events then
+				microMenuHooks.events = true
+				local f = CreateFrame("Frame")
+				MoveAny:RegisterEvent(f, "UNIT_EXITED_VEHICLE", "player")
+				MoveAny:RegisterEvent(f, "ACTIONBAR_PAGE_CHANGED")
+				MoveAny:RegisterEvent(f, "UPDATE_OVERRIDE_ACTIONBAR")
+				MoveAny:RegisterEvent(f, "UPDATE_BONUS_ACTIONBAR")
+				MoveAny:RegisterEvent(f, "UPDATE_VEHICLE_ACTIONBAR")
+				MoveAny:RegisterEvent(f, "PET_BATTLE_CLOSE")
+				MoveAny:RegisterEvent(f, "PET_BATTLE_OPENING_START")
+				MoveAny:RegisterEvent(f, "PET_BATTLE_OPENING_DONE")
+				f:SetScript("OnEvent", function() if MoveAny:IsEnabled("MICROMENU", false) and MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("EVENT") end end)
+			end
 		end
 
 		if MoveAny.UpdateActionBar then
-			MoveAny:AddBarName(MAMenuBar, "MAMenuBar")
+			MoveAny:AddBarName(menuBar, "MAMenuBar")
 			if MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("INIT") end
 			MoveAny:After(2, function()
 				if MoveAny.UpdateMicroBar then MoveAny:UpdateMicroBar("INIT DELAYED") end
-				if MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC" and MoveAny:GetWoWBuild() ~= "MISTS" then
+				if not microMenuHooks.classicTimer and MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC" and MoveAny:GetWoWBuild() ~= "MISTS" then
+					microMenuHooks.classicTimer = true
 					local overrideBarShown, overrideBarPlaying, charMicroParent
 					function MoveAny:UpdateMicroMenu()
+						if not MoveAny:IsEnabled("MICROMENU", false) then return end
 						local overrideChanged = false
 						local parentChanged = false
-						if OverrideActionBar and (OverrideActionBar:IsShown() ~= overrideBarShown or OverrideActionBar.slideOut and OverrideActionBar.slideOut:IsPlaying() ~= overrideBarPlaying) then
-							overrideBarShown = OverrideActionBar:IsShown()
-							overrideBarPlaying = OverrideActionBar.slideOut:IsPlaying()
-							overrideChanged = true
+						if OverrideActionBar then
+							local playing = OverrideActionBar.slideOut and OverrideActionBar.slideOut:IsPlaying() or false
+							if OverrideActionBar:IsShown() ~= overrideBarShown or playing ~= overrideBarPlaying then
+								overrideBarShown = OverrideActionBar:IsShown()
+								overrideBarPlaying = playing
+								overrideChanged = true
+							end
 						end
 
 						if charMicroParent ~= MoveAny:GetParent(CharacterMicroButton) then
@@ -319,9 +381,9 @@ function MoveAny:InitMicroMenu()
 						if overrideChanged and (MAMenuBar.redots == nil or GetTime() + 0.51 > MAMenuBar.redots) then MAMenuBar.redots = GetTime() + 0.51 end
 						if MAMenuBar.redots ~= nil and GetTime() > MAMenuBar.redots + 0.1 then
 							if CharacterMicroButton then
-								for i, v in pairs(MBTNS) do
+								for _, v in ipairs(MBTNS) do
 									local mmbtn = _G[v]
-									if mmbtn then mmbtn:SetParent(MAMenuBar) end
+									if mmbtn and MoveAny:CanModify(mmbtn) then mmbtn:SetParent(MAMenuBar) end
 								end
 							end
 
@@ -339,7 +401,11 @@ function MoveAny:InitMicroMenu()
 	end
 end
 
-do
+local earlyMicroHideFrame = CreateFrame("Frame")
+earlyMicroHideFrame:RegisterEvent("ADDON_LOADED")
+earlyMicroHideFrame:SetScript("OnEvent", function(sel, event, addonName)
+	if addonName ~= "MoveAny" then return end
+	sel:UnregisterEvent("ADDON_LOADED")
 	local profileName = MATABPC and MATABPC["CURRENTPROFILE"] or "DEFAULT"
 	local profile = MATAB and MATAB["PROFILES"] and MATAB["PROFILES"][profileName]
 	local options = profile and profile["ELES"] and profile["ELES"]["OPTIONS"]
@@ -351,12 +417,12 @@ do
 		UpdateMicroMenuContainerVisibility()
 		if MicroMenuContainer == nil then
 			local waitForMicroMenu = CreateFrame("Frame")
-			waitForMicroMenu:SetScript("OnUpdate", function(sel)
+			waitForMicroMenu:SetScript("OnUpdate", function(w)
 				if MicroMenuContainer == nil then return end
-				sel:SetScript("OnUpdate", nil)
+				w:SetScript("OnUpdate", nil)
 				HookMicroMenuContainerAlpha()
 				UpdateMicroMenuContainerVisibility()
 			end)
 		end
 	end
-end
+end)

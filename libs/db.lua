@@ -66,12 +66,23 @@ function MoveAny:GetValidProfileName(name)
 	return MoveAny:GetValidProfileName(name .. " NEW")
 end
 
+local function DeepCopyTable(src)
+	if type(src) ~= "table" then return src end
+	if CopyTable then return CopyTable(src) end
+	local dst = {}
+	for k, v in pairs(src) do
+		dst[k] = DeepCopyTable(v)
+	end
+
+	return dst
+end
+
 function MoveAny:AddProfile(newname, other, noChange)
 	MoveAny:CheckDB("AddProfile")
 	local name = MoveAny:GetValidProfileName(newname)
 	MATAB["PROFILES"][name] = MATAB["PROFILES"][name] or {}
 	if other and MATAB["PROFILES"][other] then
-		MATAB["PROFILES"][name] = MATAB["PROFILES"][other]
+		MATAB["PROFILES"][name] = DeepCopyTable(MATAB["PROFILES"][other])
 	else
 		MATAB["PROFILES"][name]["FRAMES"] = MATAB["PROFILES"][name]["FRAMES"] or {}
 		MATAB["PROFILES"][name]["FRAMES"]["POINTS"] = MATAB["PROFILES"][name]["FRAMES"]["POINTS"] or {}
@@ -83,8 +94,9 @@ function MoveAny:AddProfile(newname, other, noChange)
 		MATAB["PROFILES"][name]["ELES"]["OPTIONS"]["ACTIONBARS"] = MATAB["PROFILES"][name]["ELES"]["OPTIONS"]["ACTIONBARS"] or {}
 	end
 
-	if noChange then return end
+	if noChange then return name end
 	MoveAny:SetCP(name)
+	return name
 end
 
 function MoveAny:RemoveProfile(name)
@@ -96,9 +108,11 @@ end
 
 function MoveAny:ImportProfile(name, eleTab)
 	MoveAny:CheckDB("ImportProfile")
-	MoveAny:AddProfile(name)
-	for i, v in pairs(eleTab) do
-		MATAB["PROFILES"][name]["ELES"][i] = v
+	local targetName = MoveAny:AddProfile(name)
+	if targetName and MATAB["PROFILES"][targetName] and MATAB["PROFILES"][targetName]["ELES"] then
+		for i, v in pairs(eleTab) do
+			MATAB["PROFILES"][targetName]["ELES"][i] = v
+		end
 	end
 end
 
@@ -308,8 +322,8 @@ function MoveAny:MAGV(key, val)
 end
 
 function MoveAny:MASV(key, val)
-	local oldVal = MATAB[key]
 	MoveAny:CheckDB("MASV")
+	local oldVal = MATAB[key]
 	MATAB[key] = val
 	MoveAny:EnableSave("MASV", key, val, oldVal, true)
 end
@@ -801,6 +815,7 @@ end
 MoveAny:OnEvent(mf, MoveAny.AddonLoaded, "AddonLoaded")
 --[[ FIX ]]
 function MoveAny:TrySaveEditMode()
+	if InCombatLockdown() then return end
 	local layoutCount = 0
 	if C_Widget.IsWidget(EditModeManagerFrame) and EditModeManagerFrame.numLayouts and EditModeManagerFrame.numLayouts[Enum.EditModeLayoutType.Account] and EditModeManagerFrame.numLayouts[Enum.EditModeLayoutType.Character] then
 		layoutCount = layoutCount + EditModeManagerFrame.numLayouts[Enum.EditModeLayoutType.Account]

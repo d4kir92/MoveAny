@@ -9,7 +9,7 @@ local ma_helper_setpoint = {}
 local ma_ktb_setpoint = {}
 local ma_set_alpha = {}
 local ma_setheight = {}
-local ma_setup = {}
+local ma_setup = setmetatable({}, {__mode = "k"})
 local ma_setclamprectinsets = {}
 local ma_link = {}
 local ma_crfmsetpoint = {}
@@ -236,10 +236,10 @@ function MoveAny:UpdateChildBuffs(bb, name)
 		MoveAny:StyleAuraDuration(bb, name, prefix)
 		if MoveAny:GetEleOption(name, "Hide", false, "Hide5") then
 			bb:SetAlpha(0)
-			if not InCombatLockdown() then bb:EnableMouse(false) end
-		else
+			if MoveAny:CanModify(bb) then bb:EnableMouse(false) end
+		elseif MoveAny:CanModify(bb) then
 			local p1, p2, p3, p4, p5 = bb:GetPoint()
-			if p1 and p3 then bb:SetPoint(p1, p2, p3, p4, p5) end
+			if MoveAny:CanAccessValues(p1, p2, p3, p4, p5) and p1 and p3 then bb:SetPoint(p1, p2, p3, p4, p5) end
 		end
 	end
 end
@@ -1411,29 +1411,41 @@ function MoveAny:InitMALock()
 
 	local hoverFrames = nil
 	local finding = false
+	local hoverGen = 0
+	local finderThinkGen = 0
 	local function OnFinderKeyDown(sel, key)
 		if key ~= "ESCAPE" then return end
 		MoveAny:SetFinder(false)
-		MoveAny:Unlock()
-		MoveAny:ShowMALock()
+		if not InCombatLockdown() then
+			MoveAny:Unlock()
+			MoveAny:ShowMALock()
+		end
+
 		local foundName = hovers[1] and hovers[1].t and hovers[1].t:GetText()
 		if foundName and MoveAny:CanAccessValues(foundName) and foundName ~= "" then MALock.Search:SetText(foundName) end
 		finder:SetScript("OnKeyDown", nil)
 	end
 
-	function MoveAny:HoverLogic()
+	local function RunHoverLogic(gen)
+		if gen ~= hoverGen then return end
 		if MoveAny:GetFinder() then
 			hoverFrames = MoveAny:GetAllParents(MoveAny:GetMouseFocus())
-			if finder:GetScript("OnKeyDown") == nil then
-				if not InCombatLockdown() then finder:SetPropagateKeyboardInput(true) end
+			if finder:GetScript("OnKeyDown") == nil and not InCombatLockdown() then
+				finder:SetPropagateKeyboardInput(true)
 				finder:SetScript("OnKeyDown", OnFinderKeyDown)
 			end
 
-			MoveAny:After(0.3, function() MoveAny:HoverLogic() end, "HoverLogic FINDER FOUND")
+			MoveAny:After(0.3, function() RunHoverLogic(gen) end, "HoverLogic FINDER FOUND")
 		end
 	end
 
-	function MoveAny:FinderThink()
+	function MoveAny:HoverLogic()
+		hoverGen = hoverGen + 1
+		RunHoverLogic(hoverGen)
+	end
+
+	local function RunFinderThink(gen)
+		if gen ~= finderThinkGen then return end
 		if MoveAny:GetFinder() then
 			finding = true
 			for i = 1, 10 do
@@ -1447,9 +1459,9 @@ function MoveAny:InitMALock()
 			end
 
 			if InCombatLockdown() then
-				MoveAny:After(0.4, MoveAny.FinderThink, "FinderThink Visible Combat")
+				MoveAny:After(0.4, function() RunFinderThink(gen) end, "FinderThink Visible Combat")
 			else
-				MoveAny:After(0.3, MoveAny.FinderThink, "FinderThink Visible")
+				MoveAny:After(0.3, function() RunFinderThink(gen) end, "FinderThink Visible")
 			end
 		elseif finding then
 			finding = false
@@ -1458,11 +1470,16 @@ function MoveAny:InitMALock()
 			end
 
 			if InCombatLockdown() then
-				MoveAny:After(0.6, MoveAny.FinderThink, "FinderThink Hidden Combat")
+				MoveAny:After(0.6, function() RunFinderThink(gen) end, "FinderThink Hidden Combat")
 			else
-				MoveAny:After(0.4, MoveAny.FinderThink, "FinderThink Hidden")
+				MoveAny:After(0.4, function() RunFinderThink(gen) end, "FinderThink Hidden")
 			end
 		end
+	end
+
+	function MoveAny:FinderThink()
+		finderThinkGen = finderThinkGen + 1
+		RunFinderThink(finderThinkGen)
 	end
 
 	MoveAny:After(0.1, function()
@@ -2175,20 +2192,20 @@ function MoveAny:ShowProfiles()
 			row.isCurrent = name == MoveAny:GetCP()
 			row.rowIndex = index
 			tinsert(MAProfiles.profileRows, row)
-			local btn = MoveAny:CreateReloadButton(name, row)
+			local btn = MoveAny:CreateReloadButton(nil, row)
 			row.buttons[1] = btn
 			btn:SetSize(160, 24)
 			btn:SetText(name)
 			if MAProfiles.SkinButton then MAProfiles:SkinButton(btn) end
 			btn:SetScript("PreClick", function() MoveAny:SetCP(name) end)
 			if MoveAny:CanEncodeProfiles() then
-				local btnExport = MoveAny:CreateButton(name, row)
+				local btnExport = MoveAny:CreateButton(nil, row)
 				row.buttons[2] = btnExport
 				btnExport:SetSize(100, 24)
 				btnExport:SetText(MoveAny:Trans("LID_EXPORT"))
 				if MAProfiles.SkinButton then MAProfiles:SkinButton(btnExport) end
 				btnExport:SetScript("OnClick", function() ShowExportProfile(name) end)
-				local btnShare = MoveAny:CreateButton(name, row)
+				local btnShare = MoveAny:CreateButton(nil, row)
 				row.buttons[3] = btnShare
 				btnShare:SetSize(100, 24)
 				btnShare:SetText(MoveAny:Trans("LID_SHARE"))
@@ -2197,7 +2214,7 @@ function MoveAny:ShowProfiles()
 			end
 
 			if name ~= "DEFAULT" then
-				local btnRen = MoveAny:CreateButton(name, row)
+				local btnRen = MoveAny:CreateButton(nil, row)
 				row.buttons[row.columnCount - 1] = btnRen
 				btnRen:SetSize(100, 24)
 				btnRen:SetText(MoveAny:Trans("LID_RENAME"))
@@ -2261,7 +2278,7 @@ function MoveAny:ShowProfiles()
 			end
 
 			if name ~= "DEFAULT" then
-				local btnRem = MoveAny:CreateReloadButton(name, row)
+				local btnRem = MoveAny:CreateReloadButton(nil, row)
 				row.buttons[row.columnCount] = btnRem
 				btnRem:SetSize(100, 24)
 				btnRem:SetText(MoveAny:Trans("LID_REMOVE"))
@@ -2408,7 +2425,7 @@ function MoveAny:InitCompactRaidFrameManager()
 	MACompactRaidFrameManager:Show()
 	local tabWidth = CompactRaidFrameManager.toggleButtonForward and 22 or 20
 	local _, rsh = CompactRaidFrameManager:GetSize()
-	if not rsh or rsh < 10 then rsh = 135 end
+	if not MoveAny:CanAccessValues(rsh) or type(rsh) ~= "number" or rsh < 10 then rsh = 135 end
 	MACompactRaidFrameManager:SetSize(tabWidth, rsh)
 	MACompactRaidFrameManager:SetPoint("TOPLEFT", MoveAny:GetMainPanel(), "TOPLEFT", 0, -250)
 	hooksecurefunc(CompactRaidFrameManager, "SetPoint", function(sel)
@@ -2432,12 +2449,12 @@ function MoveAny:InitCompactRaidFrameManager()
 		if parent ~= MoveAny:GetHidden() then return end
 		CompactRaidFrameManager:SetAlpha(0)
 		MoveAny:ForeachChildren(CompactRaidFrameManager, function(child)
-			if MoveAny:GetWoWBuild() ~= "RETAIL" then child:SetParent(MoveAny:GetHidden()) end
+			if MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:CanModify(child) then child:SetParent(MoveAny:GetHidden()) end
 			if child ~= CompactRaidFrameManagerBg and child ~= CompactRaidFrameManagerBorderRight and child ~= CompactRaidFrameManagerToggleButton and child ~= CompactRaidFrameManagerToggleButtonForward and child ~= CompactRaidFrameManagerToggleButtonBack then child:SetIgnoreParentAlpha(true) end
 		end, "MACompactRaidFrameManager")
 	end)
 
-	hooksecurefunc(CompactRaidFrameManager, "SetParent", function(sel) sel:SetFrameStrata("LOW") end)
+	hooksecurefunc(CompactRaidFrameManager, "SetParent", function(sel) if MoveAny:CanModify(sel) then sel:SetFrameStrata("LOW") end end)
 	MoveAny:RegisterWidget({
 		["name"] = "MACompactRaidFrameManager",
 		["lstr"] = "LID_COMPACTRAIDFRAMEMANAGER",
@@ -2453,7 +2470,7 @@ function MoveAny:InitCompactRaidFrameManager()
 end
 
 local GLFs = {
-	frames = {},
+	frames = setmetatable({}, {__mode = "k"}),
 }
 
 function MoveAny:InitGLF(glf, x)
@@ -2502,9 +2519,8 @@ local minimapDragHooked = false
 local function GetMinimapDragCenter()
 	if not Minimap then return end
 	local mx, my = Minimap:GetCenter()
-	if not mx or not my then return end
 	local ms = Minimap:GetEffectiveScale()
-	if not ms or ms <= 0 then return end
+	if not MoveAny:CanAccessValues(mx, my, ms) or not mx or not my or not ms or ms <= 0 then return end
 	return mx * ms, my * ms, ms
 end
 
@@ -2558,8 +2574,9 @@ local function GetMinimapDragBlock(frame, radius)
 	if not mx then return end
 	local gx, gy = GameTimeFrame:GetCenter()
 	local gs = GameTimeFrame:GetEffectiveScale()
-	if not gx or not gy or not gs or gs <= 0 then return end
-	local arc = (GameTimeFrame:GetWidth() * gs + frame:GetWidth() * frame:GetEffectiveScale()) / 2 / radius
+	local gw, fw, fs = GameTimeFrame:GetWidth(), frame:GetWidth(), frame:GetEffectiveScale()
+	if not MoveAny:CanAccessValues(gx, gy, gs, gw, fw, fs) or not gx or not gy or not gs or gs <= 0 or not gw or not fw or not fs then return end
+	local arc = (gw * gs + fw * fs) / 2 / radius
 	return math.atan2(gy * gs - my, gx * gs - mx), arc
 end
 
@@ -2568,7 +2585,7 @@ local function RotateMinimapDragRegions(frame, rot, ...)
 	for i = 1, select("#", ...) do
 		local reg = select(i, ...)
 		local rw, rh = reg:GetWidth(), reg:GetHeight()
-		if reg.GetObjectType and reg:GetObjectType() == "Texture" and reg.SetRotation and rw and rh and math.abs(rw - rh) < 1 then
+		if reg.GetObjectType and reg:GetObjectType() == "Texture" and reg.SetRotation and MoveAny:CanAccessValues(rw, rh) and rw and rh and math.abs(rw - rh) < 1 then
 			if not minimapDragTextureHooks[reg] then
 				minimapDragTextureHooks[reg] = true
 				if reg.SetAtlas then hooksecurefunc(reg, "SetAtlas", function() UpdateMinimapDragRotation(frame) end) end
@@ -2594,14 +2611,15 @@ UpdateMinimapDragRotation = function(frame)
 end
 
 function MoveAny:SetMinimapDragAngle(frame, angle)
-	if not frame then return end
+	if not frame or not MoveAny:CanModify(frame) then return end
 	local _, _, ms = GetMinimapDragCenter()
 	if not ms then return end
 	local fs = frame:GetEffectiveScale()
-	if not fs or fs <= 0 then return end
+	local mw, mh = Minimap:GetWidth(), Minimap:GetHeight()
+	if not MoveAny:CanAccessValues(fs, mw, mh, angle) or not fs or fs <= 0 or not mw or not mh then return end
 	local off = minimapDragOffsets[frame] or minimapDragOffset
-	local w = (Minimap:GetWidth() / 2 + off) * ms
-	local h = (Minimap:GetHeight() / 2 + off) * ms
+	local w = (mw / 2 + off) * ms
+	local h = (mh / 2 + off) * ms
 	local ba, arc = GetMinimapDragBlock(frame, w)
 	if ba then
 		local diff = math.atan2(math.sin(angle - ba), math.cos(angle - ba))
@@ -2637,7 +2655,7 @@ function MoveAny:ClampMinimapDrag(frame)
 	if not mx then return end
 	local fx, fy = frame:GetCenter()
 	local fs = frame:GetEffectiveScale()
-	if not fx or not fy or not fs or fs <= 0 then return end
+	if not MoveAny:CanAccessValues(fx, fy, fs) or not fx or not fy or not fs or fs <= 0 then return end
 	MoveAny:SetMinimapDragAngle(frame, minimapDragAngles[frame] or math.atan2(fy * fs - my, fx * fs - mx))
 end
 
@@ -2646,7 +2664,7 @@ function MoveAny:SaveMinimapDrag(frame, key)
 	local fx, fy = frame:GetCenter()
 	local fs = frame:GetEffectiveScale()
 	local us = MoveAny:GetMainPanel():GetEffectiveScale()
-	if not fx or not fy or not fs or not us or us <= 0 then return end
+	if not MoveAny:CanAccessValues(fx, fy, fs, us) or not fx or not fy or not fs or not us or us <= 0 then return end
 	local mx, my = GetMinimapDragCenter()
 	if not mx then return end
 	local angle = minimapDragAngles[frame] or math.atan2(fy * fs - my, fx * fs - mx)
@@ -2694,6 +2712,11 @@ end
 
 function MoveAny:InitMinimapDrag(frame, key, offset, rotate, func)
 	if not frame or not key or not Minimap then return end
+	if not MoveAny:CanModify(frame) then
+		MoveAny:SafeExec(frame, function() MoveAny:InitMinimapDrag(frame, key, offset, rotate, func) end, "InitMinimapDrag " .. tostring(key))
+		return
+	end
+
 	if frame:IsMovable() or HasMinimapDragScripts(frame) then return end
 	local parent = frame:GetParent()
 	if parent and parent ~= Minimap and parent ~= MinimapCluster and parent ~= UIParent and HasMinimapDragScripts(parent) then return end
@@ -3397,7 +3420,7 @@ function MoveAny:LoadAddon()
 	end
 
 	MoveAny:AddElementLoader(function()
-		if (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC") and MoveAny:IsEnabled("ACTIONBARS", false) then
+		if (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC" and MoveAny:GetWoWBuild() ~= "MISTS") and MoveAny:IsEnabled("ACTIONBARS", false) then
 			if MainMenuBarPerformanceBarFrame then MainMenuBarPerformanceBarFrame:SetParent(MoveAny:GetHidden()) end
 			if UIPARENT_MANAGED_FRAME_POSITIONS then UIPARENT_MANAGED_FRAME_POSITIONS["MainMenuBar"] = nil end
 			if MainMenuBarArtFrame then
@@ -3669,7 +3692,7 @@ function MoveAny:LoadAddon()
 						hooksecurefunc("CastingBarFrame_ApplyAlpha", function(sel, alpha)
 							if ma_setalpha[sel] then return end
 							ma_setalpha[sel] = true
-							if alpha == 1 then MoveAny:UpdateAlpha(CastingBarFrame, mouseEle) end
+							if alpha == 1 then MoveAny:UpdateAlpha(CastingBarFrame, nil) end
 							ma_setalpha[sel] = false
 						end)
 					end
@@ -3738,20 +3761,27 @@ function MoveAny:LoadAddon()
 
 		MoveAny:AddElementLoader(function()
 			if (MonkHarmonyBar or MonkHarmonyBarFrame) and MoveAny:IsEnabled("MONKHARMONYBARFRAME", false) and class == "MONK" then
-				if MonkHarmonyBarFrame == nil and MonkHarmonyBar then
-					local mhb = CreateFrame("Frame", "MonkHarmonyBarFrame", UIParent)
+				local mhb = _G["MonkHarmonyBarFrame"]
+				if mhb == nil and MonkHarmonyBar then
+					mhb = CreateFrame("Frame", "MonkHarmonyBarFrame", UIParent)
 					mhb:SetSize(118, 28)
 					mhb:SetPoint(MonkHarmonyBar:GetPoint())
+				end
+
+				if mhb and MonkHarmonyBar then
 					MoveAny:SetPoint(MonkHarmonyBar, "CENTER", mhb, "CENTER", 0, 0)
-					MonkHarmonyBar:SetParent(mhb)
-					local mhb_setpoint = false
-					hooksecurefunc(MonkHarmonyBar, "SetPoint", function()
-						if mhb_setpoint then return end
-						mhb_setpoint = true
-						MoveAny:SetPoint(MonkHarmonyBar, "CENTER", mhb, "CENTER", 0, 0)
-						MonkHarmonyBar:SetParent(mhb)
-						mhb_setpoint = false
-					end)
+					SafeKeepParent(MonkHarmonyBar, mhb, ma_set_parent, "SetParent MonkHarmonyBar")
+					if not maHooked.MonkHarmonyBarPoint then
+						maHooked.MonkHarmonyBarPoint = true
+						local mhb_setpoint = false
+						_G.hooksecurefunc(MonkHarmonyBar, "SetPoint", function()
+							if mhb_setpoint or not MoveAny:IsEnabled("MONKHARMONYBARFRAME", false) then return end
+							mhb_setpoint = true
+							MoveAny:SetPoint(MonkHarmonyBar, "CENTER", mhb, "CENTER", 0, 0)
+							SafeKeepParent(MonkHarmonyBar, mhb, ma_set_parent, "SetParent MonkHarmonyBar")
+							mhb_setpoint = false
+						end)
+					end
 				end
 
 				MoveAny:RegisterWidget({
@@ -3829,8 +3859,8 @@ function MoveAny:LoadAddon()
 				MoveAny:UpdateComboFrameLayout()
 				if not maHooked.ComboFrameLayout then
 					maHooked.ComboFrameLayout = true
-					if ComboFrame_UpdateMax then hooksecurefunc("ComboFrame_UpdateMax", function() MoveAny:UpdateComboFrameLayout() end) end
-					if ComboFrame.LayoutPointsCircle then hooksecurefunc(ComboFrame, "LayoutPointsCircle", function() MoveAny:UpdateComboFrameLayout() end) end
+					if ComboFrame_UpdateMax then _G.hooksecurefunc("ComboFrame_UpdateMax", function() if MoveAny:IsEnabled("COMBOFRAME", false) then MoveAny:UpdateComboFrameLayout() end end) end
+					if ComboFrame.LayoutPointsCircle then _G.hooksecurefunc(ComboFrame, "LayoutPointsCircle", function() if MoveAny:IsEnabled("COMBOFRAME", false) then MoveAny:UpdateComboFrameLayout() end end) end
 				end
 
 				MoveAny:RegisterWidget({
@@ -4067,13 +4097,13 @@ function MoveAny:LoadAddon()
 
 					if not maHooked.TargetComboSync then
 						maHooked.TargetComboSync = true
-						hooksecurefunc(TargetFrame, TargetFrame.SetScaleBase and "SetScaleBase" or "SetScale", function(sel, scale)
+						_G.hooksecurefunc(TargetFrame, TargetFrame.SetScaleBase and "SetScaleBase" or "SetScale", function(sel, scale)
 							if not MoveAny:IsEnabled("TARGETFRAME", false) then return end
 							if not MoveAny:CanModify(sel) then return end
 							SyncComboScale(scale)
 						end)
 
-						hooksecurefunc(TargetFrame, "SetAlpha", function(sel, alpha)
+						_G.hooksecurefunc(TargetFrame, "SetAlpha", function(sel, alpha)
 							if not MoveAny:IsEnabled("TARGETFRAME", false) then return end
 							ComboFrame:SetAlpha(alpha)
 						end)
@@ -4274,7 +4304,7 @@ function MoveAny:LoadAddon()
 							MoveAny:RegisterEvent(vlbFrame, "PLAYER_CONTROL_LOST")
 							MoveAny:RegisterEvent(vlbFrame, "PLAYER_CONTROL_GAINED")
 							MoveAny:RegisterEvent(vlbFrame, "PLAYER_ENTERING_WORLD")
-							MoveAny:OnEvent(vlbFrame, function() MoveAny:UpdateVehicleLeaveButton() end, "UpdateVehicleLeaveButton")
+							vlbFrame:SetScript("OnEvent", function() MoveAny:UpdateVehicleLeaveButton() end)
 						end
 
 						MoveAny:UpdateVehicleLeaveButton()
@@ -4294,27 +4324,15 @@ function MoveAny:LoadAddon()
 					if MoveAny:IsEnabledBartender4("ExtraActionBar") then
 						MoveAny:WARN("Bartender4 is enabled and you enabled ExtraAbilityContainer, only 1 addon should move the ExtraAbilityContainer!")
 					else
-						local setParent = false
-						local parentPending = false
-						local function ReparentExtraAbilityContainer()
-							if setParent then return end
-							if InCombatLockdown() and ExtraAbilityContainer:IsProtected() then
-								if parentPending then return end
-								parentPending = true
-								MoveAny:After(0.1, function()
-									parentPending = false
-									ReparentExtraAbilityContainer()
-								end, "ExtraAbilityContainer SetParent")
-								return
-							end
-
-							setParent = true
-							ExtraAbilityContainer:SetParent(MoveAny:GetMainPanel())
-							setParent = false
+						if not maHooked.ExtraAbilityContainerParent then
+							maHooked.ExtraAbilityContainerParent = true
+							_G.hooksecurefunc(ExtraAbilityContainer, "SetParent", function(sel)
+								if not MoveAny:IsEnabled("EXTRAABILITYCONTAINER", false) then return end
+								SafeKeepParent(sel, MoveAny:GetMainPanel(), ma_set_parent, "ExtraAbilityContainer SetParent")
+							end)
 						end
 
-						hooksecurefunc(ExtraAbilityContainer, "SetParent", ReparentExtraAbilityContainer)
-						ReparentExtraAbilityContainer()
+						SafeKeepParent(ExtraAbilityContainer, MoveAny:GetMainPanel(), ma_set_parent, "ExtraAbilityContainer SetParent")
 						MoveAny:RegisterWidget({
 							["name"] = "ExtraAbilityContainer",
 							["lstr"] = "LID_EXTRAABILITYCONTAINER",
@@ -4327,7 +4345,7 @@ function MoveAny:LoadAddon()
 					if MoveAny:IsEnabledBartender4("ExtraActionBar") then
 						MoveAny:WARN("Bartender4 is enabled and you enabled ExtraAbilityContainer, only 1 addon should move the ExtraAbilityContainer!")
 					else
-						ExtraActionBarFrame:SetParent(UIParent)
+						SafeKeepParent(ExtraActionBarFrame, UIParent, ma_set_parent, "ExtraActionBarFrame SetParent")
 						MoveAny:RegisterWidget({
 							["name"] = "ExtraActionBarFrame",
 							["lstr"] = "LID_ExtraActionBarFrame",
@@ -4342,15 +4360,15 @@ function MoveAny:LoadAddon()
 					if MoveAny:IsEnabledBartender4("ExtraActionBar") then
 						MoveAny:WARN("Bartender4 is enabled and you enabled ExtraAbilityContainer, only 1 addon should move the ExtraAbilityContainer!")
 					else
-						local setParent = false
-						hooksecurefunc(ExtraActionButton1, "SetParent", function(sel, parent)
-							if setParent then return end
-							setParent = true
-							sel:SetParent(UIParent)
-							setParent = false
-						end)
+						if not maHooked.ExtraActionButton1Parent then
+							maHooked.ExtraActionButton1Parent = true
+							_G.hooksecurefunc(ExtraActionButton1, "SetParent", function(sel)
+								if not MoveAny:IsEnabled("ExtraActionButton1", true) then return end
+								SafeKeepParent(sel, UIParent, ma_set_parent, "ExtraActionButton1 SetParent")
+							end)
+						end
 
-						ExtraActionButton1:SetParent(UIParent)
+						SafeKeepParent(ExtraActionButton1, UIParent, ma_set_parent, "ExtraActionButton1 SetParent")
 						MoveAny:RegisterWidget({
 							["name"] = "ExtraActionButton1",
 							["lstr"] = "LID_ExtraActionButton1",
@@ -4458,7 +4476,7 @@ function MoveAny:LoadAddon()
 		end
 
 		MoveAny:AddElementLoader(function()
-			if (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC") and MoveAny:AnyActionbarEnabled() then
+			if (MoveAny:GetWoWBuild() ~= "RETAIL" and MoveAny:GetWoWBuild() ~= "CLASSIC" and MoveAny:GetWoWBuild() ~= "TBC" and MoveAny:GetWoWBuild() ~= "MISTS") and MoveAny:AnyActionbarEnabled() then
 				for i = 1, 10 do
 					if i ~= 2 and (((i == 1 or i == 5 or i == 6) and MoveAny:IsEnabled("ACTIONBARS", false)) or MoveAny:IsEnabled("ACTIONBAR" .. i, false)) then
 						MoveAny:RegisterWidget({
@@ -4533,8 +4551,8 @@ function MoveAny:LoadAddon()
 						end
 					end
 
-					if MainActionBar.EndCaps then MainActionBar.EndCaps:SetParent(MoveAny:GetHidden()) end
-					if MainActionBar.BorderArt then MainActionBar.BorderArt:SetParent(MoveAny:GetHidden()) end
+					if MainMenuBar.EndCaps then MainMenuBar.EndCaps:SetParent(MoveAny:GetHidden()) end
+					if MainMenuBar.BorderArt then MainMenuBar.BorderArt:SetParent(MoveAny:GetHidden()) end
 				end
 
 				if MainMenuBar and MainMenuBarLeftEndCap then
@@ -4757,20 +4775,22 @@ function MoveAny:LoadAddon()
 				MoveAny:After(1, function()
 					local name = GetUnitName("player") .. " - " .. GetRealmName()
 					if MoveAny:IsAddOnLoaded("Questie") and QuestieConfig and QuestieConfig.profileKeys and QuestieConfig.profiles and QuestieConfig.profiles[QuestieConfig.profileKeys[name]] and QuestieConfig.profiles[QuestieConfig.profileKeys[name]].trackerEnabled then
-						local questieHelper = CreateFrame("Frame", "questieHelper", UIParent)
+						local questieHelper = _G["questieHelper"] or CreateFrame("Frame", "questieHelper", UIParent)
 						questieHelper:SetSize(300, 300)
 						questieHelper:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 						local function appendQuestie()
 							if Questie_BaseFrame then
-								hooksecurefunc(Questie_BaseFrame, "SetPoint", function(sel, ...)
-									if ma_helper_setpoint[sel] then return end
-									ma_helper_setpoint[sel] = true
-									Questie_BaseFrame:ClearAllPoints()
-									Questie_BaseFrame:SetPoint("TOPLEFT", questieHelper, "TOPLEFT", 0, 0)
-									ma_helper_setpoint[sel] = false
-								end)
+								if not maHooked.QuestieBasePoint then
+									maHooked.QuestieBasePoint = true
+									_G.hooksecurefunc(Questie_BaseFrame, "SetPoint", function(sel, ...)
+										if ma_helper_setpoint[sel] or not MoveAny:IsEnabled("QUESTTRACKER", false) then return end
+										ma_helper_setpoint[sel] = true
+										MoveAny:SetPoint(Questie_BaseFrame, "TOPLEFT", questieHelper, "TOPLEFT", 0, 0)
+										ma_helper_setpoint[sel] = false
+									end)
+								end
 
-								Questie_BaseFrame:SetPoint("TOPLEFT", questieHelper, "TOPLEFT", 0, 0)
+								MoveAny:SetPoint(Questie_BaseFrame, "TOPLEFT", questieHelper, "TOPLEFT", 0, 0)
 							else
 								MoveAny:After(0.1, function() appendQuestie() end, "appendQuestie")
 							end
@@ -4793,50 +4813,43 @@ function MoveAny:LoadAddon()
 								["userplaced"] = true,
 								["secure"] = true,
 							})
-						elseif ObjectiveTrackerFrame2 == nil then
-							local otf2 = CreateFrame("Frame", "ObjectiveTrackerFrame2", MoveAny:GetMainPanel())
-							otf2:SetSize(240, 600)
-							otf2:SetPoint("TOPRIGHT", MoveAny:GetMainPanel(), "TOPRIGHT", -85, -180)
-							if QuestWatchFrame then
-								local qwfsetpoint = false
-								hooksecurefunc(QuestWatchFrame, "SetPoint", function(sel, ...)
-									if qwfsetpoint then return end
-									qwfsetpoint = true
-									sel:SetMovable(true)
-									if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
-									sel:SetParent(otf2)
+						else
+							local otf2 = _G["ObjectiveTrackerFrame2"]
+							if otf2 == nil then
+								otf2 = CreateFrame("Frame", "ObjectiveTrackerFrame2", MoveAny:GetMainPanel())
+								otf2:SetSize(240, 600)
+								otf2:SetPoint("TOPRIGHT", MoveAny:GetMainPanel(), "TOPRIGHT", -85, -180)
+							end
+
+							local function AttachLegacyQuestTracker(tracker, hookKey)
+								if not tracker then return end
+								local function applyTracker(sel)
+									if MoveAny:CanModify(sel) then
+										if sel.SetMovable then sel:SetMovable(true) end
+										if sel.SetUserPlaced and sel.IsMovable and sel:IsMovable() then sel:SetUserPlaced(false) end
+										if MoveAny:GetParent(sel) ~= otf2 then sel:SetParent(otf2) end
+									end
+
 									MoveAny:SetPoint(sel, "TOPLEFT", otf2, "TOPLEFT", 0, 0)
-									qwfsetpoint = false
-								end)
+								end
 
-								QuestWatchFrame:SetMovable(true)
-								if QuestWatchFrame.SetUserPlaced and QuestWatchFrame:IsMovable() then QuestWatchFrame:SetUserPlaced(false) end
-								QuestWatchFrame:SetParent(ObjectiveTrackerFrame2)
-								QuestWatchFrame:ClearAllPoints()
-								QuestWatchFrame:SetPoint("TOPLEFT", ObjectiveTrackerFrame2, "TOPLEFT", 0, 0)
-								QuestWatchFrame:SetSize(ObjectiveTrackerFrame2:GetSize())
+								if not maHooked[hookKey] then
+									maHooked[hookKey] = true
+									local busy = false
+									_G.hooksecurefunc(tracker, "SetPoint", function(sel)
+										if busy or not MoveAny:IsEnabled("QUESTTRACKER", false) then return end
+										busy = true
+										applyTracker(sel)
+										busy = false
+									end)
+								end
+
+								applyTracker(tracker)
+								if MoveAny:CanModify(tracker) then tracker:SetSize(otf2:GetSize()) end
 							end
 
-							if WatchFrame then
-								local wfsetpoint = false
-								hooksecurefunc(WatchFrame, "SetPoint", function(sel, ...)
-									if wfsetpoint then return end
-									wfsetpoint = true
-									sel:SetMovable(true)
-									if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
-									sel:SetParent(ObjectiveTrackerFrame2)
-									MoveAny:SetPoint(sel, "TOPLEFT", ObjectiveTrackerFrame2, "TOPLEFT", 0, 0)
-									wfsetpoint = false
-								end)
-
-								WatchFrame:SetMovable(true)
-								if WatchFrame.SetUserPlaced and WatchFrame:IsMovable() then WatchFrame:SetUserPlaced(false) end
-								WatchFrame:SetParent(ObjectiveTrackerFrame2)
-								WatchFrame:ClearAllPoints()
-								WatchFrame:SetPoint("TOPLEFT", ObjectiveTrackerFrame2, "TOPLEFT", 0, 0)
-								WatchFrame:SetSize(ObjectiveTrackerFrame2:GetSize())
-							end
-
+							AttachLegacyQuestTracker(QuestWatchFrame, "QuestWatchFramePoint")
+							AttachLegacyQuestTracker(WatchFrame, "WatchFramePoint")
 							MoveAny:RegisterWidget({
 								["name"] = "ObjectiveTrackerFrame2",
 								["lstr"] = "LID_QUESTTRACKER",
@@ -4909,7 +4922,7 @@ function MoveAny:LoadAddon()
 						local itemID = MoveAny:GetItemInfoInstant(itemName)
 						if itemID then
 							local start, duration, enable = C_Container.GetItemCooldown(itemID)
-							if enable == 1 and duration > 0 then
+							if MoveAny:CanAccessValues(start, duration, enable) and enable == 1 and type(duration) == "number" and duration > 0 then
 								sel.cooldown:SetCooldown(start, duration)
 							else
 								sel.cooldown:Clear()
@@ -4976,8 +4989,12 @@ function MoveAny:LoadAddon()
 					return false
 				end
 
+				local questClassID = (Enum and Enum.ItemClass and Enum.ItemClass.Questitem) or LE_ITEM_CLASS_QUESTITEM or 12
 				local function IsQuestItem(itemInfo)
-					local _, _, _, _, _, itemType = MoveAny:GetItemInfo(itemInfo)
+					local _, _, _, _, _, itemType, _, _, _, _, _, classID = MoveAny:GetItemInfo(itemInfo)
+					if classID ~= nil then return classID == questClassID end
+					local _, _, _, _, _, instantClassID = MoveAny:GetItemInfoInstant(itemInfo)
+					if instantClassID ~= nil then return instantClassID == questClassID end
 					if itemType == "Quest" then return true end
 					return false
 				end
@@ -5048,18 +5065,14 @@ function MoveAny:LoadAddon()
 					end
 				end
 
-				local inCombat = false
+				local pendingQuestCombat = false
 				local function Update()
-					if inCombat then return end
 					if InCombatLockdown() then
-						inCombat = true
-						C_Timer.After(0.1, function()
-							inCombat = false
-							Update()
-						end)
+						pendingQuestCombat = true
 						return
 					end
 
+					pendingQuestCombat = false
 					ScanBags()
 					RefreshBar()
 				end
@@ -5072,7 +5085,13 @@ function MoveAny:LoadAddon()
 				evt:RegisterEvent("QUEST_ACCEPTED")
 				evt:RegisterEvent("QUEST_COMPLETE")
 				evt:RegisterEvent("QUEST_LOG_UPDATE")
+				evt:RegisterEvent("PLAYER_REGEN_ENABLED")
 				evt:SetScript("OnEvent", MoveAny.ProfileEvent("event QuestBar", function(sel, event, ...)
+					if event == "PLAYER_REGEN_ENABLED" then
+						if pendingQuestCombat then pcall(Update) end
+						return
+					end
+
 					if updateItems then return end
 					updateItems = true
 					C_Timer.After(0.3, MoveAny.Profile("timer QuestBar Update", function()
@@ -5156,7 +5175,8 @@ function MoveAny:LoadAddon()
 							maPetFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 						end
 
-						hooksecurefunc(maPetFrame, "SetAlpha", function(sel, alpha)
+						_G.hooksecurefunc(maPetFrame, "SetAlpha", function(sel, alpha)
+							if not MoveAny:IsEnabled("MAPETFRAME", false) then return end
 							if MoveAny:IsEditModeConflict("MAPetFrame") then return end
 							PetFrame:SetAlpha(alpha)
 						end)
@@ -5465,7 +5485,7 @@ function MoveAny:LoadAddon()
 
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("BUFFS", false) then
-				if (MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC") and BuffFrame then
+				if (MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC" or MoveAny:GetWoWBuild() == "MISTS") and BuffFrame then
 					MoveAny:RegisterWidget({
 						["name"] = "BuffFrame",
 						["lstr"] = "LID_BUFFS",
@@ -5534,7 +5554,10 @@ function MoveAny:LoadAddon()
 			if MoveAny:IsEnabled("MACombatText", false) then
 				MoveAny:RegisterWidget({
 					["name"] = "MACombatText",
-					["lstr"] = "LID_MACombatText"
+					["lstr"] = "LID_MACombatText",
+					["onRelease"] = function()
+						if MoveAny.ResetMACombatText then MoveAny:ResetMACombatText() end
+					end
 				})
 			end
 		end)
@@ -5606,7 +5629,7 @@ function MoveAny:LoadAddon()
 			if MoveAny:IsValidFrame(QueueStatusButton) and MoveAny:IsEnabled("QUEUESTATUSBUTTON", false) then
 				if not maHooked.QueueStatusButtonParent then
 					maHooked.QueueStatusButtonParent = true
-					hooksecurefunc(QueueStatusButton, "SetParent", function(sel)
+					_G.hooksecurefunc(QueueStatusButton, "SetParent", function(sel)
 						if not MoveAny:IsEnabled("QUEUESTATUSBUTTON", false) then return end
 						SafeKeepParent(sel, UIParent, ma_set_parent, "SetParent QueueStatusButton")
 					end)
@@ -5793,7 +5816,7 @@ function MoveAny:LoadAddon()
 						MoveAny:RegisterEvent(bossEventFrame, "BOSS_KILL")
 						MoveAny:RegisterEvent(bossEventFrame, "ENCOUNTER_END")
 						MoveAny:RegisterEvent(bossEventFrame, "PLAYER_ENTERING_WORLD")
-						MoveAny:OnEvent(bossEventFrame, function(sel, event) MoveAny:HandleBossFrames() end, "HandleBossFrames")
+						bossEventFrame:SetScript("OnEvent", function() if MoveAny:IsEnabled("BOSSTARGETFRAMECONTAINER", false) then MoveAny:HandleBossFrames() end end)
 					end
 
 					MoveAny:HandleBossFrames()
@@ -5932,67 +5955,91 @@ function MoveAny:LoadAddon()
 
 		MoveAny:AddElementLoader(function()
 			if MoveAny:IsEnabled("GAMETOOLTIP", false) or MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR", false) then
-				GameTooltip:SetMovable(true)
-				GameTooltip:SetUserPlaced(false)
-				hooksecurefunc(GameTooltip, "FadeOut", function(sel)
-					sel:SetAlpha(0)
-					sel:Hide()
-				end)
+				if MoveAny:CanModify(GameTooltip) then
+					GameTooltip:SetMovable(true)
+					GameTooltip:SetUserPlaced(false)
+				end
 
-				local MAGameTooltip = CreateFrame("Frame", "MAGameTooltip", MoveAny:GetMainPanel())
-				MAGameTooltip:SetSize(100, 100)
-				MAGameTooltip:SetPoint("BOTTOMRIGHT", MoveAny:GetMainPanel(), "BOTTOMRIGHT", -100, 100)
-				hooksecurefunc(GameTooltip, "SetScale", function(sel, ...)
-					if InCombatLockdown() and sel:IsProtected() then return false end
-					if ma_gtsetscale[sel] then return end
-					ma_gtsetscale[sel] = true
-					sel:SetScale(MAGameTooltip:GetScale())
-					ma_gtsetscale[sel] = false
-				end)
+				local MAGameTooltip = _G["MAGameTooltip"]
+				if MAGameTooltip == nil then
+					MAGameTooltip = CreateFrame("Frame", "MAGameTooltip", MoveAny:GetMainPanel())
+					MAGameTooltip:SetSize(100, 100)
+					MAGameTooltip:SetPoint("BOTTOMRIGHT", MoveAny:GetMainPanel(), "BOTTOMRIGHT", -100, 100)
+				end
 
-				hooksecurefunc(MAGameTooltip, "SetScale", function(sel, ...)
-					if InCombatLockdown() and sel:IsProtected() then return false end
-					if ma_gtsetscale2[sel] then return end
-					ma_gtsetscale2[sel] = true
-					GameTooltip:SetScale(sel:GetScale())
-					ma_gtsetscale2[sel] = false
-				end)
-
-				GameTooltip:SetScale(MAGameTooltip:GetScale())
 				local texts = {"GameTooltipStatusBar"}
 				for i = 1, 12 do
 					tinsert(texts, "GameTooltipTextLeft" .. i)
 					tinsert(texts, "GameTooltipTextRight" .. i)
 				end
 
-				hooksecurefunc(GameTooltip, "SetAlpha", function(sel, alpha)
-					if ma_gtsetalpha[sel] then return end
-					ma_gtsetalpha[sel] = true
-					sel:SetAlpha(MAGameTooltip:GetAlpha())
-					if sel.NineSlice then sel.NineSlice:SetAlpha(MAGameTooltip:GetAlpha()) end
-					ma_gtsetalpha[sel] = false
-				end)
+				if not maHooked.GameTooltipCore then
+					maHooked.GameTooltipCore = true
+					_G.hooksecurefunc(GameTooltip, "FadeOut", function(sel)
+						if not (MoveAny:IsEnabled("GAMETOOLTIP", false) or MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR", false)) then return end
+						ma_gtsetalpha[sel] = true
+						sel:SetAlpha(0)
+						ma_gtsetalpha[sel] = false
+						if MoveAny:CanModify(sel) then sel:Hide() end
+					end)
 
-				hooksecurefunc(MAGameTooltip, "SetAlpha", function(sel, alpha)
-					if ma_gtsetalpha[sel] then return end
-					ma_gtsetalpha[sel] = true
-					GameTooltip:SetAlpha(MAGameTooltip:GetAlpha())
-					for i, textName in pairs(texts) do
-						local text = _G[textName]
-						if text then text:SetAlpha(MAGameTooltip:GetAlpha()) end
-					end
+					_G.hooksecurefunc(GameTooltip, "SetScale", function(sel, ...)
+						if not (MoveAny:IsEnabled("GAMETOOLTIP", false) or MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR", false)) then return end
+						if not MoveAny:CanModify(sel) then return false end
+						if ma_gtsetscale[sel] then return end
+						ma_gtsetscale[sel] = true
+						local targetScale = MAGameTooltip:GetScale()
+						if MoveAny:CanAccessValues(targetScale) and type(targetScale) == "number" and targetScale > 0 then sel:SetScale(targetScale) end
+						ma_gtsetscale[sel] = false
+					end)
 
-					ma_gtsetalpha[sel] = false
-				end)
+					_G.hooksecurefunc(MAGameTooltip, "SetScale", function(sel, ...)
+						if not (MoveAny:IsEnabled("GAMETOOLTIP", false) or MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR", false)) then return end
+						if not MoveAny:CanModify(GameTooltip) then return false end
+						if ma_gtsetscale2[sel] then return end
+						ma_gtsetscale2[sel] = true
+						local targetScale = sel:GetScale()
+						if MoveAny:CanAccessValues(targetScale) and type(targetScale) == "number" and targetScale > 0 then GameTooltip:SetScale(targetScale) end
+						ma_gtsetscale2[sel] = false
+					end)
 
+					_G.hooksecurefunc(GameTooltip, "SetAlpha", function(sel, alpha)
+						if not (MoveAny:IsEnabled("GAMETOOLTIP", false) or MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR", false)) then return end
+						if ma_gtsetalpha[sel] then return end
+						ma_gtsetalpha[sel] = true
+						local targetAlpha = MAGameTooltip:GetAlpha()
+						sel:SetAlpha(targetAlpha)
+						if sel.NineSlice then sel.NineSlice:SetAlpha(targetAlpha) end
+						ma_gtsetalpha[sel] = false
+					end)
+
+					_G.hooksecurefunc(MAGameTooltip, "SetAlpha", function(sel, alpha)
+						if not (MoveAny:IsEnabled("GAMETOOLTIP", false) or MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR", false)) then return end
+						if ma_gtsetalpha[sel] then return end
+						ma_gtsetalpha[sel] = true
+						local targetAlpha = MAGameTooltip:GetAlpha()
+						GameTooltip:SetAlpha(targetAlpha)
+						for i, textName in pairs(texts) do
+							local text = _G[textName]
+							if text then text:SetAlpha(targetAlpha) end
+						end
+
+						ma_gtsetalpha[sel] = false
+					end)
+				end
+
+				if MoveAny:CanModify(GameTooltip) then GameTooltip:SetScale(MAGameTooltip:GetScale()) end
 				GameTooltip:SetAlpha(1)
 				local gtsetpoint = false
 				if not MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR", false) then
 					hooksecurefunc(GameTooltip, "SetPoint", function(sel, ...)
 						if gtsetpoint then return end
 						gtsetpoint = true
-						sel:SetMovable(true)
-						sel:SetUserPlaced(false)
+						if MoveAny:CanModify(sel) then
+							sel:SetMovable(true)
+							sel:SetUserPlaced(false)
+						end
+
 						if MoveAny:GameTooltipOnDefaultPosition() then
 							local p1, _, p3, _, _ = MAGameTooltip:GetPoint()
 							MoveAny:SetPoint(sel, p1, MAGameTooltip, p3, 0, 0)
@@ -6004,8 +6051,11 @@ function MoveAny:LoadAddon()
 					local CURSOR_OFFSET = 22
 					local defaultPosi = setmetatable({}, {__mode = "k"})
 					local function ApplyCursorTooltip(sel)
-						sel:SetMovable(true)
-						sel:SetUserPlaced(false)
+						if MoveAny:CanModify(sel) then
+							sel:SetMovable(true)
+							sel:SetUserPlaced(false)
+						end
+
 						if C_Widget.IsWidget(EditModeManagerFrame) and EditModeManagerFrame:IsShown() then return end
 						if MoveAny:IsEnabled("GAMETOOLTIP_ONCURSOR", false) and GameTooltip:IsShown() then
 							local owner = GameTooltip:GetOwner()
@@ -6021,6 +6071,7 @@ function MoveAny:LoadAddon()
 								end
 
 								local uiScale = GameTooltip:GetEffectiveScale()
+								if not MoveAny:CanAccessValues(uiScale) or type(uiScale) ~= "number" or uiScale <= 0 then return end
 								local cursorX, cursorY = GetCursorPosition()
 								cursorX = cursorX / uiScale
 								cursorY = cursorY / uiScale
@@ -6039,7 +6090,7 @@ function MoveAny:LoadAddon()
 
 					local function RepositionCursorTooltip()
 						local p1, p2, p3, p4, p5 = GameTooltip:GetPoint()
-						if p1 and p3 then GameTooltip:SetPoint(p1, p2, p3, p4, p5) end
+						if MoveAny:CanAccessValues(p1, p2, p3, p4, p5) and p1 and p3 then GameTooltip:SetPoint(p1, p2, p3, p4, p5) end
 					end
 
 					local lastCursorX, lastCursorY, lastTooltipOwner
@@ -6049,20 +6100,25 @@ function MoveAny:LoadAddon()
 						end
 					end
 
-					local tooltipDriver = CreateFrame("Frame", nil, GameTooltip)
-					tooltipDriver:SetScript("OnUpdate", function()
-						if not MoveAny:GetEleOptionFast("GAMETOOLTIP_ONCURSOR", "ENABLED", false) then return end
-						local cx, cy = GetCursorPosition()
-						local owner = GameTooltip:GetOwner()
-						if cx == lastCursorX and cy == lastCursorY and owner == lastTooltipOwner then return end
-						lastCursorX, lastCursorY, lastTooltipOwner = cx, cy, owner
-						pcall(RepositionCursorTooltip)
-					end)
+					if not maHooked.GameTooltipCursorDriver then
+						maHooked.GameTooltipCursorDriver = true
+						local tooltipDriver = CreateFrame("Frame", nil, GameTooltip)
+						tooltipDriver:SetScript("OnUpdate", function()
+							if not MoveAny:GetEleOptionFast("GAMETOOLTIP_ONCURSOR", "ENABLED", false) then return end
+							local cx, cy = GetCursorPosition()
+							local owner = GameTooltip:GetOwner()
+							if cx == lastCursorX and cy == lastCursorY and owner == lastTooltipOwner then return end
+							lastCursorX, lastCursorY, lastTooltipOwner = cx, cy, owner
+							pcall(RepositionCursorTooltip)
+						end)
 
-					GameTooltip:HookScript("OnShow", MoveAny.Profile("script GameTooltip OnShow", function()
-						lastCursorX, lastCursorY, lastTooltipOwner = nil, nil, nil
-						MoveAny:ThinkTooltip()
-					end))
+						GameTooltip:HookScript("OnShow", MoveAny.Profile("script GameTooltip OnShow", function()
+							if not MoveAny:GetEleOptionFast("GAMETOOLTIP_ONCURSOR", "ENABLED", false) then return end
+							lastCursorX, lastCursorY, lastTooltipOwner = nil, nil, nil
+							MoveAny:ThinkTooltip()
+						end))
+					end
+
 					MoveAny:ThinkTooltip()
 				end
 			end
@@ -6114,7 +6170,7 @@ function MoveAny:LoadAddon()
 
 		if MoveAny:GetWoWBuild() == "RETAIL" or MoveAny:GetWoWBuild() == "CLASSIC" or MoveAny:GetWoWBuild() == "TBC" or MoveAny:GetWoWBuild() == "MISTS" then MoveAny:LoadAddOn("Blizzard_ArchaeologyUI") end
 		MoveAny:AddElementLoader(function()
-			if MoveAny:IsEnabled("ARCHEOLOGYDIGSITEPROGRESSBAR", false) and ARCHEOLOGYDIGSITEPROGRESSBAR then
+			if MoveAny:IsEnabled("ARCHEOLOGYDIGSITEPROGRESSBAR", false) and ArcheologyDigsiteProgressBar then
 				MoveAny:RegisterWidget({
 					["name"] = "ArcheologyDigsiteProgressBar",
 					["lstr"] = "LID_ARCHEOLOGYDIGSITEPROGRESSBAR",
@@ -6141,10 +6197,14 @@ function MoveAny:LoadAddon()
 		end)
 
 		MoveAny:AddElementLoader(function()
-			if MoveAny:IsEnabled("GROUPLOOTCONTAINER", false) then
+			if MoveAny:IsEnabled("GROUPLOOTCONTAINER", false) and GroupLootContainer then
 				local glfsw, glfsh = 256, 67
-				if GroupLootFrame1 then glfsw, glfsh = GroupLootFrame1:GetSize() end
-				GroupLootContainer:SetSize(glfsw, glfsh)
+				if GroupLootFrame1 then
+					local gw, gh = GroupLootFrame1:GetSize()
+					if MoveAny:CanAccessValues(gw, gh) and type(gw) == "number" and type(gh) == "number" and gw > 0 and gh > 0 then glfsw, glfsh = gw, gh end
+				end
+
+				if MoveAny:CanModify(GroupLootContainer) then GroupLootContainer:SetSize(glfsw, glfsh) end
 				if GroupLootContainer:GetPoint() == nil then MoveAny:SetPoint(GroupLootContainer, "CENTER", UIParent, "CENTER", 0, 0) end
 				MoveAny:RegisterWidget({
 					["name"] = "GroupLootContainer",
@@ -6155,17 +6215,17 @@ function MoveAny:LoadAddon()
 
 				if GroupLootContainer_Update then
 					hooksecurefunc("GroupLootContainer_Update", function(container)
-						container:SetHeight(glfsh)
 						if not container or not container.maxIndex or not container.rollFrames then return end
+						if MoveAny:CanModify(container) then container:SetHeight(glfsh) end
+						local anchor = GroupLootContainer_MA_DRAG or container
 						local reservedSize = 78
 						local shown = 0
 						local ownBonusRoll = BonusRollFrame and MoveAny:IsEnabled("BONUSROLLFRAME", false)
 						for i = 1, container.maxIndex do
 							local frame = container.rollFrames[i]
 							if frame and not (ownBonusRoll and frame == BonusRollFrame) then
-								MoveAny:InitGLF(frame, i) -- nur behalten, wenn es NICHT positioniert
-								frame:ClearAllPoints()
-								frame:SetPoint("BOTTOM", GroupLootContainer_MA_DRAG, "BOTTOM", 0, reservedSize * shown)
+								MoveAny:InitGLF(frame, i)
+								MoveAny:SetPoint(frame, "BOTTOM", anchor, "BOTTOM", 0, reservedSize * shown)
 								shown = shown + 1
 							end
 						end
@@ -6173,42 +6233,50 @@ function MoveAny:LoadAddon()
 				end
 			end
 		end)
-	elseif MoveAny:IsEnabled("GROUPLOOTFRAME1", false) then
-		local glfsw, glfsh = 244, 84
-		MoveAny:RegisterWidget({
-			["name"] = "GroupLootFrame1",
-			["lstr"] = "LID_GROUPLOOTFRAME1",
-			["sw"] = glfsw,
-			["sh"] = glfsh,
-			["px"] = 0,
-			["py"] = 200,
-			["an"] = "BOTTOM",
-			["re"] = "BOTTOM"
-		})
 
-		if GroupLootFrame1 then
-			glfsw, glfsh = GroupLootFrame1:GetSize()
-			for x = 2, 10 do
-				local glf = _G["GroupLootFrame" .. x]
-				if glf then
-					hooksecurefunc(glf, "SetPoint", function(sel, ...)
-						if ma_glfsetpoint[sel] then return end
-						ma_glfsetpoint[sel] = true
-						sel:SetMovable(true)
-						if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
-						MoveAny:SetPoint(sel, "BOTTOM", _G["GroupLootFrame" .. (x - 1)], "TOP", 0, 4)
-						ma_glfsetpoint[sel] = false
-					end)
+		MoveAny:AddElementLoader(function()
+			if not MoveAny:IsEnabled("GROUPLOOTCONTAINER", false) and MoveAny:IsEnabled("GROUPLOOTFRAME1", false) then
+				local glfsw, glfsh = 244, 84
+				MoveAny:RegisterWidget({
+					["name"] = "GroupLootFrame1",
+					["lstr"] = "LID_GROUPLOOTFRAME1",
+					["sw"] = glfsw,
+					["sh"] = glfsh,
+					["px"] = 0,
+					["py"] = 200,
+					["an"] = "BOTTOM",
+					["re"] = "BOTTOM"
+				})
 
-					hooksecurefunc(GroupLootFrame1, "SetScale", function(sel, scale)
-						if InCombatLockdown() and sel:IsProtected() then return false end
-						if scale and type(scale) == "number" then glf:SetScale(scale) end
-					end)
+				if GroupLootFrame1 then
+					glfsw, glfsh = GroupLootFrame1:GetSize()
+					for x = 2, 10 do
+						local glf = _G["GroupLootFrame" .. x]
+						if glf then
+							hooksecurefunc(glf, "SetPoint", function(sel, ...)
+								if ma_glfsetpoint[sel] then return end
+								ma_glfsetpoint[sel] = true
+								if MoveAny:CanModify(sel) then
+									sel:SetMovable(true)
+									if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(false) end
+								end
 
-					hooksecurefunc(GroupLootFrame1, "SetAlpha", function(sel, alpha) glf:SetAlpha(alpha) end)
+								MoveAny:SetPoint(sel, "BOTTOM", _G["GroupLootFrame" .. (x - 1)], "TOP", 0, 4)
+								ma_glfsetpoint[sel] = false
+							end)
+
+							hooksecurefunc(GroupLootFrame1, "SetScale", function(sel, scale)
+								if not MoveAny:CanModify(glf) then return false end
+								if MoveAny:CanAccessValues(scale) and type(scale) == "number" and scale > 0 then glf:SetScale(scale) end
+							end)
+
+							hooksecurefunc(GroupLootFrame1, "SetAlpha", function(sel, alpha) glf:SetAlpha(alpha) end)
+						end
+					end
 				end
 			end
-		end
+		end)
+
 		MoveAny.LoadMark("widgets 9 Bottom-LFG")
 	end
 
@@ -6292,11 +6360,14 @@ function MoveAny:LoadAddon()
 					if opts["WIDTH"] and opts["HEIGHT"] then
 						if hookedRep == false then
 							hookedRep = true
-							hooksecurefunc(ReputationWatchBar, "SetHeight", function(sel, nh)
-								if ma_setheight[sel] then return end
-								ma_setheight[sel] = true
-								sel:SetSize(opts["WIDTH"], opts["HEIGHT"])
-								ma_setheight[sel] = false
+							_G.hooksecurefunc(ReputationWatchBar, "SetHeight", function(sel, nh)
+								if ma_setheight[sel] or not MoveAny:IsEnabled("REPUTATIONWATCHBAR", false) then return end
+								local curOpts = MoveAny:GetEleOptions("ReputationWatchBar", "RegisterWidget: ReputationWatchBar")
+								if curOpts and curOpts["WIDTH"] and curOpts["HEIGHT"] and MoveAny:CanModify(sel) then
+									ma_setheight[sel] = true
+									sel:SetSize(curOpts["WIDTH"], curOpts["HEIGHT"])
+									ma_setheight[sel] = false
+								end
 							end)
 						end
 
@@ -6305,11 +6376,14 @@ function MoveAny:LoadAddon()
 						if ReputationWatchBar.StatusBar then
 							if hookedRepStatus == false then
 								hookedRepStatus = true
-								hooksecurefunc(ReputationWatchBar.StatusBar, "SetHeight", function(sel, nh)
-									if ma_setheight[sel] then return end
-									ma_setheight[sel] = true
-									sel:SetSize(opts["WIDTH"], opts["HEIGHT"])
-									ma_setheight[sel] = false
+								_G.hooksecurefunc(ReputationWatchBar.StatusBar, "SetHeight", function(sel, nh)
+									if ma_setheight[sel] or not MoveAny:IsEnabled("REPUTATIONWATCHBAR", false) then return end
+									local curOpts = MoveAny:GetEleOptions("ReputationWatchBar", "RegisterWidget: ReputationWatchBar")
+									if curOpts and curOpts["WIDTH"] and curOpts["HEIGHT"] and MoveAny:CanModify(sel) then
+										ma_setheight[sel] = true
+										sel:SetSize(curOpts["WIDTH"], curOpts["HEIGHT"])
+										ma_setheight[sel] = false
+									end
 								end)
 							end
 
@@ -6443,7 +6517,7 @@ function MoveAny:LoadAddon()
 			})
 
 			if AlertFrame and AlertFrame.AddAlertFrame then
-				local alertFrames = {}
+				local alertFrames = setmetatable({}, {__mode = "k"})
 				local function SetAlertScale(frame, scale)
 					if InCombatLockdown() and frame.IsProtected and frame:IsProtected() then return end
 					frame:SetScale(scale)
@@ -6488,7 +6562,7 @@ function MoveAny:LoadAddon()
 					for _, subSystem in ipairs(sel.alertFrameSubSystems) do
 						if subSystem.anchorFrame ~= GroupLootContainer then
 							local resultFrame = subSystem:AdjustAnchors(relativeFrame)
-							if not resultFrame or not resultFrame.IsInDefaultPosition or resultFrame:IsInDefaultPosition() then relativeFrame = resultFrame end
+							if resultFrame and (not resultFrame.IsInDefaultPosition or resultFrame:IsInDefaultPosition()) then relativeFrame = resultFrame end
 						end
 					end
 				end)
@@ -6505,21 +6579,27 @@ function MoveAny:LoadAddon()
 					if cbf then
 						hooksecurefunc(cbf, "SetPoint", function(sel, ...)
 							if ma_cbfsetpoint[sel] then return end
-							sel:SetMovable(true)
-							if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(true) end
+							if MoveAny:CanModify(sel) then
+								sel:SetMovable(true)
+								if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(true) end
+							end
+
 							ma_cbfsetpoint[sel] = true
 							MoveAny:After(0.0, function()
-								local ssw, _ = _G["ChatFrame" .. i .. "ButtonFrame"]:GetSize()
-								sel:SetSize(ssw, ssw * 6)
+								local btnF = _G["ChatFrame" .. i .. "ButtonFrame"]
+								local ssw = btnF and btnF:GetSize()
+								if MoveAny:CanModify(sel) and MoveAny:CanAccessValues(ssw) and type(ssw) == "number" and ssw > 0 then sel:SetSize(ssw, ssw * 6) end
 								MoveAny:SetPoint(sel, "BOTTOM", _G["ChatFrame" .. 1 .. "ButtonFrame"], "BOTTOM", 0, 0)
 								ma_cbfsetpoint[sel] = false
 							end, "cbfsetpoint")
 						end)
 
-						cbf:SetMovable(true)
-						if cbf.SetUserPlaced and cbf:IsMovable() then cbf:SetUserPlaced(true) end
-						cbf:ClearAllPoints()
-						cbf:SetPoint("BOTTOM", _G["ChatFrame" .. 1 .. "ButtonFrame"], "BOTTOM", 0, 0)
+						if MoveAny:CanModify(cbf) then
+							cbf:SetMovable(true)
+							if cbf.SetUserPlaced and cbf:IsMovable() then cbf:SetUserPlaced(true) end
+						end
+
+						MoveAny:SetPoint(cbf, "BOTTOM", _G["ChatFrame" .. 1 .. "ButtonFrame"], "BOTTOM", 0, 0)
 					end
 
 					if not MoveAny.activeTabInitialized then
@@ -6536,10 +6616,12 @@ function MoveAny:LoadAddon()
 								local cbff = chatButtonFrames[x] or _G["ChatFrame" .. x .. "ButtonFrame"]
 								if cbff then
 									chatButtonFrames[x] = cbff
-									if x == selectedId then
-										cbff:Show()
-									else
-										cbff:Hide()
+									if MoveAny:CanModify(cbff) then
+										if x == selectedId then
+											cbff:Show()
+										else
+											cbff:Hide()
+										end
 									end
 								end
 							end
@@ -6547,12 +6629,12 @@ function MoveAny:LoadAddon()
 
 						local hookedTab = false
 						if type(FCF_SelectDockFrame) == "function" then
-							hooksecurefunc("FCF_SelectDockFrame", MoveAny.UpdateActiveTab)
+							_G.hooksecurefunc("FCF_SelectDockFrame", MoveAny.UpdateActiveTab)
 							hookedTab = true
 						end
 
 						if type(FCF_Tab_OnClick) == "function" then
-							hooksecurefunc("FCF_Tab_OnClick", MoveAny.UpdateActiveTab)
+							_G.hooksecurefunc("FCF_Tab_OnClick", MoveAny.UpdateActiveTab)
 							hookedTab = true
 						end
 
@@ -6578,21 +6660,27 @@ function MoveAny:LoadAddon()
 					if ceb then
 						hooksecurefunc(ceb, "SetPoint", function(sel, ...)
 							if ma_cebsetpoint[sel] then return end
-							sel:SetMovable(true)
-							if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(true) end
+							if MoveAny:CanModify(sel) then
+								sel:SetMovable(true)
+								if sel.SetUserPlaced and sel:IsMovable() then sel:SetUserPlaced(true) end
+							end
+
 							ma_cebsetpoint[sel] = true
 							if _G["ChatFrame" .. 1 .. "EditBox"] then
-								sel:SetSize(_G["ChatFrame" .. 1 .. "EditBox"]:GetSize())
+								local ew, eh = _G["ChatFrame" .. 1 .. "EditBox"]:GetSize()
+								if MoveAny:CanModify(sel) and MoveAny:CanAccessValues(ew, eh) and type(ew) == "number" and type(eh) == "number" then sel:SetSize(ew, eh) end
 								MoveAny:SetPoint(sel, "CENTER", _G["ChatFrame" .. 1 .. "EditBox"], "CENTER", 0, 0)
 							end
 
 							ma_cebsetpoint[sel] = false
 						end)
 
-						ceb:SetMovable(true)
-						if ceb.SetUserPlaced and ceb:IsMovable() then ceb:SetUserPlaced(true) end
-						ceb:ClearAllPoints()
-						ceb:SetPoint("CENTER", _G["ChatFrame" .. 1 .. "EditBox"], "CENTER", 0, 0)
+						if MoveAny:CanModify(ceb) then
+							ceb:SetMovable(true)
+							if ceb.SetUserPlaced and ceb:IsMovable() then ceb:SetUserPlaced(true) end
+						end
+
+						MoveAny:SetPoint(ceb, "CENTER", _G["ChatFrame" .. 1 .. "EditBox"], "CENTER", 0, 0)
 					end
 				end
 			end)
