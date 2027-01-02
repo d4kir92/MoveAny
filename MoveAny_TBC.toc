@@ -46,8 +46,11 @@ locale\esMX.lua
 locale\frFR.lua
 locale\itIT.lua
 locale\koKR.lua
+locale\plPL.lua
 locale\ptBR.lua
 locale\ruRU.lua
+locale\trTR.lua
+locale\ukUA.lua
 locale\zhCN.lua
 locale\zhTW.lua
 
